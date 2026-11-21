@@ -12,9 +12,9 @@
   color-scheme: light;
   --link-bg-base: #ffffff;
   --link-fg: #0a131a;
-  --link-hero-top: #8ec0ff;
+  --link-hero-top: #ffffff;
   --link-hero-mid: #c8e1ff;
-  --link-hero-bottom: #8ec0ff;
+  --link-hero-bottom: #ffffff;
   --link-panel-bg: #f7f9fc;
   --link-hero-gradient:
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.72) 0%, rgba(58, 128, 255, 0.34) 38%, rgba(255, 255, 255, 0) 76%),
@@ -141,7 +141,7 @@ html[data-link-surface="panel"] {
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.72) 0%, rgba(58, 128, 255, 0.34) 38%, rgba(255, 255, 255, 0) 76%),
     radial-gradient(95% 50% at 22% 4%, rgba(96, 165, 250, 0.58) 0%, rgba(147, 197, 253, 0.32) 42%, rgba(255, 255, 255, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(86, 152, 255, 0.45) 0%, rgba(155, 204, 255, 0.2) 45%, rgba(255, 255, 255, 0) 80%),
-    linear-gradient(180deg, #8ec0ff 0%, #c8e1ff 24%, #ffffff 46%, #ffffff 74%, #8ec0ff 100%);
+    linear-gradient(180deg, #ffffff 0%, #c8e1ff 24%, #ffffff 46%, #ffffff 74%, #ffffff 100%);
   background-attachment: fixed;
   background-repeat: no-repeat;
   background-size: 100% 100%;
