@@ -23,6 +23,7 @@ export default defineConfig(() => {
           name: 'LINK — Expert Mentorship Network',
           short_name: 'LINK',
           description: 'Connect with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.',
+          theme_color: '#1648d8',
           background_color: '#030408',
           display: 'standalone',
           start_url: '/',
