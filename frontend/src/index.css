@@ -1,0 +1,83 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --color-link-blue: #0070ff;
+  --color-link-ink: #0a131a;
+}
+
+@layer base {
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #ffffff;
+    color: #0a131a;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html.dark,
+  html.dark body {
+    background-color: #030408;
+    color: #ffffff;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* Dark mode: Blue + Black atmospheric gradient */
+@utility bg-link-hero-dark {
+  background-color: #030408;
+  background-image:
+    radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.88) 0%, rgba(58, 128, 255, 0.48) 38%, rgba(10, 32, 108, 0) 76%),
+    radial-gradient(95% 50% at 22% 4%, rgba(28, 88, 245, 0.92) 0%, rgba(14, 48, 168, 0.56) 42%, rgba(3, 4, 8, 0) 78%),
+    radial-gradient(90% 34% at 45% 100%, rgba(18, 66, 205, 0.65) 0%, rgba(9, 32, 110, 0.28) 45%, rgba(3, 4, 8, 0) 80%),
+    linear-gradient(180deg, #1648d8 0%, #071952 24%, #030408 46%, #030408 74%, #06143d 100%);
+}
+
+/* Light mode: Exact same Blue gradient geometry with Black replaced by White */
+@utility bg-link-hero-light {
+  background-color: #ffffff;
+  background-image:
+    radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.72) 0%, rgba(58, 128, 255, 0.34) 38%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(95% 50% at 22% 4%, rgba(96, 165, 250, 0.58) 0%, rgba(147, 197, 253, 0.32) 42%, rgba(255, 255, 255, 0) 78%),
+    radial-gradient(90% 34% at 45% 100%, rgba(86, 152, 255, 0.45) 0%, rgba(155, 204, 255, 0.2) 45%, rgba(255, 255, 255, 0) 80%),
+    linear-gradient(180deg, #8ec0ff 0%, #c8e1ff 24%, #ffffff 46%, #ffffff 74%, #e8f2ff 100%);
+}
+
+@utility bg-link-cta-gradient {
+  background-image: linear-gradient(95deg, #5b8cff 0%, #eef6ff 50%, #73ebff 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

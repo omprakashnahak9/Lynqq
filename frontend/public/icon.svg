@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="bg-top" cx="85%" cy="15%" r="70%">
+      <stop offset="0%" stop-color="#3B8CFF" stop-opacity="0.72" />
+      <stop offset="50%" stop-color="#0055FF" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#030408" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="bg-bottom" cx="15%" cy="88%" r="65%">
+      <stop offset="0%" stop-color="#0070FF" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#030408" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#030408" />
+  <rect width="512" height="512" rx="112" fill="url(#bg-top)" />
+  <rect width="512" height="512" rx="112" fill="url(#bg-bottom)" />
+  <g transform="translate(66.05 205.25) scale(1.45)" fill="#FFFFFF">
+    <!-- L -->
+    <circle cx="5" cy="5" r="4.35" /><circle cx="15" cy="5" r="4.35" />
+    <circle cx="5" cy="15" r="4.35" /><circle cx="15" cy="15" r="4.35" />
+    <circle cx="5" cy="25" r="4.35" /><circle cx="15" cy="25" r="4.35" />
+    <circle cx="5" cy="35" r="4.35" /><circle cx="15" cy="35" r="4.35" />
+    <circle cx="5" cy="45" r="4.35" /><circle cx="15" cy="45" r="4.35" />
+    <circle cx="5" cy="55" r="4.35" /><circle cx="15" cy="55" r="4.35" />
+    <circle cx="5" cy="65" r="4.35" /><circle cx="15" cy="65" r="4.35" /><circle cx="25" cy="65" r="4.35" /><circle cx="35" cy="65" r="4.35" /><circle cx="45" cy="65" r="4.35" />
+    <!-- I -->
+    <circle cx="69" cy="5" r="4.35" /><circle cx="79" cy="5" r="4.35" /><circle cx="89" cy="5" r="4.35" /><circle cx="99" cy="5" r="4.35" />
+    <circle cx="79" cy="15" r="4.35" /><circle cx="89" cy="15" r="4.35" />
+    <circle cx="79" cy="25" r="4.35" /><circle cx="89" cy="25" r="4.35" />
+    <circle cx="79" cy="35" r="4.35" /><circle cx="89" cy="35" r="4.35" />
+    <circle cx="79" cy="45" r="4.35" /><circle cx="89" cy="45" r="4.35" />
+    <circle cx="79" cy="55" r="4.35" /><circle cx="89" cy="55" r="4.35" />
+    <circle cx="69" cy="65" r="4.35" /><circle cx="79" cy="65" r="4.35" /><circle cx="89" cy="65" r="4.35" /><circle cx="99" cy="65" r="4.35" />
+    <!-- N -->
+    <circle cx="123" cy="5" r="4.35" /><circle cx="133" cy="5" r="4.35" /><circle cx="173" cy="5" r="4.35" /><circle cx="183" cy="5" r="4.35" />
+    <circle cx="123" cy="15" r="4.35" /><circle cx="133" cy="15" r="4.35" /><circle cx="143" cy="15" r="4.35" /><circle cx="173" cy="15" r="4.35" /><circle cx="183" cy="15" r="4.35" />
+    <circle cx="123" cy="25" r="4.35" /><circle cx="133" cy="25" r="4.35" /><circle cx="143" cy="25" r="4.35" /><circle cx="153" cy="25" r="4.35" /><circle cx="173" cy="25" r="4.35" /><circle cx="183" cy="25" r="4.35" />
+    <circle cx="123" cy="35" r="4.35" /><circle cx="133" cy="35" r="4.35" /><circle cx="153" cy="35" r="4.35" /><circle cx="173" cy="35" r="4.35" /><circle cx="183" cy="35" r="4.35" />
+    <circle cx="123" cy="45" r="4.35" /><circle cx="133" cy="45" r="4.35" /><circle cx="153" cy="45" r="4.35" /><circle cx="163" cy="45" r="4.35" /><circle cx="173" cy="45" r="4.35" /><circle cx="183" cy="45" r="4.35" />
+    <circle cx="123" cy="55" r="4.35" /><circle cx="133" cy="55" r="4.35" /><circle cx="163" cy="55" r="4.35" /><circle cx="173" cy="55" r="4.35" /><circle cx="183" cy="55" r="4.35" />
+    <circle cx="123" cy="65" r="4.35" /><circle cx="133" cy="65" r="4.35" /><circle cx="173" cy="65" r="4.35" /><circle cx="183" cy="65" r="4.35" />
+    <!-- K -->
+    <circle cx="207" cy="5" r="4.35" /><circle cx="217" cy="5" r="4.35" /><circle cx="247" cy="5" r="4.35" /><circle cx="257" cy="5" r="4.35" />
+    <circle cx="207" cy="15" r="4.35" /><circle cx="217" cy="15" r="4.35" /><circle cx="237" cy="15" r="4.35" /><circle cx="247" cy="15" r="4.35" />
+    <circle cx="207" cy="25" r="4.35" /><circle cx="217" cy="25" r="4.35" /><circle cx="227" cy="25" r="4.35" /><circle cx="237" cy="25" r="4.35" />
+    <circle cx="207" cy="35" r="4.35" /><circle cx="217" cy="35" r="4.35" /><circle cx="227" cy="35" r="4.35" />
+    <circle cx="207" cy="45" r="4.35" /><circle cx="217" cy="45" r="4.35" /><circle cx="227" cy="45" r="4.35" /><circle cx="237" cy="45" r="4.35" />
+    <circle cx="207" cy="55" r="4.35" /><circle cx="217" cy="55" r="4.35" /><circle cx="237" cy="55" r="4.35" /><circle cx="247" cy="55" r="4.35" />
+    <circle cx="207" cy="65" r="4.35" /><circle cx="217" cy="65" r="4.35" /><circle cx="247" cy="65" r="4.35" /><circle cx="257" cy="65" r="4.35" />
+  </g>
+</svg>

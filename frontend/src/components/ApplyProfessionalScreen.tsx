@@ -1,0 +1,1475 @@
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  Check,
+  Clock,
+  FileCheck2,
+  FileText,
+  Globe,
+  Moon,
+  Plus,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type {ThemeMode} from '../App';
+import type {Sector} from '../data/linkCatalog';
+import {LinkLogo} from './LinkLogo';
+
+export type DocumentSlotId = 'gov_id' | 'role_proof' | 'certifications';
+
+export interface UploadedApplicationDocument {
+  id: DocumentSlotId;
+  label: string;
+  required: boolean;
+  fileName: string;
+  fileSize: string;
+}
+
+export interface ProfessionalApplication {
+  roleTitle: string;
+  company: string;
+  headlineRole: string;
+  sector: Sector;
+  experienceYears: string;
+  hourlyRate: number;
+  expertise: string[];
+  availabilitySlots: string[];
+  portfolioUrl: string;
+  pitch: string;
+  documents: UploadedApplicationDocument[];
+  status: 'Pending Approval';
+  submittedAt: string;
+}
+
+interface ApplyProfessionalScreenProps {
+  isOpen: boolean;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  userName: string;
+  defaultRole: string;
+  existingApplication: ProfessionalApplication | null;
+  onSubmit: (application: ProfessionalApplication) => void;
+  onWithdraw: () => void;
+  onClose: () => void;
+}
+
+interface DocumentRequirement {
+  id: DocumentSlotId;
+  label: string;
+  description: string;
+  required: boolean;
+}
+
+const SECTORS: Sector[] = ['Product & AI', 'Venture', 'Design', 'Growth'];
+
+const EXPERIENCE_OPTIONS = ['3–5 years', '5–8 years', '8–12 years', '12+ years'];
+
+const RATE_PRESETS = [150, 200, 300, 500];
+
+const AVAILABILITY_OPTIONS = [
+  'Weekday Mornings',
+  'Weekday Evenings',
+  'Weekends',
+  'Flexible Slots',
+];
+
+const DOCUMENT_REQUIREMENTS: DocumentRequirement[] = [
+  {
+    id: 'gov_id',
+    label: 'Government-Issued ID',
+    description: 'Passport, National ID, or Driver’s License · PDF, JPG, PNG (max 10 MB)',
+    required: true,
+  },
+  {
+    id: 'role_proof',
+    label: 'Proof of Role or Experience',
+    description: 'Employment letter, company ID, incorporation doc, or degree · PDF, JPG, PNG',
+    required: true,
+  },
+  {
+    id: 'certifications',
+    label: 'Portfolio or Certifications',
+    description: 'Advisory deck, published case study, or license · PDF, JPG, PNG',
+    required: false,
+  },
+];
+
+const SECTOR_EXPERTISE_SUGGESTIONS: Record<Sector, string[]> = {
+  'Product & AI': [
+    'Product Strategy',
+    'AI Product Architecture',
+    'Pricing & Packaging',
+    'Roadmap Prioritization',
+    '0-to-1 Launches',
+    'PLG Onboarding',
+  ],
+  Venture: [
+    'Seed Fundraising',
+    'Pitch Deck Review',
+    'Investor Narrative',
+    'Unit Economics',
+    'Term Sheet Prep',
+    'Founder Coaching',
+  ],
+  Design: [
+    'Design Systems',
+    'UX Critique',
+    'B2B Activation Flows',
+    'Brand Positioning',
+    'User Research',
+    'Design Leadership',
+  ],
+  Growth: [
+    'Outbound GTM',
+    'ICP & Positioning',
+    'Retention & Lifecycle',
+    'Enterprise Sales',
+    'Content Distribution',
+    'Paid Acquisition',
+  ],
+};
+
+const FORM_STEPS = 6;
+const STATUS_STEP = 7;
+
+const formatFileSize = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = ({
+  isOpen,
+  theme,
+  onToggleTheme,
+  userName,
+  defaultRole,
+  existingApplication,
+  onSubmit,
+  onWithdraw,
+  onClose,
+}) => {
+  const isDark = theme === 'dark';
+
+  const [step, setStep] = useState<number>(existingApplication ? STATUS_STEP : 1);
+  const [roleTitle, setRoleTitle] = useState<string>(
+    existingApplication?.roleTitle || defaultRole || '',
+  );
+  const [company, setCompany] = useState<string>(existingApplication?.company || '');
+  const [sector, setSector] = useState<Sector>(existingApplication?.sector || 'Product & AI');
+  const [experienceYears, setExperienceYears] = useState<string>(
+    existingApplication?.experienceYears || '5–8 years',
+  );
+  const [hourlyRate, setHourlyRate] = useState<string>(
+    String(existingApplication?.hourlyRate || 200),
+  );
+  const [expertise, setExpertise] = useState<string[]>(
+    existingApplication?.expertise || [],
+  );
+  const [customTopic, setCustomTopic] = useState<string>('');
+  const [availabilitySlots, setAvailabilitySlots] = useState<string[]>(
+    existingApplication?.availabilitySlots || ['Weekday Evenings'],
+  );
+  const [portfolioUrl, setPortfolioUrl] = useState<string>(
+    existingApplication?.portfolioUrl || '',
+  );
+  const [pitch, setPitch] = useState<string>(existingApplication?.pitch || '');
+  const [documentsMap, setDocumentsMap] = useState<
+    Partial<Record<DocumentSlotId, UploadedApplicationDocument>>
+  >(() => {
+    const initial: Partial<Record<DocumentSlotId, UploadedApplicationDocument>> = {};
+    existingApplication?.documents?.forEach((doc) => {
+      initial[doc.id] = doc;
+    });
+    return initial;
+  });
+  const [errorMsg, setErrorMsg] = useState<string>('');
+
+  const fileInputRefs = useRef<Partial<Record<DocumentSlotId, HTMLInputElement | null>>>({});
+
+  // Sync view when reopened
+  useEffect(() => {
+    if (!isOpen) return;
+    setErrorMsg('');
+    if (existingApplication) {
+      setRoleTitle(existingApplication.roleTitle);
+      setCompany(existingApplication.company);
+      setSector(existingApplication.sector);
+      setExperienceYears(existingApplication.experienceYears);
+      setHourlyRate(String(existingApplication.hourlyRate));
+      setExpertise(existingApplication.expertise);
+      setAvailabilitySlots(existingApplication.availabilitySlots);
+      setPortfolioUrl(existingApplication.portfolioUrl);
+      setPitch(existingApplication.pitch);
+      const nextDocs: Partial<Record<DocumentSlotId, UploadedApplicationDocument>> = {};
+      existingApplication.documents?.forEach((doc) => {
+        nextDocs[doc.id] = doc;
+      });
+      setDocumentsMap(nextDocs);
+      setStep(STATUS_STEP);
+    } else {
+      setRoleTitle((prev) => prev || defaultRole || '');
+      setStep(1);
+    }
+  }, [isOpen, existingApplication, defaultRole]);
+
+  // Close on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  const suggestedTopics = useMemo(() => {
+    const base = SECTOR_EXPERTISE_SUGGESTIONS[sector];
+    const extras = expertise.filter((item) => !base.includes(item));
+    return [...base, ...extras];
+  }, [sector, expertise]);
+
+  const attachedDocuments = useMemo(
+    () =>
+      DOCUMENT_REQUIREMENTS.map((req) => documentsMap[req.id]).filter(
+        (doc): doc is UploadedApplicationDocument => Boolean(doc),
+      ),
+    [documentsMap],
+  );
+
+  if (!isOpen) return null;
+
+  const parsedRate = Number(hourlyRate);
+  const halfHourRate =
+    Number.isFinite(parsedRate) && parsedRate > 0 ? Math.round(parsedRate / 2) : 0;
+
+  const formattedHeadline = company.trim()
+    ? `${roleTitle.trim()} · ${company.trim()}`
+    : roleTitle.trim();
+
+  const toggleExpertise = (topic: string) => {
+    setErrorMsg('');
+    setExpertise((prev) =>
+      prev.includes(topic) ? prev.filter((item) => item !== topic) : [...prev, topic],
+    );
+  };
+
+  const handleAddCustomTopic = () => {
+    const trimmed = customTopic.trim();
+    if (!trimmed) return;
+    if (!expertise.some((item) => item.toLowerCase() === trimmed.toLowerCase())) {
+      setExpertise((prev) => [...prev, trimmed]);
+    }
+    setCustomTopic('');
+    setErrorMsg('');
+  };
+
+  const toggleAvailability = (slot: string) => {
+    setErrorMsg('');
+    setAvailabilitySlots((prev) =>
+      prev.includes(slot) ? prev.filter((item) => item !== slot) : [...prev, slot],
+    );
+  };
+
+  const handleDocumentSelected = (
+    req: DocumentRequirement,
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setErrorMsg('');
+    if (file.size > 10 * 1024 * 1024) {
+      setErrorMsg(`"${file.name}" exceeds the 10 MB limit. Please upload a smaller file.`);
+      event.target.value = '';
+      return;
+    }
+    setDocumentsMap((prev) => ({
+      ...prev,
+      [req.id]: {
+        id: req.id,
+        label: req.label,
+        required: req.required,
+        fileName: file.name,
+        fileSize: formatFileSize(file.size),
+      },
+    }));
+    event.target.value = '';
+  };
+
+  const handleRemoveDocument = (slotId: DocumentSlotId) => {
+    setErrorMsg('');
+    setDocumentsMap((prev) => {
+      const copy = {...prev};
+      delete copy[slotId];
+      return copy;
+    });
+  };
+
+  const handleBack = () => {
+    setErrorMsg('');
+    if (step === 1 || step === STATUS_STEP) {
+      onClose();
+    } else {
+      setStep((prev) => prev - 1);
+    }
+  };
+
+  const handleNext = () => {
+    setErrorMsg('');
+    if (step === 1) {
+      setStep(2);
+      return;
+    }
+    if (step === 2) {
+      if (!roleTitle.trim()) {
+        setErrorMsg('Please enter your current role or title to continue.');
+        return;
+      }
+      setStep(3);
+      return;
+    }
+    if (step === 3) {
+      if (expertise.length === 0) {
+        setErrorMsg('Select at least one expertise area to continue.');
+        return;
+      }
+      if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
+        setErrorMsg('Enter a valid hourly consultation rate in Rs.');
+        return;
+      }
+      if (availabilitySlots.length === 0) {
+        setErrorMsg('Select at least one preferred availability window.');
+        return;
+      }
+      setStep(4);
+      return;
+    }
+    if (step === 4) {
+      if (pitch.trim().length < 20) {
+        setErrorMsg('Please write at least 20 characters describing how you mentor clients.');
+        return;
+      }
+      setStep(5);
+      return;
+    }
+    if (step === 5) {
+      const missingRequired = DOCUMENT_REQUIREMENTS.filter(
+        (req) => req.required && !documentsMap[req.id],
+      );
+      if (missingRequired.length > 0) {
+        setErrorMsg(
+          `Please upload required verification documents: ${missingRequired
+            .map((item) => item.label)
+            .join(' and ')}.`,
+        );
+        return;
+      }
+      setStep(6);
+    }
+  };
+
+  const handleSubmitApplication = () => {
+    setErrorMsg('');
+    const application: ProfessionalApplication = {
+      roleTitle: roleTitle.trim(),
+      company: company.trim(),
+      headlineRole: formattedHeadline,
+      sector,
+      experienceYears,
+      hourlyRate: Math.round(parsedRate),
+      expertise,
+      availabilitySlots,
+      portfolioUrl: portfolioUrl.trim(),
+      pitch: pitch.trim(),
+      documents: attachedDocuments,
+      status: 'Pending Approval',
+      submittedAt: 'Just now',
+    };
+    onSubmit(application);
+    setStep(STATUS_STEP);
+  };
+
+  const handleWithdrawAndEdit = () => {
+    onWithdraw();
+    setErrorMsg('');
+    setStep(2);
+  };
+
+  const inputSurfaceClass = isDark
+    ? 'bg-[#12151E]/90 border border-white/[0.12] text-white placeholder:text-white/40 focus:border-[#73EBFF]/65'
+    : 'bg-white border border-[#0A131A]/35 text-[#0A131A] placeholder:text-[#0A131A]/45 shadow-xs focus:border-[#0070FF] focus:ring-2 focus:ring-[#0070FF]/15';
+
+  const getOptionButtonClass = (selected: boolean) => {
+    if (isDark) {
+      return selected
+        ? 'bg-[#0070FF]/25 border border-[#73EBFF]/85 text-white shadow-[0_0_0_1px_rgba(115,235,255,0.28)]'
+        : 'bg-white/[0.07] border border-white/[0.12] text-white/90 hover:bg-white/[0.13] hover:border-white/25';
+    }
+    return selected
+      ? 'bg-[#0070FF]/12 border border-[#0070FF] text-[#0A131A] shadow-[0_0_0_1px_rgba(0,112,255,0.18)]'
+      : 'bg-white border border-[#0A131A]/30 text-[#0A131A] hover:bg-slate-50 hover:border-[#0A131A]/65 shadow-xs';
+  };
+
+  const primaryCtaClass = `w-full min-h-[48px] sm:min-h-[52px] rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer ${
+    isDark
+      ? 'shadow-[0_6px_26px_rgba(115,235,255,0.25)]'
+      : 'border border-[#0A131A]/45 shadow-[0_6px_20px_rgba(10,19,26,0.12)]'
+  }`;
+
+  const ctaLabel =
+    step === 1
+      ? 'Start Application'
+      : step === 5
+        ? 'Review Application'
+        : step === 6
+          ? 'Submit for Approval'
+          : step === STATUS_STEP
+            ? 'Back to Profile'
+            : 'Continue';
+
+  const statusDocs = existingApplication?.documents || attachedDocuments;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Apply as a Professional"
+      className={`fixed inset-0 z-[60] h-[100dvh] w-full flex flex-col overflow-hidden transition-colors duration-200 ${
+        isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+      }`}
+    >
+      {/* Top Bar */}
+      <header className="w-full max-w-4xl mx-auto px-5 sm:px-6 pt-3.5 sm:pt-5 flex items-center justify-between gap-4 shrink-0">
+        <button
+          type="button"
+          onClick={handleBack}
+          aria-label={step === 1 || step === STATUS_STEP ? 'Back to profile' : 'Previous step'}
+          className={`min-h-[44px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            isDark
+              ? 'text-white/85 hover:text-white hover:bg-white/10'
+              : 'bg-white/90 border border-[#0A131A]/35 text-[#0A131A] hover:bg-white hover:border-[#0A131A]/65 shadow-xs'
+          }`}
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>{step === 1 || step === STATUS_STEP ? 'Profile' : 'Back'}</span>
+        </button>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          {step <= FORM_STEPS && (
+            <span
+              className={`text-xs font-semibold tabular-nums ${
+                isDark ? 'text-white/65' : 'text-[#0A131A]/65'
+              }`}
+            >
+              Step {step} of {FORM_STEPS}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className={`min-h-[44px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              isDark
+                ? 'bg-white/12 text-white hover:bg-white/20'
+                : 'bg-white/90 border border-[#0A131A]/35 text-[#0A131A] hover:bg-white hover:border-[#0A131A]/65 shadow-xs'
+            }`}
+          >
+            {isDark ? (
+              <>
+                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Dark</span>
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Progress Bar for Steps 1–6 */}
+      {step <= FORM_STEPS && (
+        <div className="w-full max-w-[460px] mx-auto px-6 pt-3 sm:pt-4 shrink-0">
+          <div
+            className="grid grid-cols-6 gap-1.5"
+            role="progressbar"
+            aria-valuenow={step}
+            aria-valuemin={1}
+            aria-valuemax={FORM_STEPS}
+            aria-label={`Application step ${step} of ${FORM_STEPS}`}
+          >
+            {Array.from({length: FORM_STEPS}, (_, idx) => {
+              const filled = idx < step;
+              return (
+                <span
+                  key={idx}
+                  className={`h-1 rounded-full transition-all duration-200 ${
+                    filled
+                      ? 'bg-link-cta-gradient'
+                      : isDark
+                        ? 'bg-white/15'
+                        : 'bg-[#0A131A]/15'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Main Scrollable Stage */}
+      <main className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-4 w-full max-w-[500px] mx-auto flex flex-col">
+        <div className="my-auto w-full flex flex-col">
+          {/* SCREEN 1 — Overview */}
+          {step === 1 && (
+            <div className="w-full flex flex-col items-center text-center">
+              <div className="mb-6">
+                <LinkLogo
+                  className={`h-7 sm:h-8 w-auto ${
+                    isDark ? 'text-white' : 'text-[#0A131A]'
+                  }`}
+                />
+              </div>
+
+              <div className="relative w-16 h-16 flex items-center justify-center mb-5">
+                <span
+                  className={`absolute inset-0 rounded-full border ${
+                    isDark
+                      ? 'border-[#73EBFF]/40 bg-[#0070FF]/15'
+                      : 'border-[#0070FF]/30 bg-[#0070FF]/10'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div
+                  className={`w-12 h-12 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center ${
+                    isDark ? 'shadow-[0_6px_22px_rgba(115,235,255,0.28)]' : 'border border-[#0A131A]/35'
+                  }`}
+                >
+                  <BadgeCheck className="w-6 h-6" aria-hidden="true" />
+                </div>
+              </div>
+
+              <h1
+                className={`font-display text-[1.75rem] sm:text-[2.1rem] font-bold tracking-[-0.025em] leading-tight [text-wrap:balance] ${
+                  isDark ? 'text-white' : 'text-[#0A131A]'
+                }`}
+              >
+                Become a Verified Mentor.
+              </h1>
+
+              <p
+                className={`mt-2.5 text-sm leading-relaxed max-w-[360px] ${
+                  isDark ? 'text-white/75' : 'text-[#0A131A]/75'
+                }`}
+              >
+                Apply to host 1-on-1 consultations, publish high-signal insights, and receive payouts in Rs via LINK Wallet.
+              </p>
+
+              <div
+                className={`mt-7 w-full rounded-3xl border text-left divide-y ${
+                  isDark
+                    ? 'border-white/[0.12] bg-[#0B1020]/75 divide-white/[0.08]'
+                    : 'border-[#0A131A]/15 bg-white/90 divide-[#0A131A]/10 shadow-xs'
+                }`}
+              >
+                <div className="p-4 flex items-start gap-3.5">
+                  <span
+                    className={`font-display text-xs font-bold tabular-nums mt-0.5 ${
+                      isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                    }`}
+                  >
+                    01
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold">Role &amp; Primary Sector</p>
+                    <p className={`text-xs mt-0.5 ${isDark ? 'text-white/65' : 'text-[#0A131A]/65'}`}>
+                      Share your current leadership role, company, and years of experience.
+                    </p>
+                  </div>
+                </div>
+                <div className="p-4 flex items-start gap-3.5">
+                  <span
+                    className={`font-display text-xs font-bold tabular-nums mt-0.5 ${
+                      isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                    }`}
+                  >
+                    02
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold">Expertise, Rate &amp; Availability</p>
+                    <p className={`text-xs mt-0.5 ${isDark ? 'text-white/65' : 'text-[#0A131A]/65'}`}>
+                      Pick your advisory topics, set your Rs/hr rate, and choose call windows.
+                    </p>
+                  </div>
+                </div>
+                <div className="p-4 flex items-start gap-3.5">
+                  <span
+                    className={`font-display text-xs font-bold tabular-nums mt-0.5 ${
+                      isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                    }`}
+                  >
+                    03
+                  </span>
+                  <div>
+                    <p className="text-sm font-semibold">Required Verification Documents</p>
+                    <p className={`text-xs mt-0.5 ${isDark ? 'text-white/65' : 'text-[#0A131A]/65'}`}>
+                      Upload your government ID, proof of role, and advisory pitch for review.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 2 — Role & Sector */}
+          {step === 2 && (
+            <div className="w-full space-y-5">
+              <div className="text-center">
+                <h1
+                  className={`font-display text-[1.55rem] sm:text-[1.9rem] font-bold tracking-[-0.025em] leading-tight [text-wrap:balance] ${
+                    isDark ? 'text-white' : 'text-[#0A131A]'
+                  }`}
+                >
+                  Your professional background.
+                </h1>
+                <p
+                  className={`mt-1.5 text-xs sm:text-sm ${
+                    isDark ? 'text-white/70' : 'text-[#0A131A]/70'
+                  }`}
+                >
+                  Applicants applying as {userName} are reviewed on track record and sector fit.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="apply-role-title"
+                      className={`block text-xs font-semibold mb-1.5 ${
+                        isDark ? 'text-white/80' : 'text-[#0A131A]'
+                      }`}
+                    >
+                      Current Role / Title
+                    </label>
+                    <input
+                      id="apply-role-title"
+                      type="text"
+                      value={roleTitle}
+                      onChange={(e) => {
+                        setRoleTitle(e.target.value);
+                        setErrorMsg('');
+                      }}
+                      placeholder="e.g., Head of Product"
+                      className={`w-full min-h-[46px] px-4 rounded-2xl text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="apply-company"
+                      className={`block text-xs font-semibold mb-1.5 ${
+                        isDark ? 'text-white/80' : 'text-[#0A131A]'
+                      }`}
+                    >
+                      Company / Venture (optional)
+                    </label>
+                    <input
+                      id="apply-company"
+                      type="text"
+                      value={company}
+                      onChange={(e) => setCompany(e.target.value)}
+                      placeholder="e.g., FinPulse"
+                      className={`w-full min-h-[46px] px-4 rounded-2xl text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <span
+                    className={`block text-xs font-semibold mb-2 ${
+                      isDark ? 'text-white/80' : 'text-[#0A131A]'
+                    }`}
+                  >
+                    Primary Sector
+                  </span>
+                  <div
+                    className="grid grid-cols-2 gap-2"
+                    role="radiogroup"
+                    aria-label="Primary sector"
+                  >
+                    {SECTORS.map((item) => {
+                      const selected = sector === item;
+                      return (
+                        <button
+                          key={item}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setSector(item)}
+                          className={`min-h-[44px] px-4 rounded-2xl inline-flex items-center justify-between text-xs sm:text-sm font-medium transition-all cursor-pointer ${getOptionButtonClass(
+                            selected,
+                          )}`}
+                        >
+                          <span>{item}</span>
+                          {selected && (
+                            <Check
+                              className={`w-4 h-4 shrink-0 ${
+                                isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                              }`}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <span
+                    className={`block text-xs font-semibold mb-2 ${
+                      isDark ? 'text-white/80' : 'text-[#0A131A]'
+                    }`}
+                  >
+                    Years of Experience
+                  </span>
+                  <div
+                    className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                    role="radiogroup"
+                    aria-label="Years of experience"
+                  >
+                    {EXPERIENCE_OPTIONS.map((exp) => {
+                      const selected = experienceYears === exp;
+                      return (
+                        <button
+                          key={exp}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setExperienceYears(exp)}
+                          className={`min-h-[44px] px-3 rounded-2xl text-xs font-semibold transition-all cursor-pointer ${getOptionButtonClass(
+                            selected,
+                          )}`}
+                        >
+                          {exp}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 3 — Expertise, Rate & Availability */}
+          {step === 3 && (
+            <div className="w-full space-y-5">
+              <div className="text-center">
+                <h1
+                  className={`font-display text-[1.55rem] sm:text-[1.9rem] font-bold tracking-[-0.025em] leading-tight [text-wrap:balance] ${
+                    isDark ? 'text-white' : 'text-[#0A131A]'
+                  }`}
+                >
+                  Expertise &amp; consultation rate.
+                </h1>
+                <p
+                  className={`mt-1.5 text-xs sm:text-sm ${
+                    isDark ? 'text-white/70' : 'text-[#0A131A]/70'
+                  }`}
+                >
+                  Choose topics for {sector} and set your 1-on-1 rate in Rs.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <span
+                    className={`block text-xs font-semibold mb-2 ${
+                      isDark ? 'text-white/80' : 'text-[#0A131A]'
+                    }`}
+                  >
+                    Advisory Topics (select at least 1)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5 sm:gap-2">
+                    {suggestedTopics.map((topic) => {
+                      const selected = expertise.includes(topic);
+                      return (
+                        <button
+                          key={topic}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => toggleExpertise(topic)}
+                          className={`min-h-[40px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-medium transition-all cursor-pointer ${getOptionButtonClass(
+                            selected,
+                          )}`}
+                        >
+                          <span>{topic}</span>
+                          {selected && (
+                            <Check
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                              }`}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={customTopic}
+                      onChange={(e) => setCustomTopic(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddCustomTopic();
+                        }
+                      }}
+                      placeholder="Add another topic..."
+                      aria-label="Add custom expertise topic"
+                      className={`flex-1 min-h-[44px] px-4 rounded-full text-xs sm:text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomTopic}
+                      className={`min-h-[44px] px-4 rounded-full inline-flex items-center gap-1 text-xs font-semibold transition-colors cursor-pointer ${
+                        isDark
+                          ? 'bg-white/12 text-white hover:bg-white/20'
+                          : 'bg-white border border-[#0A131A]/35 text-[#0A131A] hover:bg-slate-50'
+                      }`}
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <label
+                      htmlFor="apply-rate-input"
+                      className={`text-xs font-semibold ${
+                        isDark ? 'text-white/80' : 'text-[#0A131A]'
+                      }`}
+                    >
+                      Hourly Rate (Rs)
+                    </label>
+                    <span
+                      className={`text-xs tabular-nums ${
+                        isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                      }`}
+                    >
+                      30-min call: Rs {halfHourRate}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2 mb-2.5">
+                    {RATE_PRESETS.map((preset) => {
+                      const selected = Number(hourlyRate) === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => {
+                            setHourlyRate(String(preset));
+                            setErrorMsg('');
+                          }}
+                          className={`min-h-[44px] rounded-2xl text-xs font-semibold tabular-nums transition-all cursor-pointer ${getOptionButtonClass(
+                            selected,
+                          )}`}
+                        >
+                          Rs {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="relative">
+                    <span
+                      className={`absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold ${
+                        isDark ? 'text-white/60' : 'text-[#0A131A]/60'
+                      }`}
+                    >
+                      Rs
+                    </span>
+                    <input
+                      id="apply-rate-input"
+                      type="number"
+                      min={1}
+                      value={hourlyRate}
+                      onChange={(e) => {
+                        setHourlyRate(e.target.value);
+                        setErrorMsg('');
+                      }}
+                      placeholder="200"
+                      className={`w-full min-h-[46px] pl-10 pr-14 rounded-2xl text-sm font-semibold tabular-nums focus:outline-none transition-colors ${inputSurfaceClass}`}
+                    />
+                    <span
+                      className={`absolute right-4 top-1/2 -translate-y-1/2 text-xs ${
+                        isDark ? 'text-white/50' : 'text-[#0A131A]/50'
+                      }`}
+                    >
+                      / hr
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <span
+                    className={`block text-xs font-semibold mb-2 ${
+                      isDark ? 'text-white/80' : 'text-[#0A131A]'
+                    }`}
+                  >
+                    Preferred Consultation Windows
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {AVAILABILITY_OPTIONS.map((slot) => {
+                      const selected = availabilitySlots.includes(slot);
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => toggleAvailability(slot)}
+                          className={`min-h-[44px] px-3 rounded-2xl inline-flex items-center justify-between text-xs font-medium transition-all cursor-pointer ${getOptionButtonClass(
+                            selected,
+                          )}`}
+                        >
+                          <span className="truncate">{slot}</span>
+                          {selected && (
+                            <Check
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                              }`}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 4 — Credentials & Advisory Pitch */}
+          {step === 4 && (
+            <div className="w-full space-y-5">
+              <div className="text-center">
+                <h1
+                  className={`font-display text-[1.55rem] sm:text-[1.9rem] font-bold tracking-[-0.025em] leading-tight [text-wrap:balance] ${
+                    isDark ? 'text-white' : 'text-[#0A131A]'
+                  }`}
+                >
+                  Advisory profile &amp; links.
+                </h1>
+                <p
+                  className={`mt-1.5 text-xs sm:text-sm ${
+                    isDark ? 'text-white/70' : 'text-[#0A131A]/70'
+                  }`}
+                >
+                  Share your public profile and describe how you help members on LINK.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="apply-portfolio-url"
+                    className={`block text-xs font-semibold mb-1.5 ${
+                      isDark ? 'text-white/80' : 'text-[#0A131A]'
+                    }`}
+                  >
+                    LinkedIn or Portfolio URL (optional)
+                  </label>
+                  <div className="relative">
+                    <Globe
+                      className={`w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 ${
+                        isDark ? 'text-white/45' : 'text-[#0A131A]/45'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="apply-portfolio-url"
+                      type="url"
+                      value={portfolioUrl}
+                      onChange={(e) => setPortfolioUrl(e.target.value)}
+                      placeholder="https://linkedin.com/in/your-handle"
+                      className={`w-full min-h-[46px] pl-11 pr-4 rounded-2xl text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label
+                      htmlFor="apply-pitch-input"
+                      className={`text-xs font-semibold ${
+                        isDark ? 'text-white/80' : 'text-[#0A131A]'
+                      }`}
+                    >
+                      Advisory Summary &amp; Track Record
+                    </label>
+                    <span
+                      className={`text-[11px] tabular-nums ${
+                        pitch.trim().length >= 20
+                          ? isDark
+                            ? 'text-emerald-300'
+                            : 'text-emerald-700'
+                          : isDark
+                            ? 'text-white/50'
+                            : 'text-[#0A131A]/50'
+                      }`}
+                    >
+                      {pitch.trim().length} / 20 min chars
+                    </span>
+                  </div>
+                  <textarea
+                    id="apply-pitch-input"
+                    rows={5}
+                    value={pitch}
+                    onChange={(e) => {
+                      setPitch(e.target.value);
+                      setErrorMsg('');
+                    }}
+                    placeholder="Share milestones you have led and the specific challenges founders or operators bring to your 1-on-1 calls..."
+                    className={`w-full p-4 rounded-2xl text-sm leading-relaxed focus:outline-none transition-colors ${inputSurfaceClass}`}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 5 — Required Documents */}
+          {step === 5 && (
+            <div className="w-full space-y-5">
+              <div className="text-center">
+                <h1
+                  className={`font-display text-[1.55rem] sm:text-[1.9rem] font-bold tracking-[-0.025em] leading-tight [text-wrap:balance] ${
+                    isDark ? 'text-white' : 'text-[#0A131A]'
+                  }`}
+                >
+                  Required documents.
+                </h1>
+                <p
+                  className={`mt-1.5 text-xs sm:text-sm ${
+                    isDark ? 'text-white/70' : 'text-[#0A131A]/70'
+                  }`}
+                >
+                  Upload verification documents so our team can approve your mentor profile.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                {DOCUMENT_REQUIREMENTS.map((req) => {
+                  const uploaded = documentsMap[req.id];
+                  return (
+                    <div
+                      key={req.id}
+                      className={`rounded-3xl border p-4 transition-colors ${
+                        uploaded
+                          ? isDark
+                            ? 'border-[#73EBFF]/45 bg-[#0070FF]/12'
+                            : 'border-[#0070FF]/45 bg-[#0070FF]/[0.05]'
+                          : isDark
+                            ? 'border-white/[0.12] bg-[#0B1020]/75'
+                            : 'border-[#0A131A]/18 bg-white/95 shadow-xs'
+                      }`}
+                    >
+                      <input
+                        ref={(el) => {
+                          fileInputRefs.current[req.id] = el;
+                        }}
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp"
+                        onChange={(e) => handleDocumentSelected(req, e)}
+                        className="hidden"
+                        aria-label={`Upload ${req.label}`}
+                      />
+
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div
+                            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 mt-0.5 ${
+                              uploaded
+                                ? 'bg-link-cta-gradient text-[#0A131A]'
+                                : isDark
+                                  ? 'bg-white/[0.08] text-white/75'
+                                  : 'bg-slate-100 text-[#0A131A]/70'
+                            }`}
+                          >
+                            {uploaded ? (
+                              <FileCheck2 className="w-5 h-5" aria-hidden="true" />
+                            ) : (
+                              <FileText className="w-5 h-5" aria-hidden="true" />
+                            )}
+                          </div>
+
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="text-sm font-semibold">{req.label}</p>
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  req.required
+                                    ? isDark
+                                      ? 'text-[#73EBFF]'
+                                      : 'text-[#0070FF]'
+                                    : isDark
+                                      ? 'text-white/45'
+                                      : 'text-[#0A131A]/45'
+                                }`}
+                              >
+                                {req.required ? 'Required' : 'Optional'}
+                              </span>
+                            </div>
+
+                            {uploaded ? (
+                              <p
+                                className={`mt-1 text-xs font-medium truncate ${
+                                  isDark ? 'text-emerald-300' : 'text-emerald-700'
+                                }`}
+                              >
+                                {uploaded.fileName} · {uploaded.fileSize}
+                              </p>
+                            ) : (
+                              <p
+                                className={`mt-0.5 text-xs leading-relaxed ${
+                                  isDark ? 'text-white/60' : 'text-[#0A131A]/60'
+                                }`}
+                              >
+                                {req.description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-end gap-2">
+                        {uploaded ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveDocument(req.id)}
+                              className={`min-h-[44px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'text-rose-300 hover:bg-rose-500/15'
+                                  : 'text-rose-600 hover:bg-rose-50'
+                              }`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Remove</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => fileInputRefs.current[req.id]?.click()}
+                              className={`min-h-[44px] px-4 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'bg-white/12 text-white hover:bg-white/20'
+                                  : 'bg-white border border-[#0A131A]/30 text-[#0A131A] hover:bg-slate-50'
+                              }`}
+                            >
+                              Replace file
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => fileInputRefs.current[req.id]?.click()}
+                            className={`w-full sm:w-auto min-h-[44px] px-4 rounded-full inline-flex items-center justify-center gap-2 text-xs font-semibold transition-colors cursor-pointer ${
+                              isDark
+                                ? 'bg-white/12 text-white hover:bg-white/20'
+                                : 'bg-white border border-[#0A131A]/30 text-[#0A131A] hover:bg-slate-50 shadow-xs'
+                            }`}
+                          >
+                            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Upload Document</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <p
+                className={`flex items-center justify-center gap-1.5 text-[11px] text-center ${
+                  isDark ? 'text-white/55' : 'text-[#0A131A]/60'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Documents are encrypted and used only for LINK identity verification.</span>
+              </p>
+            </div>
+          )}
+
+          {/* SCREEN 6 — Review & Submit */}
+          {step === 6 && (
+            <div className="w-full space-y-5">
+              <div className="text-center">
+                <h1
+                  className={`font-display text-[1.55rem] sm:text-[1.9rem] font-bold tracking-[-0.025em] leading-tight [text-wrap:balance] ${
+                    isDark ? 'text-white' : 'text-[#0A131A]'
+                  }`}
+                >
+                  Review your application.
+                </h1>
+                <p
+                  className={`mt-1.5 text-xs sm:text-sm ${
+                    isDark ? 'text-white/70' : 'text-[#0A131A]/70'
+                  }`}
+                >
+                  Confirm your details and documents before submitting for approval.
+                </p>
+              </div>
+
+              <div
+                className={`rounded-3xl border divide-y text-xs sm:text-sm ${
+                  isDark
+                    ? 'border-white/[0.12] bg-[#0B1020]/82 divide-white/[0.08]'
+                    : 'border-[#0A131A]/18 bg-white/95 divide-[#0A131A]/10 shadow-xs'
+                }`}
+              >
+                <div className="p-4 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className={`text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-white/50' : 'text-[#0A131A]/50'}`}>
+                      Role &amp; Sector
+                    </p>
+                    <p className="mt-1 font-semibold truncate">{formattedHeadline}</p>
+                    <p className={`mt-0.5 text-xs ${isDark ? 'text-white/70' : 'text-[#0A131A]/70'}`}>
+                      {sector} · {experienceYears}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className={`min-h-[36px] px-2 text-xs font-semibold shrink-0 cursor-pointer ${
+                      isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                    }`}
+                  >
+                    Edit
+                  </button>
+                </div>
+
+                <div className="p-4 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className={`text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-white/50' : 'text-[#0A131A]/50'}`}>
+                      Expertise &amp; Rate
+                    </p>
+                    <p className="mt-1 font-semibold tabular-nums">
+                      Rs {Math.round(parsedRate)}/hr · Rs {halfHourRate} per 30 min
+                    </p>
+                    <p className={`mt-0.5 text-xs ${isDark ? 'text-white/70' : 'text-[#0A131A]/70'}`}>
+                      {expertise.join(' · ')}
+                    </p>
+                    <p className={`mt-1 text-xs ${isDark ? 'text-white/55' : 'text-[#0A131A]/55'}`}>
+                      Availability: {availabilitySlots.join(' · ')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(3)}
+                    className={`min-h-[36px] px-2 text-xs font-semibold shrink-0 cursor-pointer ${
+                      isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                    }`}
+                  >
+                    Edit
+                  </button>
+                </div>
+
+                <div className="p-4 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className={`text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-white/50' : 'text-[#0A131A]/50'}`}>
+                      Advisory Profile
+                    </p>
+                    {portfolioUrl.trim() && (
+                      <p className={`mt-1 text-xs truncate ${isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'}`}>
+                        {portfolioUrl.trim()}
+                      </p>
+                    )}
+                    <p className={`mt-1 text-xs leading-relaxed ${isDark ? 'text-white/80' : 'text-[#0A131A]/80'}`}>
+                      {pitch.trim()}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(4)}
+                    className={`min-h-[36px] px-2 text-xs font-semibold shrink-0 cursor-pointer ${
+                      isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                    }`}
+                  >
+                    Edit
+                  </button>
+                </div>
+
+                <div className="p-4 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className={`text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-white/50' : 'text-[#0A131A]/50'}`}>
+                      Verification Documents ({attachedDocuments.length})
+                    </p>
+                    <div className="mt-1.5 space-y-1">
+                      {attachedDocuments.map((doc) => (
+                        <p key={doc.id} className="text-xs truncate">
+                          <span className="font-semibold">{doc.label}:</span>{' '}
+                          <span className={isDark ? 'text-white/75' : 'text-[#0A131A]/75'}>
+                            {doc.fileName} ({doc.fileSize})
+                          </span>
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(5)}
+                    className={`min-h-[36px] px-2 text-xs font-semibold shrink-0 cursor-pointer ${
+                      isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
+                    }`}
+                  >
+                    Edit
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SCREEN 7 — Pending Approval Status Screen */}
+          {step === STATUS_STEP && (
+            <div className="w-full flex flex-col items-center text-center">
+              <div className="relative w-20 h-20 flex items-center justify-center mb-5">
+                <span
+                  className="absolute inset-0 rounded-full border border-amber-400/40 bg-amber-500/15"
+                  aria-hidden="true"
+                />
+                <div className="w-14 h-14 rounded-full bg-amber-400 text-[#0A131A] flex items-center justify-center shadow-[0_6px_22px_rgba(245,158,11,0.28)]">
+                  <Clock className="w-7 h-7" aria-hidden="true" />
+                </div>
+              </div>
+
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-semibold">
+                {existingApplication?.status || 'Pending Approval'}
+              </span>
+
+              <h1
+                className={`mt-3 font-display text-[1.7rem] sm:text-[2.05rem] font-bold tracking-[-0.025em] leading-tight [text-wrap:balance] ${
+                  isDark ? 'text-white' : 'text-[#0A131A]'
+                }`}
+              >
+                Application under review.
+              </h1>
+
+              <p
+                className={`mt-2 text-xs sm:text-sm leading-relaxed max-w-[360px] ${
+                  isDark ? 'text-white/75' : 'text-[#0A131A]/75'
+                }`}
+              >
+                Our verification team is reviewing your credentials and documents. Once approved, you will unlock the Mentor Workspace and payouts in Rs.
+              </p>
+
+              <div
+                className={`mt-6 w-full rounded-3xl border text-left divide-y text-xs ${
+                  isDark
+                    ? 'border-white/[0.12] bg-[#0B1020]/82 divide-white/[0.08]'
+                    : 'border-[#0A131A]/18 bg-white/95 divide-[#0A131A]/10 shadow-xs'
+                }`}
+              >
+                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                  <span className={isDark ? 'text-white/60' : 'text-[#0A131A]/60'}>
+                    Applicant Role
+                  </span>
+                  <span className="font-semibold text-right truncate max-w-[62%]">
+                    {existingApplication?.headlineRole || formattedHeadline}
+                  </span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                  <span className={isDark ? 'text-white/60' : 'text-[#0A131A]/60'}>
+                    Sector &amp; Experience
+                  </span>
+                  <span className="font-semibold text-right">
+                    {(existingApplication?.sector || sector)} · {(existingApplication?.experienceYears || experienceYears)}
+                  </span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                  <span className={isDark ? 'text-white/60' : 'text-[#0A131A]/60'}>
+                    Proposed Rate
+                  </span>
+                  <span className="font-semibold tabular-nums">
+                    Rs {existingApplication?.hourlyRate || Math.round(parsedRate)}/hr
+                  </span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                  <span className={isDark ? 'text-white/60' : 'text-[#0A131A]/60'}>
+                    Documents Submitted
+                  </span>
+                  <span className="font-semibold text-right truncate max-w-[62%]">
+                    {statusDocs.length} attached ({statusDocs.map((d) => d.fileName).join(', ')})
+                  </span>
+                </div>
+                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                  <span className={isDark ? 'text-white/60' : 'text-[#0A131A]/60'}>
+                    Submitted
+                  </span>
+                  <span className="font-semibold">
+                    {existingApplication?.submittedAt || 'Just now'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {errorMsg && (
+            <p
+              role="alert"
+              className={`mt-3 text-xs font-medium text-center ${
+                isDark ? 'text-rose-300' : 'text-rose-600'
+              }`}
+            >
+              {errorMsg}
+            </p>
+          )}
+        </div>
+      </main>
+
+      {/* Anchored Bottom CTA Area */}
+      <footer className="w-full max-w-[460px] mx-auto px-5 sm:px-6 pb-4 sm:pb-6 pt-2 pb-safe shrink-0 space-y-2">
+        <button
+          type="button"
+          onClick={
+            step === 6
+              ? handleSubmitApplication
+              : step === STATUS_STEP
+                ? onClose
+                : handleNext
+          }
+          className={primaryCtaClass}
+        >
+          {ctaLabel}
+        </button>
+
+        {step === STATUS_STEP && (
+          <button
+            type="button"
+            onClick={handleWithdrawAndEdit}
+            className={`w-full min-h-[44px] rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+              isDark
+                ? 'text-rose-300 hover:bg-rose-500/10'
+                : 'text-rose-600 hover:bg-rose-50'
+            }`}
+          >
+            Withdraw &amp; Edit Application
+          </button>
+        )}
+      </footer>
+    </div>
+  );
+};

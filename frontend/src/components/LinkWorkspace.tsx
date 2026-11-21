@@ -1,0 +1,2386 @@
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  Briefcase,
+  Calendar,
+  Bookmark,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  FileText,
+  Heart,
+  Home,
+  LogOut,
+  MapPin,
+  MessageCircle,
+  MessageSquare,
+  Moon,
+  Pause,
+  Play,
+  Search,
+  Send,
+  Star,
+  Sun,
+  User,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
+import {
+  ConsultationSession,
+  ConversationThread,
+  Expert,
+  INITIAL_EXPERTS,
+  INITIAL_POSTS,
+  INITIAL_SESSIONS,
+  INITIAL_THREADS,
+  InsightPost,
+  Sector,
+} from '../data/linkCatalog';
+import type {ThemeMode} from '../App';
+import type {AuthUser} from './AuthScreen';
+import type {OnboardingProfile} from './PostSignupOnboarding';
+import {ExpertPortrait, PostShowcasePreview} from './ExpertPortrait';
+import {LinkLogo} from './LinkLogo';
+import {PWAInstallButton} from './PWAInstallButton';
+import {
+  ApplyProfessionalScreen,
+  type ProfessionalApplication,
+} from './ApplyProfessionalScreen';
+
+type TabKey = 'feed' | 'experts' | 'messages' | 'profile';
+type ProfileContentFilter = 'all' | 'insights' | 'videos';
+
+interface DemoConsultingVideo {
+  id: string;
+  expertId: string;
+  title: string;
+  duration: string;
+  views: string;
+  summary: string;
+  chapters: string[];
+}
+
+const DEMO_CONSULTING_VIDEOS: DemoConsultingVideo[] = [
+  {
+    id: 'vid-1',
+    expertId: 'exp-1',
+    title: 'Pricing & Packaging Teardown',
+    duration: '12:40',
+    views: '1.8k views',
+    summary:
+      'Live consulting walkthrough breaking down usage-based tiers, enterprise anchoring, and self-serve upgrade triggers.',
+    chapters: ['00:00 Value metric selection', '04:15 Tier anchoring', '09:30 Live Q&A'],
+  },
+  {
+    id: 'vid-2',
+    expertId: 'exp-2',
+    title: 'Seed Pitch Deck Live Review',
+    duration: '09:15',
+    views: '2.4k views',
+    summary:
+      'Recorded 1-on-1 deck audit tightening problem framing, traction proof, and pre-seed milestone storytelling.',
+    chapters: ['00:00 Problem framing', '03:40 GTM proof slides', '07:10 Milestones & ask'],
+  },
+  {
+    id: 'vid-3',
+    expertId: 'exp-3',
+    title: 'B2B Onboarding Flow Critique',
+    duration: '11:05',
+    views: '1.3k views',
+    summary:
+      'Design critique demonstrating how to cut first-run activation friction by 40% without losing key qualification data.',
+    chapters: ['00:00 First-run UX', '05:20 Form simplification', '08:40 Empty states'],
+  },
+  {
+    id: 'vid-4',
+    expertId: 'exp-4',
+    title: 'Outbound GTM Sequence Audit',
+    duration: '08:50',
+    views: '1.1k views',
+    summary:
+      'Practical breakdown of signal-led cold outreach, async video hooks, and founder-led discovery calls.',
+    chapters: ['00:00 ICP intent triggers', '03:15 Hook structure', '06:20 Follow-up'],
+  },
+];
+
+const SECTORS: Array<'All' | Sector> = ['All', 'Product & AI', 'Venture', 'Design', 'Growth'];
+
+interface LinkWorkspaceProps {
+  user: AuthUser | null;
+  onboardingProfile?: OnboardingProfile | null;
+  onBackToWelcome: () => void;
+  onSignOut: () => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+}
+
+export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
+  user,
+  onboardingProfile,
+  onBackToWelcome,
+  onSignOut,
+  theme,
+  onToggleTheme,
+}) => {
+  const isDark = theme === 'dark';
+  const [activeTab, setActiveTab] = useState<TabKey>('feed');
+  const [sectorFilter, setSectorFilter] = useState<'All' | Sector>('All');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [experts] = useState<Expert[]>(INITIAL_EXPERTS);
+  const [followedIds, setFollowedIds] = useState<string[]>(['exp-1']);
+  const [posts, setPosts] = useState<InsightPost[]>(INITIAL_POSTS);
+  const [threads, setThreads] = useState<ConversationThread[]>(INITIAL_THREADS);
+  const [activeThreadExpertId, setActiveThreadExpertId] = useState<string>('exp-1');
+  const [showChatOverlay, setShowChatOverlay] = useState(false);
+  const chatMessagesEndRef = useRef<HTMLDivElement | null>(null);
+  const [sessions, setSessions] = useState<ConsultationSession[]>(INITIAL_SESSIONS);
+
+  const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState('');
+
+  const [selectedExpert, setSelectedExpert] = useState<Expert | null>(null);
+
+  const [bookingExpert, setBookingExpert] = useState<Expert | null>(null);
+  const [bookingDuration, setBookingDuration] = useState<30 | 60>(30);
+  const [bookingSlot, setBookingSlot] = useState<string>('');
+  const [bookingTopic, setBookingTopic] = useState('');
+
+  const [messageDraft, setMessageDraft] = useState('');
+
+  // Profile state
+  const [profileName, setProfileName] = useState(() => user?.name || 'Alex Morgan');
+  const [profileRole, setProfileRole] = useState(
+    () => onboardingProfile?.role || 'Entrepreneur / Founder',
+  );
+  const [profileLocation, setProfileLocation] = useState(
+    () => onboardingProfile?.location || 'San Francisco, CA',
+  );
+  const [profileBio, setProfileBio] = useState(
+    () =>
+      `Connecting with verified founders, product advisors, and investors on LINK${
+        onboardingProfile?.topics?.length
+          ? ` around ${onboardingProfile.topics.slice(0, 2).join(' & ')}`
+          : ''
+      }.`,
+  );
+  const [profilePhoto, setProfilePhoto] = useState<string | null>(
+    () => onboardingProfile?.photoDataUrl || null,
+  );
+  const [profileSection, setProfileSection] = useState<'sessions' | 'saved' | 'following'>('sessions');
+  const [profileContentFilter, setProfileContentFilter] = useState<ProfileContentFilter>('all');
+  const [contentDropdownOpen, setContentDropdownOpen] = useState(false);
+  const [showBookPicker, setShowBookPicker] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [showApplyProfessionalModal, setShowApplyProfessionalModal] = useState(false);
+  const [professionalApplication, setProfessionalApplication] =
+    useState<ProfessionalApplication | null>(null);
+  const [activeProfileInsight, setActiveProfileInsight] = useState<InsightPost | null>(null);
+  const [activeDemoVideo, setActiveDemoVideo] = useState<DemoConsultingVideo | null>(null);
+  const [isDemoPlaying, setIsDemoPlaying] = useState(true);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const profileInitials = useMemo(() => {
+    const parts = profileName.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'U';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }, [profileName]);
+
+  const bookmarkedPosts = useMemo(
+    () => posts.filter((post) => post.bookmarked),
+    [posts],
+  );
+
+  const followedExperts = useMemo(
+    () => experts.filter((expert) => followedIds.includes(expert.id)),
+    [experts, followedIds],
+  );
+
+  useEffect(() => {
+    setProfileContentFilter('all');
+    setContentDropdownOpen(false);
+  }, [selectedExpert?.id]);
+
+  useEffect(() => {
+    if (!selectedExpert) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !bookingExpert &&
+        !activeDemoVideo &&
+        !activeProfileInsight &&
+        !showChatOverlay
+      ) {
+        setSelectedExpert(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedExpert, bookingExpert, activeDemoVideo, activeProfileInsight, showChatOverlay]);
+
+  useEffect(() => {
+    if (!showApplyProfessionalModal) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowApplyProfessionalModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showApplyProfessionalModal]);
+
+  const expertMap = useMemo(() => {
+    const map = new Map<string, Expert>();
+    experts.forEach((e) => map.set(e.id, e));
+    return map;
+  }, [experts]);
+
+  const filteredExperts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return experts.filter((expert) => {
+      const matchesSector =
+        activeTab === 'experts' && sectorFilter !== 'All' ? expert.sector === sectorFilter : true;
+      const matchesQuery =
+        !q ||
+        expert.name.toLowerCase().includes(q) ||
+        expert.role.toLowerCase().includes(q) ||
+        expert.company.toLowerCase().includes(q) ||
+        expert.expertise.some((item) => item.toLowerCase().includes(q));
+      return matchesSector && matchesQuery;
+    });
+  }, [experts, activeTab, sectorFilter, searchQuery]);
+
+  const filteredPosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return posts.filter((post) => {
+      const author = expertMap.get(post.expertId);
+      const matchesQuery =
+        !q ||
+        post.title.toLowerCase().includes(q) ||
+        post.excerpt.toLowerCase().includes(q) ||
+        (author?.name.toLowerCase().includes(q) ?? false) ||
+        (author?.role.toLowerCase().includes(q) ?? false) ||
+        (author?.company.toLowerCase().includes(q) ?? false);
+      return matchesQuery;
+    });
+  }, [posts, searchQuery, expertMap]);
+
+  const activeThread = useMemo(() => {
+    return (
+      threads.find((t) => t.expertId === activeThreadExpertId) || {
+        expertId: activeThreadExpertId,
+        messages: [],
+      }
+    );
+  }, [threads, activeThreadExpertId]);
+
+  const toggleFollow = (expertId: string) => {
+    setFollowedIds((prev) =>
+      prev.includes(expertId) ? prev.filter((id) => id !== expertId) : [...prev, expertId],
+    );
+  };
+
+  const toggleLike = (postId: string) => {
+    setPosts((prev) =>
+      prev.map((post) =>
+        post.id === postId
+          ? {
+              ...post,
+              liked: !post.liked,
+              likes: post.liked ? post.likes - 1 : post.likes + 1,
+            }
+          : post,
+      ),
+    );
+  };
+
+  const toggleBookmark = (postId: string) => {
+    setPosts((prev) =>
+      prev.map((post) =>
+        post.id === postId ? {...post, bookmarked: !post.bookmarked} : post,
+      ),
+    );
+  };
+
+  const handleAddComment = (postId: string) => {
+    const text = commentDraft.trim();
+    if (!text) return;
+    setPosts((prev) =>
+      prev.map((post) =>
+        post.id === postId
+          ? {
+              ...post,
+              comments: [
+                ...post.comments,
+                {
+                  id: `c-${Date.now()}`,
+                  author: user?.name || 'You',
+                  timeAgo: 'Just now',
+                  text,
+                },
+              ],
+            }
+          : post,
+      ),
+    );
+    setCommentDraft('');
+  };
+
+  const openBooking = (expert: Expert) => {
+    setSelectedExpert(null);
+    setBookingExpert(expert);
+    setBookingDuration(30);
+    setBookingSlot(expert.availableSlots[0] || '');
+    setBookingTopic('');
+  };
+
+  const handleConfirmBooking = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bookingExpert || !bookingSlot) return;
+    const price =
+      bookingDuration === 30 ? Math.round(bookingExpert.ratePerHour / 2) : bookingExpert.ratePerHour;
+    const newSession: ConsultationSession = {
+      id: `ses-${Date.now()}`,
+      expertId: bookingExpert.id,
+      topic: bookingTopic.trim() || '1-on-1 Advisory & Idea Validation',
+      durationMinutes: bookingDuration,
+      slot: bookingSlot,
+      price,
+      status: 'Confirmed',
+    };
+    setSessions((prev) => [newSession, ...prev]);
+    setBookingExpert(null);
+    setProfileSection('sessions');
+    setActiveTab('profile');
+  };
+
+  const openDirectMessage = (expertId: string) => {
+    setSelectedExpert(null);
+    setThreads((prev) => {
+      if (prev.some((t) => t.expertId === expertId)) return prev;
+      return [...prev, {expertId, messages: []}];
+    });
+    if (activeThreadExpertId !== expertId) {
+      setMessageDraft('');
+    }
+    setActiveThreadExpertId(expertId);
+    setActiveTab('messages');
+    setShowChatOverlay(true);
+  };
+
+  useEffect(() => {
+    if (!showChatOverlay) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowChatOverlay(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showChatOverlay]);
+
+  useEffect(() => {
+    if (showChatOverlay) {
+      chatMessagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
+    }
+  }, [showChatOverlay, activeThread.messages.length]);
+
+  const handleSendMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = messageDraft.trim();
+    if (!text) return;
+    setThreads((prev) => {
+      const exists = prev.some((t) => t.expertId === activeThreadExpertId);
+      const nextMsg = {
+        id: `m-${Date.now()}`,
+        sender: 'me' as const,
+        text,
+        timestamp: 'Just now',
+      };
+      if (!exists) {
+        return [...prev, {expertId: activeThreadExpertId, messages: [nextMsg]}];
+      }
+      return prev.map((t) =>
+        t.expertId === activeThreadExpertId ? {...t, messages: [...t.messages, nextMsg]} : t,
+      );
+    });
+    setMessageDraft('');
+  };
+
+  return (
+    <div
+      className={`min-h-[100dvh] bg-fixed flex flex-col transition-colors duration-200 ${
+        isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+      }`}
+    >
+      {/* Slim Top Bar */}
+      <header className="relative z-30 bg-transparent">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-13 md:h-15 flex items-center justify-between gap-6">
+          {/* Zone 1: Brand */}
+          <button
+            type="button"
+            onClick={onBackToWelcome}
+            aria-label="Return to LINK welcome screen"
+            className="flex items-center whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] rounded-lg px-1 py-1"
+            title="Return to Welcome screen"
+          >
+            <LinkLogo className="h-5 sm:h-6 w-auto text-[#0A131A] dark:text-white" decorative />
+          </button>
+
+          {/* Zone 2: Desktop Nav */}
+          <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+            {(
+              [
+                {key: 'feed', label: 'Home'},
+                {key: 'experts', label: 'Specialists'},
+                {key: 'messages', label: 'Messages'},
+                {key: 'profile', label: 'Profile'},
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setActiveTab(item.key)}
+                className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+                  activeTab === item.key
+                    ? 'border-[#0070FF] dark:border-[#73EBFF] text-[#0A131A] dark:text-white font-semibold'
+                    : 'border-transparent text-[#0A131A]/70 dark:text-white/70 hover:text-[#0A131A] dark:hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: Theme + Install + Desktop Share Insight */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className={`min-h-[38px] px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                isDark
+                  ? 'bg-white/12 text-white hover:bg-white/20'
+                  : 'bg-white/90 border border-[#0A131A]/40 text-[#0A131A] hover:bg-white hover:border-[#0A131A]/70 shadow-xs'
+              }`}
+            >
+              {isDark ? <Sun className="w-3.5 h-3.5" aria-hidden="true" /> : <Moon className="w-3.5 h-3.5" aria-hidden="true" />}
+              <span>{isDark ? 'Light' : 'Dark'}</span>
+            </button>
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label="Log out"
+              title="Log out"
+              className={`min-h-[38px] px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                isDark
+                  ? 'bg-white/10 text-white/90 hover:bg-rose-500/20 hover:text-rose-200'
+                  : 'bg-white/90 border border-[#0A131A]/35 text-[#0A131A] hover:border-rose-500/60 hover:text-rose-600 shadow-xs'
+              }`}
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Log out</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12">
+        {/* TAB 1: HOME (Matches reference layout: Avatar + Search Bar, Top-rated specialists carousel, What's new feed) */}
+        {activeTab === 'feed' && (
+          <div className="space-y-6">
+            {/* Reference Top Row: Full-width Search Bar */}
+            <div className="relative w-full">
+              <Search
+                className="w-4 h-4 text-slate-400 dark:text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Manager, AI advisor, UX lead, data..."
+                aria-label="Search specialists and posts"
+                className="w-full min-h-[46px] pl-11 pr-10 rounded-full bg-white/85 dark:bg-[#0D1426]/80 backdrop-blur-md border border-[#0A131A]/35 dark:border-white/15 text-sm text-[#0A131A] dark:text-white placeholder:text-[#0A131A]/55 dark:placeholder:text-white/55 shadow-xs dark:shadow-none focus:outline-none focus:border-[#0070FF] dark:focus:border-[#73EBFF]/75 transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] min-w-[34px] rounded-full flex items-center justify-center text-slate-400 hover:text-[#0A131A] dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Section 1: Top-rated specialists */}
+            <section aria-label="Top-rated specialists">
+              <div className="flex items-center justify-between gap-4 mb-3.5">
+                <h1 className="font-display text-lg sm:text-xl font-bold tracking-[-0.015em] text-[#0A131A] dark:text-white">
+                  Top-rated specialists
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('experts')}
+                  className="text-xs font-semibold text-[#0070FF] dark:text-[#66B2FF] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  See all
+                </button>
+              </div>
+
+              {filteredExperts.length === 0 ? (
+                <div className="rounded-2xl border border-[#0A131A]/15 dark:border-slate-800 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                  No specialists match &ldquo;{searchQuery}&rdquo;.
+                </div>
+              ) : (
+                <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory lg:grid lg:grid-cols-5 lg:overflow-visible">
+                  {filteredExperts.map((expert) => (
+                    <button
+                      key={expert.id}
+                      type="button"
+                      onClick={() => setSelectedExpert(expert)}
+                      className="w-[144px] sm:w-[162px] lg:w-auto shrink-0 snap-start text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] rounded-2xl"
+                    >
+                      {/* Square Rounded Portrait Card */}
+                      <div className="relative aspect-square w-full rounded-2xl overflow-hidden border border-[#0A131A]/15 dark:border-white/10 shadow-[0_2px_10px_rgba(10,19,26,0.05)] dark:shadow-none">
+                        <ExpertPortrait
+                          variant={expert.portraitVariant}
+                          className="w-full h-full transition-transform duration-200 group-hover:scale-[1.03]"
+                        />
+
+                        {expert.availableNow && (
+                          <span
+                            title="Available for booking"
+                            className="absolute top-2.5 right-2.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#090D18]"
+                          />
+                        )}
+
+                        {expert.isNew && (
+                          <span className="absolute bottom-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-[#0070FF] text-white text-[11px] font-semibold shadow-xs">
+                            New
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Name + Rating + Role */}
+                      <div className="mt-2 flex items-center justify-between gap-1.5">
+                        <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white truncate">
+                          {expert.firstName}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#0A131A] dark:text-white tabular-nums shrink-0">
+                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                          {expert.rating}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {expert.role}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Section 2: What's new? + Desktop Right Rail */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-1">
+              <section className="lg:col-span-8 space-y-5" aria-label="What's new feed">
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-[-0.015em] text-[#0A131A] dark:text-white">
+                  What&apos;s new?
+                </h2>
+
+                {filteredPosts.map((post) => {
+                  const author = expertMap.get(post.expertId);
+                  if (!author) return null;
+                  const isExpanded = expandedPostId === post.id;
+
+                  return (
+                    <article
+                      key={post.id}
+                      className="rounded-3xl border border-[#0A131A]/25 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-4 sm:p-6 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none transition-colors hover:border-[#0A131A]/45 dark:hover:border-white/25"
+                    >
+                      {/* Post Author Row matching reference */}
+                      <div className="flex items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedExpert(author)}
+                          className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                        >
+                          <div className="w-11 h-11 rounded-full overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/10">
+                            <ExpertPortrait variant={author.portraitVariant} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white group-hover:underline truncate">
+                                {author.name}
+                              </span>
+                              {author.verified && (
+                                <BadgeCheck className="w-4 h-4 text-[#0070FF] shrink-0" aria-label="Verified expert" />
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {author.role} at{' '}
+                              <span className="text-[#0070FF] dark:text-[#66B2FF] font-medium">
+                                {author.company}
+                              </span>
+                            </p>
+                          </div>
+                        </button>
+
+                        <span className="text-xs text-slate-400 dark:text-slate-500 tabular-nums whitespace-nowrap shrink-0 pt-0.5">
+                          {post.timeLabel}
+                        </span>
+                      </div>
+
+                      {/* Post Copy */}
+                      <p className="mt-3.5 text-sm sm:text-[15px] text-[#0A131A]/90 dark:text-slate-200 leading-relaxed">
+                        {post.excerpt}
+                      </p>
+
+                      {/* Featured Visual Card matching reference */}
+                      {post.mediaVariant && post.mediaTitle && post.mediaSubtitle && (
+                        <button
+                          type="button"
+                          onClick={() => openBooking(author)}
+                          className="mt-4 w-full text-left block cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                        >
+                          <PostShowcasePreview
+                            variant={post.mediaVariant}
+                            title={post.mediaTitle}
+                            subtitle={post.mediaSubtitle}
+                          />
+                        </button>
+                      )}
+
+                      {/* Post Action Footer */}
+                      <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleLike(post.id)}
+                            className={`min-h-[38px] px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                              post.liked
+                                ? 'bg-[#0070FF]/15 text-[#0070FF] dark:text-[#66B2FF]'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <Heart className={`w-4 h-4 ${post.liked ? 'fill-current' : ''}`} aria-hidden="true" />
+                            <span>{post.likes}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setExpandedPostId(isExpanded ? null : post.id)}
+                            className="min-h-[38px] px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 tabular-nums transition-colors cursor-pointer"
+                          >
+                            <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                            <span>{post.comments.length}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openDirectMessage(author.id)}
+                            className="min-h-[38px] px-3 rounded-full text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-[#0A131A] dark:hover:text-white transition-colors cursor-pointer"
+                          >
+                            Message
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openBooking(author)}
+                            className="min-h-[38px] px-3.5 rounded-full border border-[#0A131A]/35 dark:border-slate-700 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] transition-colors cursor-pointer"
+                          >
+                            Book 1:1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleBookmark(post.id)}
+                            aria-label={post.bookmarked ? 'Remove bookmark' : 'Save post'}
+                            className={`min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                              post.bookmarked
+                                ? 'text-[#0070FF] dark:text-[#66B2FF] bg-[#0070FF]/15'
+                                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <Bookmark className={`w-4 h-4 ${post.bookmarked ? 'fill-current' : ''}`} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-3">
+                          {post.comments.map((comment) => (
+                            <div key={comment.id} className="rounded-2xl bg-slate-50 dark:bg-slate-900/90 px-4 py-3 text-sm">
+                              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                <span className="font-semibold text-[#0A131A] dark:text-white">{comment.author}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{comment.timeAgo}</span>
+                              </div>
+                              <p className="mt-1 text-slate-700 dark:text-slate-300">{comment.text}</p>
+                            </div>
+                          ))}
+                          <div className="flex items-center gap-2 pt-1">
+                            <input
+                              type="text"
+                              value={commentDraft}
+                              onChange={(e) => setCommentDraft(e.target.value)}
+                              placeholder="Add a thoughtful reply..."
+                              className="flex-1 min-h-[42px] px-4 rounded-full border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0070FF]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleAddComment(post.id)}
+                              className="min-h-[42px] px-4 rounded-full bg-[#0A131A] dark:bg-white text-white dark:text-[#0A131A] text-xs font-semibold hover:opacity-90 cursor-pointer"
+                            >
+                              Reply
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+
+                {filteredPosts.length === 0 && (
+                  <div className="rounded-3xl border border-[#0A131A]/15 dark:border-slate-800 p-8 text-center">
+                    <p className="font-display text-sm font-semibold text-[#0A131A] dark:text-white">
+                      No updates match your filter
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      Try clearing the search bar or switching back to All sectors.
+                    </p>
+                  </div>
+                )}
+              </section>
+
+              {/* Desktop Right Rail */}
+              <aside className="hidden lg:block lg:col-span-4 space-y-5">
+                <div className="rounded-3xl border border-[#0A131A]/25 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-6 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-display text-base font-bold text-[#0A131A] dark:text-white">
+                      Upcoming 1-on-1s
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileSection('sessions');
+                        setActiveTab('profile');
+                      }}
+                      className="text-xs font-semibold text-[#0070FF] dark:text-[#66B2FF] hover:underline cursor-pointer"
+                    >
+                      View all
+                    </button>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {sessions.slice(0, 2).map((session) => {
+                      const expert = expertMap.get(session.expertId);
+                      if (!expert) return null;
+                      return (
+                        <div
+                          key={session.id}
+                          className="rounded-2xl border border-[#0A131A]/15 dark:border-slate-800 bg-white dark:bg-[#0C1222] p-3.5"
+                        >
+                          <p className="text-xs font-semibold text-[#0070FF] dark:text-[#66B2FF] tabular-nums">
+                            {session.slot} · {session.durationMinutes} min
+                          </p>
+                          <p className="mt-1 font-display text-sm font-bold text-[#0A131A] dark:text-white">
+                            {session.topic}
+                          </p>
+                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            With {expert.name}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: SPECIALISTS DIRECTORY */}
+        {activeTab === 'experts' && (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800/80">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                {SECTORS.map((sector) => (
+                  <button
+                    key={sector}
+                    type="button"
+                    onClick={() => setSectorFilter(sector)}
+                    className={`px-3.5 py-2 min-h-[40px] rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      sectorFilter === sector
+                        ? 'bg-[#0070FF] text-white border border-[#0070FF]'
+                        : 'bg-white dark:bg-slate-900 border border-[#0A131A]/25 dark:border-slate-800 text-[#0A131A] dark:text-slate-300 hover:border-[#0A131A]/60 dark:hover:text-white dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {sector}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-[#0A131A]/50 dark:text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search specialists or topics"
+                  className="w-full min-h-[42px] pl-10 pr-4 rounded-full border border-[#0A131A]/35 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0070FF]"
+                />
+              </div>
+            </div>
+
+            <section className="grid grid-cols-1 md:grid-cols-2 gap-5" aria-label="Verified specialists directory">
+              {filteredExperts.map((expert) => {
+                const isFollowing = followedIds.includes(expert.id);
+                return (
+                  <article
+                    key={expert.id}
+                    className="rounded-3xl border border-[#0A131A]/25 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-6 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none flex flex-col justify-between gap-5"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-4">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedExpert(expert)}
+                          className="flex items-center gap-3.5 min-w-0 text-left group cursor-pointer"
+                        >
+                          <div className="w-12 h-12 rounded-2xl overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/10">
+                            <ExpertPortrait variant={expert.portraitVariant} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <h2 className="font-display text-base font-bold text-[#0A131A] dark:text-white group-hover:underline truncate">
+                                {expert.name}
+                              </h2>
+                              <BadgeCheck className="w-4 h-4 text-[#0070FF] shrink-0" aria-label="Verified" />
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {expert.role} · {expert.company}
+                            </p>
+                          </div>
+                        </button>
+                        <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white tabular-nums whitespace-nowrap">
+                          Rs {expert.ratePerHour}/hr
+                        </span>
+                      </div>
+
+                      <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span className="font-medium text-[#0070FF] dark:text-[#66B2FF]">{expert.sector}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{expert.sessionsCompleted} sessions</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-0.5">
+                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                          {expert.rating}
+                        </span>
+                      </div>
+
+                      <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{expert.bio}</p>
+
+                      <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                        Focus: {expert.expertise.join(' · ')}
+                      </p>
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => openBooking(expert)}
+                        className="flex-1 min-h-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 transition-all cursor-pointer"
+                      >
+                        Book 1-on-1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openDirectMessage(expert.id)}
+                        className="min-h-[44px] px-4 rounded-full border border-[#0A131A]/40 dark:border-slate-700 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] transition-colors cursor-pointer"
+                      >
+                        Message
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleFollow(expert.id)}
+                        className={`min-h-[44px] px-4 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                          isFollowing
+                            ? 'bg-[#0070FF]/15 border border-[#0070FF]/35 text-[#0070FF] dark:text-[#66B2FF]'
+                            : 'bg-slate-100 dark:bg-slate-800 border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {isFollowing ? 'Following' : 'Follow'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+
+              {filteredExperts.length === 0 && (
+                <div className="md:col-span-2 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-10 text-center">
+                  <p className="font-display text-base font-semibold text-[#0A131A] dark:text-white">
+                    No specialists match your filter
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    Try clearing your search or selecting All sectors.
+                  </p>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {/* TAB 3: DIRECT MESSAGES */}
+        {activeTab === 'messages' && (
+          <section
+            className="rounded-3xl border border-[#0A131A]/25 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-3 sm:p-4 space-y-1.5"
+            aria-label="Direct messaging"
+          >
+            <div className="flex items-center justify-between px-3 py-2">
+              <h2 className="font-display text-sm font-bold text-[#0A131A] dark:text-white">
+                Direct Messages
+              </h2>
+              <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                {experts.length} {experts.length === 1 ? 'advisor' : 'advisors'}
+              </span>
+            </div>
+            <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+              {experts.map((expert) => {
+                const thread = threads.find((t) => t.expertId === expert.id);
+                const lastMessage = thread?.messages[thread.messages.length - 1];
+
+                return (
+                  <button
+                    key={expert.id}
+                    type="button"
+                    onClick={() => {
+                      if (activeThreadExpertId !== expert.id) {
+                        setMessageDraft('');
+                      }
+                      setActiveThreadExpertId(expert.id);
+                      setShowChatOverlay(true);
+                    }}
+                    className="w-full min-h-[68px] px-3 py-3 rounded-2xl flex items-center gap-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <div className="w-11 h-11 rounded-full overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/10">
+                      <ExpertPortrait variant={expert.portraitVariant} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="font-display text-sm font-semibold text-[#0A131A] dark:text-white truncate">
+                            {expert.name}
+                          </p>
+                          <BadgeCheck className="w-3.5 h-3.5 text-[#0070FF] shrink-0" aria-hidden="true" />
+                        </div>
+                        {lastMessage && (
+                          <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                            {lastMessage.timestamp}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {lastMessage ? lastMessage.text : `${expert.role} · Rs ${expert.ratePerHour}/hr`}
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 4: MEMBER PROFILE (User-tailored identity, consultations, saved insights, following) */}
+        {activeTab === 'profile' && (
+          <section
+            className="max-w-lg mx-auto space-y-5"
+            aria-label="Member profile"
+          >
+            {/* User Identity Card */}
+            <div className="relative rounded-[28px] border border-[#0A131A]/20 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-6 shadow-[0_8px_26px_rgba(10,19,26,0.08)] dark:shadow-none space-y-5">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="w-20 h-20 rounded-3xl overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/15 bg-link-cta-gradient flex items-center justify-center shadow-sm">
+                    {profilePhoto ? (
+                      <img
+                        src={profilePhoto}
+                        alt={profileName}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-display text-2xl font-bold text-[#0A131A] tracking-tight">
+                        {profileInitials}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0070FF]/12 text-[#0070FF] dark:text-[#73EBFF] text-[11px] font-semibold">
+                        Member
+                      </span>
+                      {professionalApplication && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          {professionalApplication.status}
+                        </span>
+                      )}
+                    </div>
+                    <h1 className="mt-1 font-display text-xl sm:text-2xl font-bold tracking-tight text-[#0A131A] dark:text-white truncate">
+                      {profileName}
+                    </h1>
+                    <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 truncate">
+                      {profileRole}
+                    </p>
+                    {profileLocation && (
+                      <p className="mt-1 inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 truncate max-w-full">
+                        <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{profileLocation}</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {profileBio}
+              </p>
+
+              {professionalApplication && (
+                <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-200 truncate">
+                      Mentor Application · {professionalApplication.sector} (Rs {professionalApplication.hourlyRate}/hr)
+                    </p>
+                    <p className="text-[11px] text-amber-700/80 dark:text-amber-300/80 truncate">
+                      Submitted {professionalApplication.submittedAt} · {professionalApplication.documents.length} documents attached
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowApplyProfessionalModal(true)}
+                    className="text-xs font-semibold text-amber-800 dark:text-amber-200 underline shrink-0 cursor-pointer"
+                  >
+                    View
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowApplyProfessionalModal(true)}
+                  className="flex-1 min-h-[44px] px-4 rounded-full bg-link-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 cursor-pointer"
+                >
+                  <Briefcase className="w-4 h-4" aria-hidden="true" />
+                  <span>{professionalApplication ? 'Application Pending' : 'Apply as Professional'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEditProfile(true)}
+                  className="min-h-[44px] px-4 rounded-full border border-[#0A131A]/30 dark:border-white/15 text-xs sm:text-sm font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] transition-colors cursor-pointer"
+                >
+                  Edit Profile
+                </button>
+              </div>
+            </div>
+
+            {/* 3-Column User Metrics Row with Hairline Dividers */}
+            <div className="grid grid-cols-3 divide-x divide-[#0A131A]/15 dark:divide-white/15 py-1 text-center">
+              <button
+                type="button"
+                onClick={() => setProfileSection('sessions')}
+                className="px-2 py-1 hover:opacity-80 transition-opacity cursor-pointer"
+              >
+                <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
+                  {sessions.length}
+                </p>
+                <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Consultations</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setProfileSection('saved')}
+                className="px-2 py-1 hover:opacity-80 transition-opacity cursor-pointer"
+              >
+                <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
+                  {bookmarkedPosts.length}
+                </p>
+                <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Saved</p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setProfileSection('following')}
+                className="px-2 py-1 hover:opacity-80 transition-opacity cursor-pointer"
+              >
+                <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
+                  {followedExperts.length}
+                </p>
+                <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Following</p>
+              </button>
+            </div>
+
+            {/* Segmented Switcher */}
+            <div className="inline-flex w-full rounded-full p-1 bg-white/80 dark:bg-white/[0.06] border border-[#0A131A]/15 dark:border-white/[0.1]">
+              {(
+                [
+                  {key: 'sessions', label: 'My Sessions'},
+                  {key: 'saved', label: 'Saved Insights'},
+                  {key: 'following', label: 'Following'},
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setProfileSection(tab.key)}
+                  className={`flex-1 min-h-[38px] px-3 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                    profileSection === tab.key
+                      ? 'bg-link-cta-gradient text-[#0A131A] shadow-xs'
+                      : 'text-[#0A131A]/70 dark:text-white/70 hover:text-[#0A131A] dark:hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Section 1: My Booked 1-on-1 Sessions */}
+            {profileSection === 'sessions' && (
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-display text-base font-bold text-[#0A131A] dark:text-white">
+                    Upcoming 1-on-1s
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowBookPicker(true)}
+                    className="text-xs font-semibold text-[#0070FF] dark:text-[#73EBFF] hover:underline cursor-pointer"
+                  >
+                    + Book session
+                  </button>
+                </div>
+
+                {sessions.length === 0 ? (
+                  <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center space-y-3">
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                      You have no consultations booked yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowBookPicker(true)}
+                      className="min-h-[40px] px-5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
+                    >
+                      Find a Mentor
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {sessions.map((session) => {
+                      const expert = expertMap.get(session.expertId);
+                      if (!expert) return null;
+                      return (
+                        <article
+                          key={session.id}
+                          className="rounded-[24px] border border-[#0A131A]/20 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-5 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none flex flex-col justify-between gap-3.5"
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                              <span className="inline-flex items-center gap-1 font-semibold text-[#0070FF] dark:text-[#66B2FF]">
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                {session.status}
+                              </span>
+                              <span>
+                                {session.slot} · {session.durationMinutes}m
+                              </span>
+                            </div>
+                            <h3 className="mt-2 font-display text-sm font-bold text-[#0A131A] dark:text-white">
+                              {session.topic}
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedExpert(expert)}
+                              className="mt-2 inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 hover:text-[#0070FF] dark:hover:text-[#73EBFF] cursor-pointer"
+                            >
+                              <span className="w-6 h-6 rounded-full overflow-hidden border border-[#0A131A]/15 dark:border-white/15 shrink-0">
+                                <ExpertPortrait variant={expert.portraitVariant} />
+                              </span>
+                              <span className="font-medium underline-offset-2 hover:underline">
+                                {expert.name}
+                              </span>
+                              <span className="text-slate-400">· Rs {session.price}</span>
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openDirectMessage(expert.id)}
+                            className="w-full min-h-[38px] rounded-full border border-[#0A131A]/30 dark:border-white/15 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] transition-colors cursor-pointer"
+                          >
+                            Message Advisor
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Section 2: Saved Insights */}
+            {profileSection === 'saved' && (
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-display text-base font-bold text-[#0A131A] dark:text-white">
+                    Saved Insights
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('feed')}
+                    className="text-xs font-semibold text-[#0070FF] dark:text-[#73EBFF] hover:underline cursor-pointer"
+                  >
+                    Browse feed
+                  </button>
+                </div>
+
+                {bookmarkedPosts.length === 0 ? (
+                  <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center space-y-3">
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                      Bookmark insights from mentors on the Home feed to revisit them here.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('feed')}
+                      className="min-h-[40px] px-5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
+                    >
+                      Explore Insights
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {bookmarkedPosts.map((item) => {
+                      const author = expertMap.get(item.expertId);
+                      return (
+                        <article
+                          key={item.id}
+                          className="rounded-2xl border border-[#0A131A]/20 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 p-4 flex items-start justify-between gap-3"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setActiveProfileInsight(item)}
+                            className="min-w-0 flex-1 text-left cursor-pointer group"
+                          >
+                            <span className="text-[11px] font-semibold text-[#0070FF] dark:text-[#73EBFF]">
+                              {item.sector} · {item.readTime}
+                            </span>
+                            <h3 className="mt-0.5 font-display text-sm font-bold text-[#0A131A] dark:text-white group-hover:underline">
+                              {item.title}
+                            </h3>
+                            {author && (
+                              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                By {author.name} · {author.company}
+                              </p>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleBookmark(item.id)}
+                            aria-label="Remove saved insight"
+                            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#0070FF] hover:bg-[#0070FF]/10 cursor-pointer shrink-0"
+                          >
+                            <Bookmark className="w-4 h-4 fill-current" aria-hidden="true" />
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Section 3: Following Mentors */}
+            {profileSection === 'following' && (
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-display text-base font-bold text-[#0A131A] dark:text-white">
+                    Following Mentors
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('experts')}
+                    className="text-xs font-semibold text-[#0070FF] dark:text-[#73EBFF] hover:underline cursor-pointer"
+                  >
+                    Discover all
+                  </button>
+                </div>
+
+                {followedExperts.length === 0 ? (
+                  <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center space-y-3">
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                      Follow mentors to keep track of their insights and book 1-on-1s quickly.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('experts')}
+                      className="min-h-[40px] px-5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
+                    >
+                      Browse Mentors
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {followedExperts.map((expert) => (
+                      <div
+                        key={expert.id}
+                        className="rounded-2xl border border-[#0A131A]/20 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 p-4 flex items-center justify-between gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setSelectedExpert(expert)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+                        >
+                          <div className="w-11 h-11 rounded-full overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/15">
+                            <ExpertPortrait variant={expert.portraitVariant} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1">
+                              <p className="font-display text-sm font-bold text-[#0A131A] dark:text-white group-hover:underline truncate">
+                                {expert.name}
+                              </p>
+                              <BadgeCheck className="w-3.5 h-3.5 text-[#0070FF] shrink-0" aria-hidden="true" />
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {expert.role} · Rs {expert.ratePerHour}/hr
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openBooking(expert)}
+                          className="min-h-[38px] px-3.5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold shrink-0 cursor-pointer"
+                        >
+                          Book 1:1
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-[#0A131A]/10 dark:border-white/10">
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="w-full min-h-[44px] px-4 rounded-full border border-rose-500/35 bg-white/70 dark:bg-[#0A1020]/70 text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-300 inline-flex items-center justify-center gap-2 hover:bg-rose-500/10 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+                <span>Log out</span>
+              </button>
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* Mobile Floating Rounded Glass Bottom Navigation Card */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none">
+        <nav
+          aria-label="Primary mobile navigation"
+          className="pointer-events-auto max-w-md mx-auto rounded-[28px] bg-white/75 dark:bg-[#080E1E]/72 backdrop-blur-xl backdrop-saturate-150 border border-[#0A131A]/15 dark:border-white/[0.14] shadow-[0_12px_36px_rgba(10,19,26,0.14)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.65)] px-2 py-1.5"
+        >
+          <div className="grid grid-cols-4 h-12 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('feed')}
+              aria-label="Home"
+              className={`flex items-center justify-center min-h-[44px] rounded-2xl transition-all cursor-pointer ${
+                activeTab === 'feed'
+                  ? 'bg-[#0A131A]/[0.07] dark:bg-white/[0.12] text-[#0A131A] dark:text-white'
+                  : 'text-[#0A131A]/45 dark:text-white/45 hover:text-[#0A131A]/75 dark:hover:text-white/75'
+              }`}
+            >
+              <Home className={`w-5 h-5 ${activeTab === 'feed' ? 'stroke-[2.3]' : ''}`} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('experts')}
+              aria-label="Specialists"
+              className={`flex items-center justify-center min-h-[44px] rounded-2xl transition-all cursor-pointer ${
+                activeTab === 'experts'
+                  ? 'bg-[#0A131A]/[0.07] dark:bg-white/[0.12] text-[#0A131A] dark:text-white'
+                  : 'text-[#0A131A]/45 dark:text-white/45 hover:text-[#0A131A]/75 dark:hover:text-white/75'
+              }`}
+            >
+              <Users className={`w-5 h-5 ${activeTab === 'experts' ? 'stroke-[2.3]' : ''}`} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('messages')}
+              aria-label="Messages"
+              className={`flex items-center justify-center min-h-[44px] rounded-2xl transition-all cursor-pointer ${
+                activeTab === 'messages'
+                  ? 'bg-[#0A131A]/[0.07] dark:bg-white/[0.12] text-[#0A131A] dark:text-white'
+                  : 'text-[#0A131A]/45 dark:text-white/45 hover:text-[#0A131A]/75 dark:hover:text-white/75'
+              }`}
+            >
+              <MessageCircle className={`w-5 h-5 ${activeTab === 'messages' ? 'stroke-[2.3]' : ''}`} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              aria-label="Profile"
+              className={`flex items-center justify-center min-h-[44px] rounded-2xl transition-all cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'bg-[#0A131A]/[0.07] dark:bg-white/[0.12] text-[#0A131A] dark:text-white'
+                  : 'text-[#0A131A]/45 dark:text-white/45 hover:text-[#0A131A]/75 dark:hover:text-white/75'
+              }`}
+            >
+              <User className={`w-5 h-5 ${activeTab === 'profile' ? 'stroke-[2.3]' : ''}`} aria-hidden="true" />
+            </button>
+          </div>
+        </nav>
+      </div>
+
+      {/* Mentor Profile Full-Screen Overlay (existing rich profile shown when user clicks any mentor) */}
+      {selectedExpert && (() => {
+        const isFollowingMentor = followedIds.includes(selectedExpert.id);
+        const mentorVideos = DEMO_CONSULTING_VIDEOS.filter((v) => v.expertId === selectedExpert.id);
+        const mentorPosts = posts.filter((p) => p.expertId === selectedExpert.id);
+        const showVideos = profileContentFilter === 'all' || profileContentFilter === 'videos';
+        const showInsights = profileContentFilter === 'all' || profileContentFilter === 'insights';
+        const hasVisibleContent =
+          (showVideos && mentorVideos.length > 0) || (showInsights && mentorPosts.length > 0);
+        const followersDisplay =
+          selectedExpert.id === 'exp-1'
+            ? '150k'
+            : `${Math.round(selectedExpert.sessionsCompleted * 1.15)}k`;
+
+        return (
+          <div
+            className={`fixed inset-0 z-50 overflow-y-auto bg-fixed transition-colors duration-200 ${
+              isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+            }`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selectedExpert.name} mentor profile`}
+          >
+            <div className="max-w-lg mx-auto px-4 sm:px-6 pt-4 pb-12 pb-safe space-y-5">
+              {/* Top Navigation Bar */}
+              <header className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedExpert(null)}
+                  aria-label="Back"
+                  className="w-11 h-11 rounded-full bg-white/90 dark:bg-[#0D1426]/90 border border-[#0A131A]/15 dark:border-white/15 text-[#0A131A] dark:text-white flex items-center justify-center hover:scale-105 transition-transform cursor-pointer shrink-0"
+                >
+                  <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+                </button>
+
+                <span className="font-display text-sm font-semibold text-[#0A131A] dark:text-white truncate">
+                  {selectedExpert.sector}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => toggleFollow(selectedExpert.id)}
+                  className={`min-h-[40px] px-4 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                    isFollowingMentor
+                      ? 'bg-[#0070FF]/15 border border-[#0070FF]/35 text-[#0070FF] dark:text-[#73EBFF]'
+                      : 'bg-white/90 dark:bg-[#0D1426]/90 border border-[#0A131A]/20 dark:border-white/15 text-[#0A131A] dark:text-white hover:border-[#0070FF]'
+                  }`}
+                >
+                  {isFollowingMentor ? 'Following' : 'Follow'}
+                </button>
+              </header>
+
+              {/* Hero Portrait Card + Overlapping Book 1-on-1 Pill */}
+              <div className="relative pb-6">
+                <div className="relative aspect-[1.06/1] w-full rounded-[28px] overflow-hidden border border-[#0A131A]/20 dark:border-white/15 bg-white/90 dark:bg-[#0A1020] shadow-[0_12px_32px_rgba(10,19,26,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+                  <ExpertPortrait variant={selectedExpert.portraitVariant} className="w-full h-full object-cover" />
+
+                  <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full bg-[#0A131A]/65 backdrop-blur-md text-white text-[11px] font-semibold inline-flex items-center gap-1 tabular-nums">
+                    <BadgeCheck className="w-3.5 h-3.5 text-[#73EBFF]" aria-hidden="true" />
+                    <span>Rs {selectedExpert.ratePerHour}/hr</span>
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => openDirectMessage(selectedExpert.id)}
+                    aria-label={`Message ${selectedExpert.name}`}
+                    title={`Message ${selectedExpert.name}`}
+                    className="absolute top-3.5 right-3.5 w-10 h-10 rounded-full bg-white/85 dark:bg-[#0A1020]/75 backdrop-blur-md border border-[#0A131A]/20 dark:border-white/20 text-[#0A131A] dark:text-white flex items-center justify-center hover:scale-105 transition-transform cursor-pointer shadow-xs"
+                  >
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  {/* Centered Translucent Name Pill near bottom of hero photo */}
+                  <div className="absolute inset-x-4 bottom-8 flex flex-col items-center gap-1 pointer-events-none">
+                    <div className="max-w-full px-7 py-2 rounded-full bg-[#0A131A]/52 backdrop-blur-md border border-white/18 shadow-sm text-center">
+                      <h1 className="font-display text-2xl sm:text-[1.7rem] font-medium tracking-[-0.02em] text-white truncate">
+                        {selectedExpert.name}
+                      </h1>
+                      <p className="text-[11px] text-white/80 truncate">
+                        {selectedExpert.role} · {selectedExpert.company}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Centered Floating Book 1-on-1 Option Pill */}
+                <div className="absolute left-1/2 -translate-x-1/2 bottom-0 z-10">
+                  <button
+                    type="button"
+                    onClick={() => openBooking(selectedExpert)}
+                    className="min-h-[44px] pl-1.5 pr-5 py-1.5 rounded-full bg-white dark:bg-[#0E162B] border border-[#0A131A]/20 dark:border-white/18 shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center gap-2.5 text-xs font-semibold text-[#0A131A] dark:text-white hover:scale-[1.02] active:scale-[0.98] transition-transform whitespace-nowrap cursor-pointer"
+                  >
+                    <span className="w-8 h-8 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
+                      <Calendar className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                    </span>
+                    <span>Book 1-on-1</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 3-Column Metrics Row with Hairline Dividers */}
+              <div className="grid grid-cols-3 divide-x divide-[#0A131A]/15 dark:divide-white/15 pt-2 pb-1 text-center">
+                <div className="px-2 py-1">
+                  <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
+                    22
+                  </p>
+                  <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Following</p>
+                </div>
+
+                <div className="px-2 py-1">
+                  <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
+                    {followersDisplay}
+                  </p>
+                  <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Followers</p>
+                </div>
+
+                <div className="px-2 py-1">
+                  <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
+                    {selectedExpert.sessionsCompleted}
+                  </p>
+                  <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Consultations</p>
+                </div>
+              </div>
+
+              {/* Mentor Bio & Focus */}
+              <div className="rounded-2xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/75 backdrop-blur-md p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#0A131A] dark:text-white tabular-nums">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                    {selectedExpert.rating} rating
+                  </span>
+                  <span>{selectedExpert.expertise.join(' · ')}</span>
+                </div>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {selectedExpert.bio}
+                </p>
+              </div>
+
+              {/* Top Content Section */}
+              <div className="space-y-3.5 pt-1">
+                <div className="flex items-center justify-between gap-3 relative">
+                  <h2 className="font-display text-lg text-[#0A131A] dark:text-white">
+                    {profileContentFilter === 'all' && (
+                      <>
+                        <span className="font-bold">Top</span>{' '}
+                        <span className="font-normal">Content</span>
+                      </>
+                    )}
+                    {profileContentFilter === 'insights' && (
+                      <>
+                        <span className="font-bold">Insights</span>{' '}
+                        <span className="font-normal">&amp; Posts</span>
+                      </>
+                    )}
+                    {profileContentFilter === 'videos' && (
+                      <>
+                        <span className="font-bold">Demo</span>{' '}
+                        <span className="font-normal">Videos</span>
+                      </>
+                    )}
+                  </h2>
+
+                  <div className="relative">
+                    {contentDropdownOpen && (
+                      <div
+                        className="fixed inset-0 z-20"
+                        onClick={() => setContentDropdownOpen(false)}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setContentDropdownOpen((prev) => !prev)}
+                      aria-haspopup="listbox"
+                      aria-expanded={contentDropdownOpen}
+                      className="relative z-30 min-h-[38px] px-3.5 rounded-full bg-white/90 dark:bg-[#0D1426]/90 backdrop-blur-md border border-[#0A131A]/25 dark:border-white/15 text-xs font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1.5 hover:border-[#0070FF] dark:hover:border-[#73EBFF]/60 shadow-xs transition-colors cursor-pointer"
+                    >
+                      <span>
+                        {profileContentFilter === 'all'
+                          ? 'All Content'
+                          : profileContentFilter === 'insights'
+                            ? 'Insights & Posts'
+                            : 'Demo Videos'}
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                          contentDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    {contentDropdownOpen && (
+                      <div
+                        role="listbox"
+                        aria-label="Filter mentor content"
+                        className="absolute right-0 mt-2 w-48 rounded-2xl bg-white dark:bg-[#0D1426] border border-[#0A131A]/20 dark:border-white/15 shadow-xl p-1.5 z-30 space-y-0.5"
+                      >
+                        {(
+                          [
+                            {key: 'all', label: 'All Content'},
+                            {key: 'insights', label: 'Insights & Posts'},
+                            {key: 'videos', label: 'Demo Videos'},
+                          ] as const
+                        ).map((option) => {
+                          const isSelected = profileContentFilter === option.key;
+                          return (
+                            <button
+                              key={option.key}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                setProfileContentFilter(option.key);
+                                setContentDropdownOpen(false);
+                              }}
+                              className={`w-full min-h-[38px] px-3 rounded-xl text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-link-cta-gradient text-[#0A131A]'
+                                  : 'text-[#0A131A] dark:text-white/85 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
+                              }`}
+                            >
+                              <span>{option.label}</span>
+                              {isSelected && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {!hasVisibleContent ? (
+                  <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                    No content published in this category yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3.5">
+                    {showVideos &&
+                      mentorVideos.map((video) => (
+                        <button
+                          key={video.id}
+                          type="button"
+                          onClick={() => {
+                            setIsDemoPlaying(true);
+                            setActiveDemoVideo(video);
+                          }}
+                          className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                        >
+                          <ExpertPortrait
+                            variant={selectedExpert.portraitVariant}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                          <div
+                            className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
+                            aria-hidden="true"
+                          />
+
+                          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1 tabular-nums">
+                            <Video className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+                            {video.duration}
+                          </span>
+
+                          <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
+                            <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
+                              {video.title}
+                            </p>
+                            <span className="w-9 h-9 rounded-full bg-white/95 text-[#0A131A] flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
+                              <Play className="w-3.5 h-3.5 fill-current ml-0.5" aria-hidden="true" />
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+
+                    {showInsights &&
+                      mentorPosts.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setActiveProfileInsight(item)}
+                          className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                        >
+                          <ExpertPortrait
+                            variant={selectedExpert.portraitVariant}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                          <div
+                            className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
+                            aria-hidden="true"
+                          />
+
+                          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1">
+                            <FileText className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+                            {item.readTime}
+                          </span>
+
+                          <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
+                            <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
+                              {item.title}
+                            </p>
+                            <span className="px-3 py-1 rounded-full bg-white/95 text-[#0A131A] text-[10px] font-semibold shadow-md group-hover:scale-105 transition-transform">
+                              Read Insight
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Book 1-on-1 Consultation Modal */}
+      {bookingExpert && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#0A131A]/55 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="booking-title"
+        >
+          <form
+            onSubmit={handleConfirmBooking}
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-slate-800 p-6 shadow-xl space-y-5"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="booking-title" className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                  Book 1-on-1 with {bookingExpert.name}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {bookingExpert.role} · Rs {bookingExpert.ratePerHour}/hr
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBookingExpert(null)}
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Close booking dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">Duration</span>
+              <div className="grid grid-cols-2 gap-2.5">
+                {([30, 60] as const).map((mins) => {
+                  const price =
+                    mins === 30 ? Math.round(bookingExpert.ratePerHour / 2) : bookingExpert.ratePerHour;
+                  return (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setBookingDuration(mins)}
+                      className={`min-h-[48px] rounded-2xl border px-4 text-sm font-semibold tabular-nums transition-colors cursor-pointer ${
+                        bookingDuration === mins
+                          ? 'border-[#0070FF] bg-[#0070FF]/12 text-[#0070FF] dark:text-[#66B2FF]'
+                          : 'border-[#0A131A]/30 dark:border-slate-700 text-[#0A131A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {mins} min · Rs {price}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">Available Slot</span>
+              <div className="space-y-2">
+                {bookingExpert.availableSlots.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setBookingSlot(slot)}
+                    className={`w-full min-h-[44px] px-4 rounded-2xl border text-left text-sm font-medium tabular-nums transition-colors cursor-pointer ${
+                      bookingSlot === slot
+                        ? 'border-[#0070FF] bg-[#0070FF]/12 text-[#0070FF] dark:text-[#66B2FF]'
+                        : 'border-[#0A131A]/30 dark:border-slate-700 text-[#0A131A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="booking-topic" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                Session topic
+              </label>
+              <input
+                id="booking-topic"
+                type="text"
+                value={bookingTopic}
+                onChange={(e) => setBookingTopic(e.target.value)}
+                placeholder="e.g., Idea validation, fundraising feedback, GTM review"
+                className="w-full min-h-[44px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+              />
+            </div>
+
+            <div className="pt-1 flex items-center gap-2.5 pb-safe sm:pb-0">
+              <button
+                type="button"
+                onClick={() => setBookingExpert(null)}
+                className="min-h-[48px] px-5 rounded-full border border-[#0A131A]/35 dark:border-slate-700 text-sm font-medium text-[#0A131A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 inline mr-1" aria-hidden="true" />
+                Back
+              </button>
+              <button
+                type="submit"
+                className="flex-1 min-h-[48px] rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+              >
+                Confirm Consultation
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Book a 1-on-1 Specialist Picker Modal */}
+      {showBookPicker && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0A131A]/60 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="book-picker-title"
+        >
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-slate-800 p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="book-picker-title" className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                  Book a 1-on-1 Session
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Choose a verified specialist to schedule your consultation
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBookPicker(false)}
+                aria-label="Close booking picker"
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 max-h-[340px] overflow-y-auto">
+              {experts.map((expert) => (
+                <button
+                  key={expert.id}
+                  type="button"
+                  onClick={() => {
+                    setShowBookPicker(false);
+                    openBooking(expert);
+                  }}
+                  className="w-full p-3 rounded-2xl border border-[#0A131A]/15 dark:border-white/12 bg-slate-50/80 dark:bg-slate-900/70 hover:border-[#0070FF] dark:hover:border-[#73EBFF]/60 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-full overflow-hidden border border-[#0A131A]/15 dark:border-white/15 shrink-0">
+                      <ExpertPortrait variant={expert.portraitVariant} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white truncate">
+                          {expert.name}
+                        </span>
+                        {expert.verified && (
+                          <BadgeCheck className="w-3.5 h-3.5 text-[#0070FF] shrink-0" aria-hidden="true" />
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                        {expert.role} · {expert.availableSlots[0]}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold tabular-nums shrink-0">
+                    Rs {Math.round(expert.ratePerHour / 2)}+
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Profile Modal */}
+      {showEditProfile && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#0A131A]/60 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-profile-title"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setShowEditProfile(false);
+            }}
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-slate-800 p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="edit-profile-title" className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                Edit Profile
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowEditProfile(false)}
+                aria-label="Close edit profile"
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3.5">
+              <div className="w-16 h-16 rounded-2xl overflow-hidden border border-[#0A131A]/15 dark:border-white/15 bg-link-cta-gradient flex items-center justify-center shrink-0">
+                {profilePhoto ? (
+                  <img src={profilePhoto} alt={profileName} className="w-full h-full object-cover" />
+                ) : (
+                  <span className="font-display text-lg font-bold text-[#0A131A]">
+                    {profileInitials}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      if (typeof reader.result === 'string') {
+                        setProfilePhoto(reader.result);
+                      }
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  className="min-h-[38px] px-4 rounded-full border border-[#0A131A]/35 dark:border-slate-700 text-xs font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1.5 hover:border-[#0070FF] cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Change Photo</span>
+                </button>
+                {profilePhoto && (
+                  <button
+                    type="button"
+                    onClick={() => setProfilePhoto(null)}
+                    className="min-h-[38px] px-3.5 rounded-full text-xs font-medium text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="profile-name-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Display Name
+              </label>
+              <input
+                id="profile-name-input"
+                type="text"
+                required
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="profile-role-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Role
+                </label>
+                <input
+                  id="profile-role-input"
+                  type="text"
+                  value={profileRole}
+                  onChange={(e) => setProfileRole(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                />
+              </div>
+              <div>
+                <label htmlFor="profile-location-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Location
+                </label>
+                <input
+                  id="profile-location-input"
+                  type="text"
+                  value={profileLocation}
+                  onChange={(e) => setProfileLocation(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="profile-bio-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Story / Bio
+              </label>
+              <textarea
+                id="profile-bio-input"
+                rows={3}
+                value={profileBio}
+                onChange={(e) => setProfileBio(e.target.value)}
+                className="w-full p-3.5 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2.5 pt-1 pb-safe sm:pb-0">
+              <button
+                type="button"
+                onClick={onSignOut}
+                className="min-h-[44px] px-4 rounded-full border border-[#0A131A]/30 dark:border-slate-700 text-xs font-semibold text-[#0A131A] dark:text-white hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+              <button
+                type="submit"
+                className="min-h-[44px] px-6 rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+              >
+                Save Profile
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Profile Top Insight Detail Modal */}
+      {activeProfileInsight && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#0A131A]/60 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="profile-insight-title"
+        >
+          {(() => {
+            const author = expertMap.get(activeProfileInsight.expertId);
+            return (
+              <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-slate-800 p-6 shadow-xl space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-semibold text-[#0070FF] dark:text-[#66B2FF]">
+                      {activeProfileInsight.sector} · {activeProfileInsight.readTime}
+                    </span>
+                    <h2 id="profile-insight-title" className="mt-1 font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                      {activeProfileInsight.title}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveProfileInsight(null)}
+                    aria-label="Close insight"
+                    className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {activeProfileInsight.excerpt}
+                </p>
+
+                {author && (
+                  <div className="pt-2 flex items-center gap-2.5 pb-safe sm:pb-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveProfileInsight(null);
+                        setSelectedExpert(author);
+                      }}
+                      className="flex-1 min-h-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/30 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                    >
+                      View {author.firstName}&apos;s Profile
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* Demo Consulting Video Player Modal */}
+      {activeDemoVideo && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#0A131A]/65 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="demo-video-title"
+        >
+          {(() => {
+            const author = expertMap.get(activeDemoVideo.expertId);
+            return (
+              <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-slate-800 p-6 shadow-xl space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-semibold text-[#0070FF] dark:text-[#66B2FF] tabular-nums">
+                      Demo Consultation · {activeDemoVideo.duration} · {activeDemoVideo.views}
+                    </span>
+                    <h2 id="demo-video-title" className="mt-1 font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                      {activeDemoVideo.title}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveDemoVideo(null)}
+                    aria-label="Close demo video"
+                    className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Video Stage */}
+                <div className="relative aspect-video rounded-2xl overflow-hidden border border-[#0A131A]/15 dark:border-white/12 bg-[#060C1D]">
+                  {author && (
+                    <ExpertPortrait
+                      variant={author.portraitVariant}
+                      className="w-full h-full object-cover opacity-85"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#030408]/85 via-transparent to-[#030408]/25 flex flex-col justify-between p-3.5">
+                    <div className="flex items-center justify-between text-[11px] text-white/90">
+                      <span className="px-2.5 py-0.5 rounded-full bg-black/50 backdrop-blur-md font-medium">
+                        {isDemoPlaying ? 'Playing Demo Session' : 'Paused'}
+                      </span>
+                      <span className="tabular-nums font-semibold">{activeDemoVideo.duration}</span>
+                    </div>
+
+                    <div className="flex items-center justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setIsDemoPlaying((prev) => !prev)}
+                        aria-label={isDemoPlaying ? 'Pause demo video' : 'Play demo video'}
+                        className="w-12 h-12 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
+                      >
+                        {isDemoPlaying ? (
+                          <Pause className="w-5 h-5 fill-current" aria-hidden="true" />
+                        ) : (
+                          <Play className="w-5 h-5 fill-current ml-0.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="h-1.5 rounded-full bg-white/25 overflow-hidden">
+                      <div
+                        className={`h-full bg-[#73EBFF] rounded-full transition-all duration-500 ${
+                          isDemoPlaying ? 'w-2/3' : 'w-1/3'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {activeDemoVideo.summary}
+                </p>
+
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Session Chapters
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeDemoVideo.chapters.map((chapter) => (
+                      <span
+                        key={chapter}
+                        className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800/90 text-[11px] font-medium text-[#0A131A] dark:text-slate-200 tabular-nums"
+                      >
+                        {chapter}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                {author && (
+                  <div className="pt-1 flex items-center gap-2.5 pb-safe sm:pb-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDemoVideo(null);
+                        openBooking(author);
+                      }}
+                      className="flex-1 min-h-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/30 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                    >
+                      Book 1-on-1 with {author.firstName}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+      {/* Overlay Chat Card Modal */}
+      {showChatOverlay && (() => {
+        const partner = expertMap.get(activeThreadExpertId);
+        if (!partner) return null;
+        return (
+          <div
+            className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#0A131A]/65 backdrop-blur-xs p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="direct-chat-overlay-title"
+            onClick={() => setShowChatOverlay(false)}
+          >
+            <div
+              className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[85dvh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/10">
+                    <ExpertPortrait variant={partner.portraitVariant} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <h3
+                        id="direct-chat-overlay-title"
+                        className="font-display text-sm font-bold text-[#0A131A] dark:text-white truncate"
+                      >
+                        {partner.name}
+                      </h3>
+                      <BadgeCheck className="w-4 h-4 text-[#0070FF] shrink-0" aria-hidden="true" />
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      {partner.role} · Rs {partner.ratePerHour}/hr
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowChatOverlay(false);
+                      openBooking(partner);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-full bg-link-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer whitespace-nowrap"
+                  >
+                    Book 1:1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowChatOverlay(false)}
+                    aria-label="Close chat"
+                    className="min-h-[44px] min-w-[44px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 p-5 space-y-3 overflow-y-auto min-h-[240px]">
+                {activeThread.messages.length === 0 ? (
+                  <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-12">
+                    Start a conversation with {partner.name} about advice, feedback, or an upcoming consultation.
+                  </p>
+                ) : (
+                  activeThread.messages.map((msg) => (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${msg.sender === 'me' ? 'items-end' : 'items-start'}`}
+                    >
+                      <div
+                        className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                          msg.sender === 'me'
+                            ? 'bg-[#0070FF] text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-[#0A131A] dark:text-slate-100'
+                        }`}
+                      >
+                        {msg.text}
+                      </div>
+                      <span className="mt-1 text-[11px] text-slate-400 tabular-nums">
+                        {msg.timestamp}
+                      </span>
+                    </div>
+                  ))
+                )}
+                <div ref={chatMessagesEndRef} />
+              </div>
+
+              <form
+                onSubmit={handleSendMessage}
+                className="p-4 pb-safe sm:pb-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2.5 bg-white dark:bg-[#0B1020]"
+              >
+                <input
+                  type="text"
+                  value={messageDraft}
+                  onChange={(e) => setMessageDraft(e.target.value)}
+                  placeholder={`Message ${partner.name}...`}
+                  autoFocus
+                  className="flex-1 min-h-[44px] px-4 rounded-full border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0070FF]"
+                />
+                <button
+                  type="submit"
+                  aria-label="Send message"
+                  className="min-h-[44px] min-w-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] flex items-center justify-center hover:brightness-105 cursor-pointer shrink-0"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+      <ApplyProfessionalScreen
+        isOpen={showApplyProfessionalModal}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        userName={profileName}
+        defaultRole={profileRole}
+        existingApplication={professionalApplication}
+        onSubmit={(application) => setProfessionalApplication(application)}
+        onWithdraw={() => setProfessionalApplication(null)}
+        onClose={() => setShowApplyProfessionalModal(false)}
+      />
+    </div>
+  );
+};

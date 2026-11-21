@@ -1,0 +1,595 @@
+import React, {useState} from 'react';
+import {ArrowLeft, Eye, EyeOff, Moon, Sun, X} from 'lucide-react';
+import type {ThemeMode} from '../App';
+import {LinkLogo} from './LinkLogo';
+import {PWAInstallButton} from './PWAInstallButton';
+
+export type AccountRole = 'user' | 'mentor';
+
+export interface AuthUser {
+  name: string;
+  email: string;
+  provider: 'email' | 'google' | 'apple';
+  role: AccountRole;
+  title?: string;
+  company?: string;
+}
+
+export const DEMO_ACCOUNTS = {
+  user: {
+    label: 'User',
+    name: 'Alex Morgan',
+    email: 'user@link.app',
+    password: 'User@1234',
+    role: 'user' as AccountRole,
+  },
+  mentor: {
+    label: 'Mentor',
+    name: 'Elena Rostova',
+    email: 'mentor@link.app',
+    password: 'Mentor@1234',
+    role: 'mentor' as AccountRole,
+    title: 'Product Advisor',
+    company: 'Stripe',
+  },
+};
+
+function resolveRoleFromEmail(email: string): AccountRole {
+  const normalized = email.trim().toLowerCase();
+  if (normalized === DEMO_ACCOUNTS.mentor.email) return 'mentor';
+  if (normalized === DEMO_ACCOUNTS.user.email) return 'user';
+  const [localPart = '', domainPart = ''] = normalized.split('@');
+  if (
+    /(^|[._-])(mentor|advisor|expert|coach|pro|partner)([._-]|$)/.test(localPart) ||
+    domainPart.startsWith('mentor.') ||
+    domainPart.startsWith('pro.')
+  ) {
+    return 'mentor';
+  }
+  return 'user';
+}
+
+interface AuthScreenProps {
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  onBack: () => void;
+  onAuthenticated: (user: AuthUser, isNewAccount: boolean) => void;
+}
+
+type AuthView = 'login' | 'signup-email' | 'signup-password' | 'forgot';
+
+export const AuthScreen: React.FC<AuthScreenProps> = ({
+  theme,
+  onToggleTheme,
+  onBack,
+  onAuthenticated,
+}) => {
+  const isDark = theme === 'dark';
+  const [view, setView] = useState<AuthView>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [resetSent, setResetSent] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
+
+  const switchView = (next: AuthView) => {
+    setErrorMsg('');
+    setResetSent(false);
+    setView(next);
+  };
+
+  const handleSocialAuth = (provider: 'google' | 'apple') => {
+    const label = provider === 'google' ? 'Google Member' : 'Apple Member';
+    const isNewAccount = view === 'signup-email' || view === 'signup-password';
+    const socialEmail = provider === 'google' ? 'member@gmail.com' : 'member@icloud.com';
+    onAuthenticated(
+      {
+        name: label,
+        email: socialEmail,
+        provider,
+        role: resolveRoleFromEmail(socialEmail),
+      },
+      isNewAccount,
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    const cleanEmail = email.trim();
+    const normalizedEmail = cleanEmail.toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
+
+    if (view === 'forgot') {
+      setResetSent(true);
+      return;
+    }
+
+    if (view === 'signup-email') {
+      setView('signup-password');
+      return;
+    }
+
+    if (password.trim().length < 6) {
+      setErrorMsg('Password must be at least 6 characters.');
+      return;
+    }
+
+    if (view === 'login') {
+      if (normalizedEmail === DEMO_ACCOUNTS.user.email && password !== DEMO_ACCOUNTS.user.password) {
+        setErrorMsg(`Incorrect password for User demo (${DEMO_ACCOUNTS.user.password}).`);
+        return;
+      }
+      if (normalizedEmail === DEMO_ACCOUNTS.mentor.email && password !== DEMO_ACCOUNTS.mentor.password) {
+        setErrorMsg(`Incorrect password for Mentor demo (${DEMO_ACCOUNTS.mentor.password}).`);
+        return;
+      }
+    }
+
+    const detectedRole = resolveRoleFromEmail(normalizedEmail);
+    const derivedName =
+      fullName.trim() ||
+      (normalizedEmail === DEMO_ACCOUNTS.mentor.email
+        ? DEMO_ACCOUNTS.mentor.name
+        : normalizedEmail === DEMO_ACCOUNTS.user.email
+          ? DEMO_ACCOUNTS.user.name
+          : cleanEmail
+              .split('@')[0]
+              .replace(/[._-]+/g, ' ')
+              .replace(/\b\w/g, (c) => c.toUpperCase()));
+
+    const isNewAccount = view === 'signup-password';
+    onAuthenticated(
+      {
+        name: derivedName,
+        email: cleanEmail,
+        provider: 'email',
+        role: detectedRole,
+        title: detectedRole === 'mentor' ? DEMO_ACCOUNTS.mentor.title : undefined,
+        company: detectedRole === 'mentor' ? DEMO_ACCOUNTS.mentor.company : undefined,
+      },
+      isNewAccount,
+    );
+  };
+
+  const fillDemoAccount = (account: typeof DEMO_ACCOUNTS.user | typeof DEMO_ACCOUNTS.mentor) => {
+    setErrorMsg('');
+    setEmail(account.email);
+    setPassword(account.password);
+  };
+
+  const inputSurfaceClass = isDark
+    ? 'bg-[#12151E]/90 border border-white/[0.1] text-white placeholder:text-white/45 focus:border-[#73EBFF]/65'
+    : 'bg-white border border-[#0A131A]/45 text-[#0A131A] placeholder:text-[#0A131A]/55 shadow-xs focus:border-[#0070FF] focus:ring-2 focus:ring-[#0070FF]/15';
+
+  const socialSurfaceClass = isDark
+    ? 'bg-white/[0.08] border border-white/[0.12] text-white hover:bg-white/[0.14]'
+    : 'bg-white border border-[#0A131A]/45 text-[#0A131A] hover:bg-slate-50 hover:border-[#0A131A]/75 shadow-xs';
+
+  return (
+    <div
+      className={`min-h-[100dvh] w-full flex flex-col justify-between overflow-y-auto transition-colors duration-200 ${
+        isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+      }`}
+    >
+      {/* Top Utility Row */}
+      <header className="w-full max-w-6xl mx-auto px-5 sm:px-6 pt-4 sm:pt-6 flex items-center justify-between gap-4 shrink-0">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back to welcome"
+          className={`min-h-[40px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            isDark
+              ? 'text-white/85 hover:text-white hover:bg-white/10'
+              : 'bg-white/90 border border-[#0A131A]/40 text-[#0A131A] hover:bg-white hover:border-[#0A131A]/70 shadow-xs'
+          }`}
+        >
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <span>Back</span>
+        </button>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className={`min-h-[40px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              isDark
+                ? 'bg-white/12 text-white hover:bg-white/20'
+                : 'bg-white/90 border border-[#0A131A]/40 text-[#0A131A] hover:bg-white hover:border-[#0A131A]/70 shadow-xs'
+            }`}
+          >
+            {isDark ? (
+              <>
+                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Dark</span>
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Centered Auth Stage */}
+      <main className="flex-1 flex flex-col items-center justify-center px-6 py-4 w-full max-w-[420px] mx-auto">
+        {/* Brand Lockup */}
+        <div className="flex items-center justify-center mb-7 sm:mb-9">
+          <LinkLogo
+            className={`h-7 sm:h-8 w-auto ${
+              isDark ? 'text-white' : 'text-[#0A131A]'
+            }`}
+          />
+        </div>
+
+        {/* Heading & Subtitle */}
+        <div className="text-center mb-6 sm:mb-7">
+          <h1
+            className={`font-display text-[1.85rem] sm:text-[2.1rem] font-bold tracking-[-0.025em] leading-tight ${
+              isDark ? 'text-white' : 'text-[#0A131A]'
+            }`}
+          >
+            {view === 'login' && 'Hi There!'}
+            {(view === 'signup-email' || view === 'signup-password') && 'Create an Account'}
+            {view === 'forgot' && 'Reset Password'}
+          </h1>
+          <p
+            className={`mt-1.5 text-xs sm:text-sm leading-relaxed max-w-[280px] mx-auto ${
+              isDark ? 'text-white/75' : 'text-[#0A131A]/75'
+            }`}
+          >
+            {view === 'login' && 'Please enter required details.'}
+            {view === 'signup-email' &&
+              'To create an account provide details, verify email and set a password.'}
+            {view === 'signup-password' && 'Set your display name and choose a password.'}
+            {view === 'forgot' && 'Enter your email address to receive a password reset link.'}
+          </p>
+        </div>
+
+        {/* Social Auth Buttons (Log In & Initial Sign Up) */}
+        {(view === 'login' || view === 'signup-email') && (
+          <>
+            <div className="w-full grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => handleSocialAuth('google')}
+                className={`min-h-[50px] px-4 rounded-full inline-flex items-center justify-center gap-2.5 text-sm font-medium transition-colors cursor-pointer ${socialSurfaceClass}`}
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M3.5 7.4l3.2 2.3C7.6 7.5 9.6 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.3 14.6 2.4 12 2.4c-3.7 0-6.9 2.1-8.5 5z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M12 21.6c2.5 0 4.7-.8 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-3.8 0-5.1-2.5-5.4-3.7l-3.2 2.5c1.6 3 4.8 4.9 8.6 4.9z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M21.2 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1.1 2.4-2 3.1l2.9 2.4c1.7-1.6 2.9-4 2.9-7.8z"
+                  />
+                </svg>
+                <span>Google</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSocialAuth('apple')}
+                className={`min-h-[50px] px-4 rounded-full inline-flex items-center justify-center gap-2.5 text-sm font-medium transition-colors cursor-pointer ${socialSurfaceClass}`}
+              >
+                <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+                </svg>
+                <span>Apple</span>
+              </button>
+            </div>
+
+            {/* Or Divider */}
+            <div className="w-full flex items-center gap-3 my-5">
+              <span className={`h-px flex-1 ${isDark ? 'bg-white/12' : 'bg-[#0A131A]/20'}`} />
+              <span className={`text-xs font-medium ${isDark ? 'text-white/65' : 'text-[#0A131A]/70'}`}>
+                Or
+              </span>
+              <span className={`h-px flex-1 ${isDark ? 'bg-white/12' : 'bg-[#0A131A]/20'}`} />
+            </div>
+          </>
+        )}
+
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="w-full space-y-3.5" noValidate>
+          {view === 'signup-password' && (
+            <div>
+              <label htmlFor="auth-name" className="sr-only">
+                Full name
+              </label>
+              <input
+                id="auth-name"
+                type="text"
+                autoComplete="name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Full name"
+                className={`w-full min-h-[52px] px-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+              />
+            </div>
+          )}
+
+          {view !== 'signup-password' && (
+            <div>
+              <label htmlFor="auth-email" className="sr-only">
+                Email address
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email address"
+                className={`w-full min-h-[52px] px-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+              />
+            </div>
+          )}
+
+          {(view === 'login' || view === 'signup-password') && (
+            <div className="relative">
+              <label htmlFor="auth-password" className="sr-only">
+                Password
+              </label>
+              <input
+                id="auth-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={view === 'login' ? 'current-password' : 'new-password'}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                className={`w-full min-h-[52px] pl-5 pr-12 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className={`absolute right-2 top-1/2 -translate-y-1/2 min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  isDark ? 'text-white/50 hover:text-white' : 'text-slate-400 hover:text-[#0A131A]'
+                }`}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          )}
+
+          {view === 'login' && (
+            <div className="flex justify-end pt-0.5">
+              <button
+                type="button"
+                onClick={() => switchView('forgot')}
+                className={`text-xs font-semibold hover:underline cursor-pointer ${
+                  isDark ? 'text-white' : 'text-[#0A131A]'
+                }`}
+              >
+                Forgot Password?
+              </button>
+            </div>
+          )}
+
+          {errorMsg && (
+            <p
+              role="alert"
+              className={`text-xs font-medium text-center px-2 ${
+                isDark ? 'text-rose-300' : 'text-rose-600'
+              }`}
+            >
+              {errorMsg}
+            </p>
+          )}
+
+          {resetSent && view === 'forgot' && (
+            <p
+              role="status"
+              className={`text-xs font-medium text-center px-3 py-2 rounded-2xl ${
+                isDark ? 'bg-white/10 text-[#73EBFF]' : 'bg-[#0070FF]/10 text-[#0070FF]'
+              }`}
+            >
+              Reset instructions sent to {email}.
+            </p>
+          )}
+
+          <div className="pt-1.5">
+            <button
+              type="submit"
+              className={`w-full min-h-[52px] rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer ${
+                isDark
+                  ? 'shadow-[0_6px_26px_rgba(115,235,255,0.25)]'
+                  : 'border border-[#0A131A]/45 shadow-[0_6px_20px_rgba(10,19,26,0.12)]'
+              }`}
+            >
+              {view === 'login' && 'Log In'}
+              {view === 'signup-email' && 'Continue'}
+              {view === 'signup-password' && 'Create Account'}
+              {view === 'forgot' && 'Send Reset Link'}
+            </button>
+          </div>
+        </form>
+
+        {/* Demo Account Credentials for User & Mentor */}
+        {view === 'login' && (
+          <div className="w-full mt-4 grid grid-cols-2 gap-2.5">
+            {[DEMO_ACCOUNTS.user, DEMO_ACCOUNTS.mentor].map((acc) => {
+              const isSelected = email.trim().toLowerCase() === acc.email;
+              return (
+                <button
+                  key={acc.email}
+                  type="button"
+                  onClick={() => fillDemoAccount(acc)}
+                  className={`p-2.5 rounded-2xl text-left transition-all cursor-pointer border ${
+                    isSelected
+                      ? isDark
+                        ? 'bg-white/15 border-[#73EBFF]/70 text-white'
+                        : 'bg-[#0070FF]/10 border-[#0070FF] text-[#0A131A]'
+                      : isDark
+                        ? 'bg-white/[0.06] border-white/[0.12] text-white/85 hover:bg-white/[0.11]'
+                        : 'bg-white/85 border-[#0A131A]/25 text-[#0A131A] hover:border-[#0A131A]/55 shadow-xs'
+                  }`}
+                >
+                  <p className="text-[11px] font-bold tracking-tight flex items-center justify-between">
+                    <span>{acc.label} Demo</span>
+                    <span className="text-[10px] font-medium opacity-70">Tap to fill</span>
+                  </p>
+                  <p className="mt-1 text-[11px] font-medium truncate opacity-90">{acc.email}</p>
+                  <p className="text-[10px] opacity-65 tabular-nums">{acc.password}</p>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Bottom Switcher */}
+        <div className="mt-5 text-center text-xs sm:text-sm">
+          {view === 'login' && (
+            <p className={isDark ? 'text-white/70' : 'text-slate-600'}>
+              Create an account?{' '}
+              <button
+                type="button"
+                onClick={() => switchView('signup-email')}
+                className={`font-bold hover:underline cursor-pointer ${
+                  isDark ? 'text-white' : 'text-[#0A131A]'
+                }`}
+              >
+                Sign Up
+              </button>
+            </p>
+          )}
+
+          {(view === 'signup-email' || view === 'signup-password') && (
+            <p className={isDark ? 'text-white/70' : 'text-slate-600'}>
+              {view === 'signup-password' ? (
+                <>
+                  Using {email}?{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchView('signup-email')}
+                    className={`font-bold hover:underline cursor-pointer ${
+                      isDark ? 'text-white' : 'text-[#0A131A]'
+                    }`}
+                  >
+                    Change email
+                  </button>
+                </>
+              ) : (
+                <>
+                  Have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => switchView('login')}
+                    className={`font-bold hover:underline cursor-pointer ${
+                      isDark ? 'text-white' : 'text-[#0A131A]'
+                    }`}
+                  >
+                    Log In
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+
+          {view === 'forgot' && (
+            <button
+              type="button"
+              onClick={() => switchView('login')}
+              className={`font-bold hover:underline cursor-pointer ${
+                isDark ? 'text-white' : 'text-[#0A131A]'
+              }`}
+            >
+              Back to Log In
+            </button>
+          )}
+        </div>
+      </main>
+
+      {/* Footer Legal Links */}
+      <footer className="pb-6 pt-3 pb-safe text-center shrink-0">
+        <div
+          className={`inline-flex items-center gap-2 text-xs ${
+            isDark ? 'text-white/75' : 'text-slate-600'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setLegalDoc('terms')}
+            className="underline underline-offset-2 hover:opacity-80 cursor-pointer"
+          >
+            Terms of Service
+          </button>
+          <span aria-hidden="true">|</span>
+          <button
+            type="button"
+            onClick={() => setLegalDoc('privacy')}
+            className="underline underline-offset-2 hover:opacity-80 cursor-pointer"
+          >
+            Privacy Policy
+          </button>
+        </div>
+      </footer>
+
+      {/* Legal Info Sheet */}
+      {legalDoc && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#030408]/60 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="legal-title"
+        >
+          <div
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-6 shadow-xl border ${
+              isDark
+                ? 'bg-[#090E1C] border-slate-800 text-white'
+                : 'bg-white border-slate-200 text-[#0A131A]'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="legal-title" className="font-display text-lg font-bold">
+                {legalDoc === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setLegalDoc(null)}
+                aria-label="Close legal details"
+                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center hover:bg-slate-500/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className={`mt-3 text-sm leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+              {legalDoc === 'terms'
+                ? 'LINK connects members with verified professionals, founders, and advisors for knowledge sharing, direct messaging, and 1-on-1 consultations.'
+                : 'Your profile details, direct messages, and consultation bookings are kept private and used solely to facilitate mentorship connections on LINK.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setLegalDoc(null)}
+              className="mt-5 w-full min-h-[46px] rounded-full bg-link-cta-gradient text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
