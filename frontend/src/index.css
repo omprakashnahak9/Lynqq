@@ -20,7 +20,7 @@
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.72) 0%, rgba(58, 128, 255, 0.34) 38%, rgba(255, 255, 255, 0) 76%),
     radial-gradient(95% 50% at 22% 4%, rgba(96, 165, 250, 0.58) 0%, rgba(147, 197, 253, 0.32) 42%, rgba(255, 255, 255, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(86, 152, 255, 0.45) 0%, rgba(155, 204, 255, 0.2) 45%, rgba(255, 255, 255, 0) 80%),
-    linear-gradient(180deg, var(--link-hero-top) 0%, var(--link-hero-mid) 24%, var(--link-bg-base) 46%, var(--link-bg-base) 82%, var(--link-hero-bottom) 88%, var(--link-hero-bottom) 100%);
+    linear-gradient(180deg, var(--link-hero-top) 0%, var(--link-hero-mid) 24%, var(--link-bg-base) 46%, var(--link-bg-base) 74%, var(--link-hero-bottom) 95%, var(--link-hero-bottom) 100%);
   --link-system-bar-color: var(--link-hero-top);
 }
 
@@ -36,7 +36,7 @@ html.dark {
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.88) 0%, rgba(58, 128, 255, 0.48) 38%, rgba(10, 32, 108, 0) 76%),
     radial-gradient(95% 50% at 22% 4%, rgba(28, 88, 245, 0.92) 0%, rgba(14, 48, 168, 0.56) 42%, rgba(3, 4, 8, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(18, 66, 205, 0.65) 0%, rgba(9, 32, 110, 0.28) 45%, rgba(3, 4, 8, 0) 80%),
-    linear-gradient(180deg, var(--link-hero-top) 0%, var(--link-hero-mid) 24%, var(--link-bg-base) 46%, var(--link-bg-base) 82%, var(--link-hero-bottom) 88%, var(--link-hero-bottom) 100%);
+    linear-gradient(180deg, var(--link-hero-top) 0%, var(--link-hero-mid) 24%, var(--link-bg-base) 46%, var(--link-bg-base) 74%, var(--link-hero-bottom) 95%, var(--link-hero-bottom) 100%);
   --link-system-bar-color: var(--link-hero-top);
 }
 
@@ -128,7 +128,7 @@ html[data-link-surface="panel"] {
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.88) 0%, rgba(58, 128, 255, 0.48) 38%, rgba(10, 32, 108, 0) 76%),
     radial-gradient(95% 50% at 22% 4%, rgba(28, 88, 245, 0.92) 0%, rgba(14, 48, 168, 0.56) 42%, rgba(3, 4, 8, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(18, 66, 205, 0.65) 0%, rgba(9, 32, 110, 0.28) 45%, rgba(3, 4, 8, 0) 80%),
-    linear-gradient(180deg, #1648d8 0%, #071952 24%, #030408 46%, #030408 82%, #1648d8 88%, #1648d8 100%);
+    linear-gradient(180deg, #1648d8 0%, #071952 24%, #030408 46%, #030408 74%, #1648d8 95%, #1648d8 100%);
   background-attachment: fixed;
   background-repeat: no-repeat;
   background-size: 100% 100%;
@@ -141,7 +141,7 @@ html[data-link-surface="panel"] {
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.72) 0%, rgba(58, 128, 255, 0.34) 38%, rgba(255, 255, 255, 0) 76%),
     radial-gradient(95% 50% at 22% 4%, rgba(96, 165, 250, 0.58) 0%, rgba(147, 197, 253, 0.32) 42%, rgba(255, 255, 255, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(86, 152, 255, 0.45) 0%, rgba(155, 204, 255, 0.2) 45%, rgba(255, 255, 255, 0) 80%),
-    linear-gradient(180deg, #8ec0ff 0%, #c8e1ff 24%, #ffffff 46%, #ffffff 82%, #8ec0ff 88%, #8ec0ff 100%);
+    linear-gradient(180deg, #8ec0ff 0%, #c8e1ff 24%, #ffffff 46%, #ffffff 74%, #8ec0ff 95%, #8ec0ff 100%);
   background-attachment: fixed;
   background-repeat: no-repeat;
   background-size: 100% 100%;
