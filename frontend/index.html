@@ -16,7 +16,7 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="" />
+    <meta name="theme-color" content="#1648d8" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -35,6 +35,11 @@
           var saved = window.localStorage.getItem('link-theme');
           var isDark = saved !== 'light';
           document.documentElement.classList.toggle('dark', isDark);
+          var barColor = isDark ? '#1648d8' : '#8ec0ff';
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) themeMeta.setAttribute('content', barColor);
+          var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+          if (schemeMeta) schemeMeta.setAttribute('content', isDark ? 'dark' : 'light');
         } catch (e) {
           document.documentElement.classList.add('dark');
         }
