@@ -30,7 +30,7 @@ html.dark {
   --link-fg: #ffffff;
   --link-hero-top: #1648d8;
   --link-hero-mid: #071952;
-  --link-hero-bottom: #1648d8;
+  --link-hero-bottom: #8ec0ff;
   --link-panel-bg: #07090e;
   --link-hero-gradient:
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.88) 0%, rgba(58, 128, 255, 0.48) 38%, rgba(10, 32, 108, 0) 76%),
@@ -128,7 +128,7 @@ html[data-link-surface="panel"] {
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.88) 0%, rgba(58, 128, 255, 0.48) 38%, rgba(10, 32, 108, 0) 76%),
     radial-gradient(95% 50% at 22% 4%, rgba(28, 88, 245, 0.92) 0%, rgba(14, 48, 168, 0.56) 42%, rgba(3, 4, 8, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(18, 66, 205, 0.65) 0%, rgba(9, 32, 110, 0.28) 45%, rgba(3, 4, 8, 0) 80%),
-    linear-gradient(180deg, #1648d8 0%, #071952 24%, #030408 46%, #030408 82%, #1648d8 88%, #1648d8 100%);
+    linear-gradient(180deg, #1648d8 0%, #071952 24%, #030408 46%, #030408 82%, #8ec0ff 88%, #8ec0ff 100%);
   background-attachment: fixed;
   background-repeat: no-repeat;
   background-size: 100% 100%;
