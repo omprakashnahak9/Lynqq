@@ -8,6 +8,42 @@
   --color-link-ink: #0a131a;
 }
 
+:root {
+  color-scheme: light;
+  --link-bg-base: #ffffff;
+  --link-fg: #0a131a;
+  --link-hero-top: #8ec0ff;
+  --link-hero-mid: #c8e1ff;
+  --link-hero-bottom: #e8f2ff;
+  --link-panel-bg: #f7f9fc;
+  --link-hero-gradient:
+    radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.72) 0%, rgba(58, 128, 255, 0.34) 38%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(95% 50% at 22% 4%, rgba(96, 165, 250, 0.58) 0%, rgba(147, 197, 253, 0.32) 42%, rgba(255, 255, 255, 0) 78%),
+    radial-gradient(90% 34% at 45% 100%, rgba(86, 152, 255, 0.45) 0%, rgba(155, 204, 255, 0.2) 45%, rgba(255, 255, 255, 0) 80%),
+    linear-gradient(180deg, var(--link-hero-top) 0%, var(--link-hero-mid) 24%, var(--link-bg-base) 46%, var(--link-bg-base) 74%, var(--link-hero-bottom) 100%);
+  --link-system-bar-color: var(--link-hero-top);
+}
+
+html.dark {
+  color-scheme: dark;
+  --link-bg-base: #030408;
+  --link-fg: #ffffff;
+  --link-hero-top: #1648d8;
+  --link-hero-mid: #071952;
+  --link-hero-bottom: #06143d;
+  --link-panel-bg: #07090e;
+  --link-hero-gradient:
+    radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.88) 0%, rgba(58, 128, 255, 0.48) 38%, rgba(10, 32, 108, 0) 76%),
+    radial-gradient(95% 50% at 22% 4%, rgba(28, 88, 245, 0.92) 0%, rgba(14, 48, 168, 0.56) 42%, rgba(3, 4, 8, 0) 78%),
+    radial-gradient(90% 34% at 45% 100%, rgba(18, 66, 205, 0.65) 0%, rgba(9, 32, 110, 0.28) 45%, rgba(3, 4, 8, 0) 80%),
+    linear-gradient(180deg, var(--link-hero-top) 0%, var(--link-hero-mid) 24%, var(--link-bg-base) 46%, var(--link-bg-base) 74%, var(--link-hero-bottom) 100%);
+  --link-system-bar-color: var(--link-hero-top);
+}
+
+html[data-link-surface="panel"] {
+  --link-system-bar-color: var(--link-panel-bg);
+}
+
 @layer base {
   * {
     scrollbar-width: none;
@@ -20,19 +56,41 @@
     height: 0;
   }
 
-  html,
-  body {
+  html {
+    min-height: 100%;
     font-family: var(--font-sans);
-    background-color: #ffffff;
-    color: #0a131a;
+    background-color: var(--link-bg-base);
+    background-image: var(--link-hero-gradient);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    color: var(--link-fg);
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
   }
 
-  html.dark,
-  html.dark body {
-    background-color: #030408;
-    color: #ffffff;
+  body {
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+    background-color: transparent;
+    color: inherit;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Fixed edge-to-edge viewport backdrop so the active theme gradient extends
+     continuously behind Android/iOS status bars, display cutouts, and bottom
+     gesture navigation bars regardless of scroll or dynamic viewport height. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-color: var(--link-bg-base);
+    background-image: var(--link-hero-gradient);
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
   }
 
   h1,
@@ -43,26 +101,27 @@
   }
 }
 
-.pb-safe {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
-}
-
-/* Fullscreen PWA (manifest display: "fullscreen"): the system bars are hidden
-   and, with viewport-fit=cover, the viewport extends under display cutouts
-   (e.g. a hole-punch camera). Pad in-flow screens clear of the cutout while
-   each screen's own background still bleeds to the very top edge of the
-   display. env() falls back to 0 wherever there is no inset. */
+/* Edge-to-edge PWA: pad in-flow screens clear of top/side safe-area cutouts
+   while the active theme background extends continuously under system bars. */
 #root > *:not(.fixed) {
   padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
-/* position: fixed ignores ancestor padding, so full-screen overlays (withdraw,
-   earnings, accounts, apply, expert profile) pad themselves with this class. */
-.safe-top {
+@utility pb-safe {
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+
+/* position: fixed ignores ancestor padding, so full-screen overlays pad
+   themselves clear of top and side safe-area insets with this utility. */
+@utility safe-top {
   padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
-/* Dark mode: Blue + Black atmospheric gradient */
+/* Dark mode: Blue + Black atmospheric gradient anchored to viewport */
 @utility bg-link-hero-dark {
   background-color: #030408;
   background-image:
@@ -70,6 +129,9 @@
     radial-gradient(95% 50% at 22% 4%, rgba(28, 88, 245, 0.92) 0%, rgba(14, 48, 168, 0.56) 42%, rgba(3, 4, 8, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(18, 66, 205, 0.65) 0%, rgba(9, 32, 110, 0.28) 45%, rgba(3, 4, 8, 0) 80%),
     linear-gradient(180deg, #1648d8 0%, #071952 24%, #030408 46%, #030408 74%, #06143d 100%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 /* Light mode: Exact same Blue gradient geometry with Black replaced by White */
@@ -80,6 +142,9 @@
     radial-gradient(95% 50% at 22% 4%, rgba(96, 165, 250, 0.58) 0%, rgba(147, 197, 253, 0.32) 42%, rgba(255, 255, 255, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(86, 152, 255, 0.45) 0%, rgba(155, 204, 255, 0.2) 45%, rgba(255, 255, 255, 0) 80%),
     linear-gradient(180deg, #8ec0ff 0%, #c8e1ff 24%, #ffffff 46%, #ffffff 74%, #e8f2ff 100%);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 @utility bg-link-cta-gradient {

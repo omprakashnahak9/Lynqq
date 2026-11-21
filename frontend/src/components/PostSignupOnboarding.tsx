@@ -691,7 +691,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
       </main>
 
       {/* Anchored Bottom CTA Area */}
-      <footer className="w-full max-w-[420px] mx-auto px-5 sm:px-6 pb-4 sm:pb-6 pt-2 pb-safe shrink-0">
+      <footer className="w-full max-w-[420px] mx-auto px-5 sm:px-6 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] shrink-0">
         <button
           type="button"
           onClick={step === 6 ? handleFinish : handleNext}

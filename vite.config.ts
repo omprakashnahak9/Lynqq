@@ -24,12 +24,11 @@ export default defineConfig(() => {
           name: 'LINK — Expert Mentorship Network',
           short_name: 'LINK',
           description: 'Connect with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.',
-          // theme_color paints the Android status bar (and on Chrome >= 153 the
-          // gesture bar too) in standalone mode. Keep it equal to the app's
-          // dark background so the system bars blend with the UI instead of
-          // showing as a solid color block. background_color matches so the
-          // splash screen and window background do the same.
-          theme_color: '#030408',
+          // theme_color paints the Android status bar in standalone mode before
+          // dynamic CSS-variable sync runs. Match the top stop of the dark hero
+          // gradient (--link-hero-top) so the status bar blends with the hero
+          // background on launch instead of appearing as a solid black strip.
+          theme_color: '#1648d8',
           background_color: '#030408',
           display: 'standalone',
           start_url: '/',
@@ -118,6 +117,9 @@ export default defineConfig(() => {
       },
     },
     server: {
+      host: '0.0.0.0',
+      port: 3000,
+      allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

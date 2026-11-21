@@ -523,7 +523,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       </main>
 
       {/* Footer Legal Links */}
-      <footer className="pb-6 pt-3 pb-safe text-center shrink-0">
+      <footer className="pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center shrink-0">
         <div
           className={`inline-flex items-center gap-2 text-xs ${
             isDark ? 'text-white/75' : 'text-slate-600'

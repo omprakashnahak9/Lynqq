@@ -439,7 +439,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       role="dialog"
       aria-modal="true"
       aria-label="Apply as a Professional"
-      className={`safe-top fixed inset-0 z-[60] h-[100dvh] w-full flex flex-col overflow-hidden transition-colors duration-200 ${
+      className={`safe-top fixed inset-0 z-[60] w-full flex flex-col overflow-hidden transition-colors duration-200 ${
         isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
       }`}
     >
@@ -1441,7 +1441,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       </main>
 
       {/* Anchored Bottom CTA Area */}
-      <footer className="w-full max-w-[460px] mx-auto px-5 sm:px-6 pb-4 sm:pb-6 pt-2 pb-safe shrink-0 space-y-2">
+      <footer className="w-full max-w-[460px] mx-auto px-5 sm:px-6 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] shrink-0 space-y-2">
         <button
           type="button"
           onClick={

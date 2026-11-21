@@ -162,7 +162,7 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
       </main>
 
       {/* Bottom Circular Progress Ring + Arrow CTA */}
-      <footer className="shrink-0 pb-[max(1.25rem,3dvh)] pb-safe flex flex-col items-center justify-center">
+      <footer className="shrink-0 pb-[calc(max(1.25rem,3dvh)+env(safe-area-inset-bottom,0px))] flex flex-col items-center justify-center">
         <div className="relative w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] flex items-center justify-center">
           <svg
             viewBox="0 0 78 78"

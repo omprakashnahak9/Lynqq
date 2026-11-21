@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowDownLeft,
   ArrowDownToLine,
@@ -303,6 +303,19 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [showEarningsScreen, setShowEarningsScreen] = useState(false);
   const [showAccountsScreen, setShowAccountsScreen] = useState(false);
   const [showAllTransactions, setShowAllTransactions] = useState(false);
+
+  const hasPanelOverlay = showWithdrawScreen || showEarningsScreen || showAccountsScreen;
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (hasPanelOverlay) {
+      root.dataset.linkSurface = 'panel';
+    } else {
+      delete root.dataset.linkSurface;
+    }
+    return () => {
+      delete root.dataset.linkSurface;
+    };
+  }, [hasPanelOverlay]);
 
   // Add Bank Account / Payment Method modal state
   const [showAddPayoutModal, setShowAddPayoutModal] = useState(false);
@@ -782,7 +795,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-28 md:pb-12">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] md:pb-12">
         {/* TAB 1: MENTOR HOME */}
         {activeTab === 'feed' && (
           <div className="space-y-6">
@@ -1767,7 +1780,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       </main>
 
       {/* Mobile Floating Rounded Glass Bottom Navigation Card */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pointer-events-none">
         <nav
           aria-label="Mentor mobile navigation"
           className="pointer-events-auto max-w-md mx-auto rounded-[28px] bg-white/75 dark:bg-[#080E1E]/72 backdrop-blur-xl backdrop-saturate-150 border border-[#0A131A]/15 dark:border-white/[0.14] shadow-[0_12px_36px_rgba(10,19,26,0.14)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.65)] px-2 py-1.5"
