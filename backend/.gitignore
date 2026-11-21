@@ -1,0 +1,20 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Kiro IDE configuration
+.kiro/
+
+# AI Studio artifacts
+.aistudio/
+
+# Backend folders
+backend/logs/
+backend/uploads/
+!backend/logs/.gitkeep
+!backend/uploads/.gitkeep
