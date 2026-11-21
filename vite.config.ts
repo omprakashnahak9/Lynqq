@@ -24,13 +24,14 @@ export default defineConfig(() => {
           name: 'LINK — Expert Mentorship Network',
           short_name: 'LINK',
           description: 'Connect with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.',
-          theme_color: '#0070FF',
-          background_color: '#ffffff',
-          // "fullscreen" hides the Android status bar and navigation bar so the
-          // app uses the entire display. Browsers that don't support it fall
-          // back through the spec's chain (standalone -> minimal-ui -> browser).
-          display: 'fullscreen',
-          display_override: ['fullscreen', 'standalone'],
+          // theme_color paints the Android status bar (and on Chrome >= 153 the
+          // gesture bar too) in standalone mode. Keep it equal to the app's
+          // dark background so the system bars blend with the UI instead of
+          // showing as a solid color block. background_color matches so the
+          // splash screen and window background do the same.
+          theme_color: '#030408',
+          background_color: '#030408',
+          display: 'standalone',
           start_url: '/',
           scope: '/',
           icons: [
