@@ -35,7 +35,7 @@
           var saved = window.localStorage.getItem('link-theme');
           var isDark = saved !== 'light';
           document.documentElement.classList.toggle('dark', isDark);
-          var barColor = isDark ? '#1648d8' : '#ffffff';
+          var barColor = isDark ? '#1648d8' : '#8ec0ff';
           var themeMeta = document.querySelector('meta[name="theme-color"]');
           if (themeMeta) themeMeta.setAttribute('content', barColor);
           var schemeMeta = document.querySelector('meta[name="color-scheme"]');
