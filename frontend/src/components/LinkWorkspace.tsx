@@ -1469,7 +1469,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
 
         return (
           <div
-            className={`fixed inset-0 z-50 overflow-y-auto bg-fixed transition-colors duration-200 ${
+            className={`safe-top fixed inset-0 z-50 overflow-y-auto bg-fixed transition-colors duration-200 ${
               isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
             }`}
             role="dialog"

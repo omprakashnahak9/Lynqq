@@ -261,7 +261,7 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
     const isSuccess = result.status === 'success';
     return (
       <div
-        className="fixed inset-0 z-40 overflow-y-auto bg-[#F7F9FC] dark:bg-[#07090E] text-[#0A131A] dark:text-white transition-colors"
+        className="safe-top fixed inset-0 z-40 overflow-y-auto bg-[#F7F9FC] dark:bg-[#07090E] text-[#0A131A] dark:text-white transition-colors"
         role="dialog"
         aria-modal="true"
         aria-label={isSuccess ? 'Withdrawal successful' : 'Withdrawal failed'}
@@ -423,7 +423,7 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 overflow-y-auto bg-[#F7F9FC] dark:bg-[#07090E] text-[#0A131A] dark:text-white transition-colors"
+      className="safe-top fixed inset-0 z-40 overflow-y-auto bg-[#F7F9FC] dark:bg-[#07090E] text-[#0A131A] dark:text-white transition-colors"
       role="dialog"
       aria-modal="true"
       aria-label="Withdraw funds"

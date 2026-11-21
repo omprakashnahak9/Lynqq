@@ -350,7 +350,7 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 overflow-y-auto bg-[#F7F9FC] dark:bg-[#07090E] text-[#0A131A] dark:text-white transition-colors"
+      className="safe-top fixed inset-0 z-40 overflow-y-auto bg-[#F7F9FC] dark:bg-[#07090E] text-[#0A131A] dark:text-white transition-colors"
       role="dialog"
       aria-modal="true"
       aria-label="Mentor earnings breakdown"

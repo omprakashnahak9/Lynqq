@@ -439,7 +439,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       role="dialog"
       aria-modal="true"
       aria-label="Apply as a Professional"
-      className={`fixed inset-0 z-[60] h-[100dvh] w-full flex flex-col overflow-hidden transition-colors duration-200 ${
+      className={`safe-top fixed inset-0 z-[60] h-[100dvh] w-full flex flex-col overflow-hidden transition-colors duration-200 ${
         isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
       }`}
     >

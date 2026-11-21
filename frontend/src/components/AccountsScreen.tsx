@@ -182,7 +182,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-40 overflow-y-auto bg-[#F4F5F7] dark:bg-[#07090E] text-[#0A131A] dark:text-white transition-colors"
+      className="safe-top fixed inset-0 z-40 overflow-y-auto bg-[#F4F5F7] dark:bg-[#07090E] text-[#0A131A] dark:text-white transition-colors"
       role="dialog"
       aria-modal="true"
       aria-label="Payout accounts"

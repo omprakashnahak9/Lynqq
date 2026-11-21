@@ -47,6 +47,21 @@
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
 
+/* Fullscreen PWA (manifest display: "fullscreen"): the system bars are hidden
+   and, with viewport-fit=cover, the viewport extends under display cutouts
+   (e.g. a hole-punch camera). Pad in-flow screens clear of the cutout while
+   each screen's own background still bleeds to the very top edge of the
+   display. env() falls back to 0 wherever there is no inset. */
+#root > *:not(.fixed) {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* position: fixed ignores ancestor padding, so full-screen overlays (withdraw,
+   earnings, accounts, apply, expert profile) pad themselves with this class. */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 /* Dark mode: Blue + Black atmospheric gradient */
 @utility bg-link-hero-dark {
   background-color: #030408;

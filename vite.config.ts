@@ -26,7 +26,11 @@ export default defineConfig(() => {
           description: 'Connect with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.',
           theme_color: '#0070FF',
           background_color: '#ffffff',
-          display: 'standalone',
+          // "fullscreen" hides the Android status bar and navigation bar so the
+          // app uses the entire display. Browsers that don't support it fall
+          // back through the spec's chain (standalone -> minimal-ui -> browser).
+          display: 'fullscreen',
+          display_override: ['fullscreen', 'standalone'],
           start_url: '/',
           scope: '/',
           icons: [
