@@ -1783,7 +1783,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pt-2 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pointer-events-none">
         <nav
           aria-label="Mentor mobile navigation"
-          className="pointer-events-auto max-w-md mx-auto rounded-[28px] bg-white/75 dark:bg-[#080E1E]/72 backdrop-blur-xl backdrop-saturate-150 border border-[#0A131A]/15 dark:border-white/[0.14] shadow-[0_12px_36px_rgba(10,19,26,0.14)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.65)] px-2 py-1.5"
+          className="pointer-events-auto max-w-md mx-auto rounded-[28px] bg-transparent dark:bg-[#080E1E]/72 backdrop-blur-xl backdrop-saturate-150 border border-[#0A131A]/15 dark:border-white/[0.14] shadow-[0_12px_36px_rgba(10,19,26,0.14)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.65)] px-2 py-1.5"
         >
           <div className="grid grid-cols-5 h-12 items-center gap-1">
             <button
