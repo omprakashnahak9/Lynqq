@@ -447,13 +447,10 @@ Retries: 3 attempts with exponential backoff.
 
 | File | Purpose |
 |---|---|
-| `backend/API.md` | This document (authoritative spec) |
+| `docs/API.md` | Authoritative API specification (production-level) |
 | `backend/apidoc/` | apidoc source annotations |
 | `backend/apidoc.json` | apidoc config |
-| `docs/api/` | Generated HTML API docs (deployable static site) |
-| `docs/ARCHITECTURE.md` | System architecture with Mermaid diagrams |
-| `docs/architecture.png` | Rendered architecture diagram |
-| `DOCUMENTATION.md` | This consolidated document |
+| `DOCUMENTATION.md` | This consolidated document (overview, architecture, API, deployment) |
 
 ---
 

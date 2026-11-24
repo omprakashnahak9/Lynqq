@@ -13,6 +13,10 @@ coverage/
 # AI Studio artifacts
 .aistudio/
 
+# Generated documentation artifacts (keep only hand-written docs/*.md)
+docs/api/
+docs/*.png
+
 # Backend folders
 backend/logs/
 backend/uploads/

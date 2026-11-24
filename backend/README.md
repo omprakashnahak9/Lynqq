@@ -77,7 +77,7 @@ Utility scripts for deployment, data migration, setup, etc.
 
 ## API Documentation
 
-See [API.md](./API.md) for the full REST API specification (endpoints, request/response schemas, auth, and error codes).
+See [API.md](../docs/API.md) for the full REST API specification (endpoints, request/response schemas, auth, and error codes).
 
 ## Next Steps
 
