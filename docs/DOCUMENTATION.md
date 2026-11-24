@@ -57,12 +57,10 @@ Link-Two/
 │   ├── src/index.ts   # Express entry (health endpoint)
 │   ├── apidoc/        # apidoc source annotations
 │   ├── apidoc.json    # apidoc config
-│   ├── API.md         # Human-readable API spec
 │   └── README.md
-├── docs/              # Documentation & diagrams
-│   ├── ARCHITECTURE.md
-│   ├── architecture.png
-│   └── api/           # Generated HTML API docs (apidoc)
+├── docs/              # Documentation
+│   ├── API.md         # Authoritative API specification
+│   └── DOCUMENTATION.md  # This consolidated document
 ├── .gitignore
 ├── README.md
 ├── LICENSE
@@ -450,7 +448,7 @@ Retries: 3 attempts with exponential backoff.
 | `docs/API.md` | Authoritative API specification (production-level) |
 | `backend/apidoc/` | apidoc source annotations |
 | `backend/apidoc.json` | apidoc config |
-| `DOCUMENTATION.md` | This consolidated document (overview, architecture, API, deployment) |
+| `docs/DOCUMENTATION.md` | This consolidated document (overview, architecture, API, deployment) |
 
 ---
 
