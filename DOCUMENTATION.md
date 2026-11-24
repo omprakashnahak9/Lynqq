@@ -32,8 +32,9 @@ LINK is an expert mentorship network PWA that connects users with verified profe
 | Icons | lucide-react |
 | Backend | Node.js, Express 4, TypeScript |
 | Auth | JWT (access + refresh), OAuth (Google/Apple) |
-| Database | PostgreSQL (planned) |
+| Database | MongoDB (planned) |
 | Cache | Redis (planned) |
+| Image Storage | Cloudinary |
 | AI | Google Gemini |
 | Payments | Stripe Connect |
 | Hosting | Vercel/Netlify (frontend), Railway/Render (backend) |
@@ -89,13 +90,14 @@ flowchart LR
         API --> AUTH --> CTRL --> SVC
     end
     subgraph Data["Data Layer"]
-        DB[(PostgreSQL)]
+        DB[(MongoDB)]
         CACHE[(Redis Cache)]
     end
     subgraph External["External Services"]
         GEMINI[Google Gemini AI]
         STRIPE[Stripe Connect]
         OAUTH[Google / Apple OAuth]
+        CLOUD[Cloudinary Image Storage]
     end
     FE -- HTTPS/JSON --> API
     SVC --> DB
@@ -164,21 +166,25 @@ flowchart TD
     Stripe --> Settled[Settled]
 ```
 
-### 2.5 Data Model (ER)
+### 2.5 Data Model (MongoDB collections)
 
 ```mermaid
 erDiagram
-    USER ||--o{ CONSULTATION : books
-    USER ||--o{ MESSAGE : sends
-    USER ||--o{ INSIGHT : authors
-    USER ||--o{ EARNINGS_ENTRY : earns
-    USER ||--o{ PAYOUT_METHOD : has
-    USER ||--o{ PAYOUT_TRANSACTION : has
-    USER ||--o{ APPLICATION : submits
-    EXPERT ||--o{ CONSULTATION : hosts
-    EXPERT ||--o{ INSIGHT : publishes
-    CONSULTATION ||--o{ EARNINGS_ENTRY : generates
-    INSIGHT ||--o{ COMMENT : has
+    USERS ||--o{ CONSULTATIONS : "books (ref)"
+    USERS ||--o{ CONVERSATIONS : "owns (embedded messages[])"
+    USERS ||--o{ INSIGHTS : "authors (ref)"
+    USERS ||--o{ EARNINGS : "earns (embedded array)"
+    USERS ||--o{ PAYOUT_METHODS : "has (embedded array)"
+    USERS ||--o{ PAYOUT_TRANSACTIONS : "has (embedded array)"
+    USERS ||--o{ APPLICATIONS : "submits (ref)"
+    USERS ||--o{ REVIEWS : "writes (ref)"
+    USERS ||--o{ FAVORITES : "favorites (embedded array)"
+    EXPERTS ||--o{ CONSULTATIONS : "hosts (ref)"
+    EXPERTS ||--o{ INSIGHTS : "publishes (ref)"
+    EXPERTS ||--o{ SLOTS : "offers (embedded array)"
+    CONSULTATIONS ||--o{ EARNINGS : "generates (ref)"
+    INSIGHTS ||--o{ COMMENTS : "has (embedded array)"
+    FAVORITES }o--|| EXPERTS : "targets (ref)"
 ```
 
 ### 2.6 Authentication Flow
@@ -415,7 +421,8 @@ Retries: 3 attempts with exponential backoff.
 - Env: `backend/.env` with `PORT`, `DATABASE_URL`, `GEMINI_API_KEY`
 
 ### Database
-- PostgreSQL (managed). Migrations in `backend/database/migrations/`. Seeds in `backend/database/seeds/`.
+- MongoDB (managed). Migrations in `backend/database/migrations/`. Seeds in `backend/database/seeds/`.
+- Image Storage: Cloudinary (uploads, transformations, CDN delivery).
 
 ---
 

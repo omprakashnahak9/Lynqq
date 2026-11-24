@@ -21,7 +21,7 @@ flowchart LR
     end
 
     subgraph Data["Data Layer"]
-        DB[(PostgreSQL)]
+        DB[(MongoDB)]
         CACHE[(Redis Cache)]
     end
 
@@ -30,6 +30,7 @@ flowchart LR
         STRIPE[Stripe Connect<br/>Payouts]
         OAUTH[Google / Apple<br/>OAuth]
         FONTS[Google Fonts]
+        CLOUD[Cloudinary<br/>Image Storage]
     end
 
     FE -- HTTPS/JSON --> API
@@ -37,6 +38,7 @@ flowchart LR
     SVC --> CACHE
     SVC --> GEMINI
     SVC --> STRIPE
+    SVC --> CLOUD
     AUTH --> OAUTH
     FE --> FONTS
 ```
@@ -108,25 +110,27 @@ flowchart TD
     Stripe --> Settled[Settled]
 ```
 
-## 5. Data model (ER)
+## 5. Data model (MongoDB collections)
+
+> MongoDB is a document store. Collections hold documents; relationships are expressed either by **embedding** (nested arrays/objects) or by **referencing** (storing foreign `_id`s). The diagram below marks embedded arrays vs. references.
 
 ```mermaid
 erDiagram
-    USER ||--o{ CONSULTATION : books
-    USER ||--o{ MESSAGE : sends
-    USER ||--o{ INSIGHT : authors
-    USER ||--o{ EARNINGS_ENTRY : earns
-    USER ||--o{ PAYOUT_METHOD : has
-    USER ||--o{ PAYOUT_TRANSACTION : has
-    USER ||--o{ APPLICATION : submits
-    USER ||--o{ REVIEW : writes
-    EXPERT ||--o{ CONSULTATION : hosts
-    EXPERT ||--o{ INSIGHT : publishes
-    EXPERT ||--o{ SLOT : offers
-    CONSULTATION ||--o{ EARNINGS_ENTRY : generates
-    INSIGHT ||--o{ COMMENT : has
-    USER ||--o{ FAVORITE : favorites
-    FAVORITE }o--|| EXPERT : targets
+    USERS ||--o{ CONSULTATIONS : "books (ref)"
+    USERS ||--o{ CONVERSATIONS : "owns (embedded messages[])"
+    USERS ||--o{ INSIGHTS : "authors (ref)"
+    USERS ||--o{ EARNINGS : "earns (embedded array)"
+    USERS ||--o{ PAYOUT_METHODS : "has (embedded array)"
+    USERS ||--o{ PAYOUT_TRANSACTIONS : "has (embedded array)"
+    USERS ||--o{ APPLICATIONS : "submits (ref)"
+    USERS ||--o{ REVIEWS : "writes (ref)"
+    USERS ||--o{ FAVORITES : "favorites (embedded array)"
+    EXPERTS ||--o{ CONSULTATIONS : "hosts (ref)"
+    EXPERTS ||--o{ INSIGHTS : "publishes (ref)"
+    EXPERTS ||--o{ SLOTS : "offers (embedded array)"
+    CONSULTATIONS ||--o{ EARNINGS : "generates (ref)"
+    INSIGHTS ||--o{ COMMENTS : "has (embedded array)"
+    FAVORITES }o--|| EXPERTS : "targets (ref)"
 ```
 
 ## 6. Authentication flow
@@ -184,5 +188,6 @@ flowchart TB
 
 - **Frontend:** Vercel/Netlify, root directory `frontend/`. Build: `npm run build` → `dist/`.
 - **Backend:** Railway/Render/Fly, root directory `backend/`. Start: `npm run start` (runs `dist/index.js`).
-- **Database:** PostgreSQL (managed). Migrations in `backend/database/migrations`.
+- **Database:** MongoDB (managed). Migrations in `backend/database/migrations`.
+- **Image Storage:** Cloudinary (uploads, transformations, CDN delivery).
 - **Env:** `frontend/.env.local` (GEMINI_API_KEY), `backend/.env` (PORT, DATABASE_URL, GEMINI_API_KEY).
