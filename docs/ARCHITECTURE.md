@@ -1,5 +1,7 @@
 # LINK — System Architecture
 
+![LINK System Architecture](./architecture.png)
+
 ## 1. High-level overview
 
 ```mermaid
