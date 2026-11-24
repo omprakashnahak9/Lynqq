@@ -1,0 +1,453 @@
+# LINK — Expert Mentorship Network
+## Complete Project Documentation
+
+**Version:** 1.0.0
+**Last updated:** 2026-11-24
+**Repository:** https://github.com/omprakashnahak9/LINK.git
+
+---
+
+## 1. Project Overview
+
+LINK is an expert mentorship network PWA that connects users with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.
+
+### 1.1 Key Features
+
+- **Expert discovery** — browse/search verified experts by sector (Product & AI, Venture, Design, Growth), rating, rate, availability.
+- **Consultations** — book 30/60-min 1-on-1 sessions with available slots; confirm/complete lifecycle.
+- **Messaging** — threaded conversations between users and experts.
+- **Insights feed** — expert-published articles with likes, bookmarks, and comments.
+- **Mentor workspace** — dashboard for mentors: requests, earnings, payouts, content publishing.
+- **Earnings & payouts** — category breakdown, monthly history, withdrawal to bank/card/wallet (Stripe Connect).
+- **Professional applications** — apply to become a mentor with document uploads.
+- **PWA** — installable, offline-capable, edge-to-edge theming on Android/iOS.
+
+### 1.2 Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, Vite 8, Tailwind CSS 4, TypeScript |
+| PWA | vite-plugin-pwa (Workbox), service worker, manifest |
+| Animations | motion (Framer Motion) |
+| Icons | lucide-react |
+| Backend | Node.js, Express 4, TypeScript |
+| Auth | JWT (access + refresh), OAuth (Google/Apple) |
+| Database | PostgreSQL (planned) |
+| Cache | Redis (planned) |
+| AI | Google Gemini |
+| Payments | Stripe Connect |
+| Hosting | Vercel/Netlify (frontend), Railway/Render (backend) |
+
+### 1.3 Repository Structure
+
+```
+Link-Two/
+├── frontend/          # React + Vite PWA (deploy independently)
+│   ├── package.json
+│   ├── vite.config.ts
+│   ├── tsconfig.json
+│   ├── index.html
+│   ├── .env.example
+│   ├── public/        # PWA icons + assets
+│   └── src/           # React components, hooks, data
+├── backend/           # Express API (deploy independently)
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── src/index.ts   # Express entry (health endpoint)
+│   ├── apidoc/        # apidoc source annotations
+│   ├── apidoc.json    # apidoc config
+│   ├── API.md         # Human-readable API spec
+│   └── README.md
+├── docs/              # Documentation & diagrams
+│   ├── ARCHITECTURE.md
+│   ├── architecture.png
+│   └── api/           # Generated HTML API docs (apidoc)
+├── .gitignore
+├── README.md
+├── LICENSE
+└── DOCUMENTATION.md   # This file
+```
+
+---
+
+## 2. Architecture
+
+### 2.1 High-Level Overview
+
+```mermaid
+flowchart LR
+    subgraph Client["Client (PWA)"]
+        FE[React 19 + Vite 8<br/>Tailwind 4 PWA]
+        SW[Service Worker<br/>Workbox]
+        FE --> SW
+    end
+    subgraph Backend["Backend (Node/Express)"]
+        API[Express API<br/>/api/v1]
+        AUTH[Auth Middleware<br/>JWT]
+        CTRL[Controllers]
+        SVC[Services]
+        API --> AUTH --> CTRL --> SVC
+    end
+    subgraph Data["Data Layer"]
+        DB[(PostgreSQL)]
+        CACHE[(Redis Cache)]
+    end
+    subgraph External["External Services"]
+        GEMINI[Google Gemini AI]
+        STRIPE[Stripe Connect]
+        OAUTH[Google / Apple OAuth]
+    end
+    FE -- HTTPS/JSON --> API
+    SVC --> DB
+    SVC --> CACHE
+    SVC --> GEMINI
+    SVC --> STRIPE
+    AUTH --> OAUTH
+```
+
+### 2.2 Frontend Screen Flow
+
+```mermaid
+flowchart TD
+    W[WelcomeOnboarding] --> A[AuthScreen]
+    A -->|new account| O[PostSignupOnboarding]
+    A -->|existing| WS{role?}
+    O --> WS
+    WS -->|user| LW[LinkWorkspace]
+    WS -->|mentor| MW[MentorWorkspace]
+    LW --> Apply[ApplyProfessionalScreen]
+    MW --> Earn[EarningsScreen]
+    MW --> With[WithdrawScreen]
+    MW --> Acct[AccountsScreen]
+```
+
+### 2.3 Booking Flow (Sequence)
+
+```mermaid
+sequenceDiagram
+    participant U as User (PWA)
+    participant API as Backend API
+    participant E as Expert (Mentor)
+    participant DB as Database
+    U->>API: GET /experts?sector=...
+    API->>DB: query experts
+    DB-->>API: list
+    API-->>U: experts[]
+    U->>API: GET /experts/:id/slots
+    API-->>U: available slots
+    U->>API: POST /consultations
+    API->>DB: create booking (Confirmed)
+    API-->>U: ConsultationSession
+    API-->>E: notify new request
+    E->>API: POST /consultations/:id/confirm
+    E->>API: POST /consultations/:id/complete
+    API->>DB: create EarningsEntry (session)
+```
+
+### 2.4 Earnings & Withdrawal Flow
+
+```mermaid
+flowchart TD
+    S[Completed Session] --> E[Earnings Entry created]
+    E --> Bal[Available Balance updated]
+    Bal --> W[WithdrawScreen]
+    W --> M{Select Method}
+    M --> Bank[Bank ACH]
+    M --> Card[Card]
+    M --> Wallet[Stripe Connect]
+    W --> P[POST /payouts/withdraw]
+    P --> V{Balance OK?}
+    V -- No --> Fail[Failure response]
+    V -- Yes --> Proc[Processing]
+    Proc --> Hist[PayoutTransaction recorded]
+    Proc --> Stripe[Stripe Connect transfer]
+    Stripe --> Settled[Settled]
+```
+
+### 2.5 Data Model (ER)
+
+```mermaid
+erDiagram
+    USER ||--o{ CONSULTATION : books
+    USER ||--o{ MESSAGE : sends
+    USER ||--o{ INSIGHT : authors
+    USER ||--o{ EARNINGS_ENTRY : earns
+    USER ||--o{ PAYOUT_METHOD : has
+    USER ||--o{ PAYOUT_TRANSACTION : has
+    USER ||--o{ APPLICATION : submits
+    EXPERT ||--o{ CONSULTATION : hosts
+    EXPERT ||--o{ INSIGHT : publishes
+    CONSULTATION ||--o{ EARNINGS_ENTRY : generates
+    INSIGHT ||--o{ COMMENT : has
+```
+
+### 2.6 Authentication Flow
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as Auth API
+    participant O as OAuth Provider
+    C->>A: POST /auth/signup or /login
+    A-->>C: accessToken + refreshToken
+    C->>A: GET /auth/me (Bearer token)
+    A-->>C: AuthUser
+    alt OAuth
+        C->>O: redirect
+        O-->>C: idToken
+        C->>A: POST /auth/oauth/:provider
+        A-->>C: tokens
+    end
+    C->>A: POST /auth/refresh
+    A-->>C: new accessToken
+```
+
+---
+
+## 3. API Reference
+
+Base URL: `https://api.link.app` (prod) / `http://localhost:4000` (local). All endpoints prefixed with `/api/v1`.
+
+### 3.1 Conventions
+
+- **Auth:** `Authorization: Bearer <accessToken>` (access tokens expire in 15 min; refresh in 30 days).
+- **Content-Type:** `application/json`.
+- **Errors:** `{ "error": { "code", "message", "details" } }`.
+- **Pagination:** `?page=1&limit=20` → `{ "data", "page", "limit", "total", "hasMore" }`.
+- **IDs:** UUID v4. **Timestamps:** ISO-8601 UTC. **Money:** decimal in display currency.
+
+### 3.2 Health
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | Liveness probe → `{ status: "ok" }` |
+| GET | `/ready` | Readiness probe (DB + cache) |
+
+### 3.3 Authentication
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| POST | `/api/v1/auth/signup` | Create account | Public |
+| POST | `/api/v1/auth/login` | Login | Public |
+| POST | `/api/v1/auth/oauth/:provider` | OAuth (google/apple) | Public |
+| POST | `/api/v1/auth/forgot-password` | Send reset link | Public |
+| POST | `/api/v1/auth/refresh` | Refresh access token | Public |
+| POST | `/api/v1/auth/logout` | Revoke refresh token | Yes |
+| GET | `/api/v1/auth/me` | Current user | Yes |
+
+### 3.4 Users & Profiles
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/users/:id` | Public profile | Public |
+| PATCH | `/api/v1/users/me` | Update own profile | Yes |
+| GET | `/api/v1/users/me/sessions` | My booked consultations | Yes |
+
+### 3.5 Experts (Mentors)
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/experts` | List/search (sector, verified, availableNow, q, rate, sort, pagination) | Public |
+| GET | `/api/v1/experts/:id` | Single expert | Public |
+| GET | `/api/v1/experts/:id/slots?date=` | Available slots | Public |
+| POST | `/api/v1/experts/:id/favorite` | Toggle favorite | Yes |
+| POST | `/api/v1/experts/:id/reviews` | Create review | Yes |
+| GET | `/api/v1/experts/:id/reviews` | List reviews | Public |
+
+### 3.6 Professional Applications
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| POST | `/api/v1/applications` | Submit application | Yes |
+| GET | `/api/v1/applications/me` | Own application | Yes |
+| DELETE | `/api/v1/applications/me` | Withdraw application | Yes |
+| GET | `/api/v1/applications` | List all (admin, ?status) | Admin |
+| PATCH | `/api/v1/applications/:id` | Update status (admin) | Admin |
+
+### 3.7 Consultations / Bookings
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| POST | `/api/v1/consultations` | Book session | Yes |
+| GET | `/api/v1/consultations/:id` | Get consultation | Yes |
+| PATCH | `/api/v1/consultations/:id` | Reschedule/cancel | Yes |
+| GET | `/api/v1/consultations` | Mentor's requests (?status) | Mentor |
+| POST | `/api/v1/consultations/:id/confirm` | Confirm booking | Mentor |
+| POST | `/api/v1/consultations/:id/complete` | Mark completed | Mentor |
+
+### 3.8 Messaging
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/conversations` | List threads | Yes |
+| GET | `/api/v1/conversations/:expertId/messages` | Paginated messages | Yes |
+| POST | `/api/v1/conversations/:expertId/messages` | Send message | Yes |
+| POST | `/api/v1/conversations/:expertId/read` | Mark read | Yes |
+
+### 3.9 Insights (Feed)
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/insights` | Feed (?sector, ?expertId, pagination) | Public |
+| GET | `/api/v1/insights/:id` | Single insight + comments | Public |
+| POST | `/api/v1/insights` | Create insight | Mentor |
+| PATCH | `/api/v1/insights/:id` | Update | Author |
+| DELETE | `/api/v1/insights/:id` | Delete | Author |
+| POST | `/api/v1/insights/:id/like` | Like/unlike | Yes |
+| POST | `/api/v1/insights/:id/bookmark` | Bookmark/unbookmark | Yes |
+| POST | `/api/v1/insights/:id/comments` | Add comment | Yes |
+| DELETE | `/api/v1/insights/:id/comments/:commentId` | Delete comment | Author |
+
+### 3.10 Earnings (Mentor)
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/earnings/summary?month=` | Total + by category | Mentor |
+| GET | `/api/v1/earnings/entries` | Paginated entries | Mentor |
+| GET | `/api/v1/earnings/months` | Months with data | Mentor |
+
+### 3.11 Payouts & Withdrawals (Mentor)
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/payouts/balance` | Available balance | Mentor |
+| GET | `/api/v1/payouts/methods` | List payout methods | Mentor |
+| POST | `/api/v1/payouts/methods` | Add method | Mentor |
+| DELETE | `/api/v1/payouts/methods/:id` | Remove method | Mentor |
+| POST | `/api/v1/payouts/withdraw` | Withdraw funds | Mentor |
+| GET | `/api/v1/payouts/history` | Payout history (paginated) | Mentor |
+
+### 3.12 Notifications
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/notifications` | List | Yes |
+| POST | `/api/v1/notifications/:id/read` | Mark read | Yes |
+| POST | `/api/v1/notifications/read-all` | Mark all read | Yes |
+
+### 3.13 Admin
+
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| GET | `/api/v1/admin/users` | List users | Admin |
+| GET | `/api/v1/admin/experts/pending` | Pending applications | Admin |
+| POST | `/api/v1/admin/experts/:id/verify` | Verify expert | Admin |
+
+### 3.14 Error Codes
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `UNAUTHORIZED` | 401 | Missing/invalid token |
+| `FORBIDDEN` | 403 | Insufficient role/permission |
+| `NOT_FOUND` | 404 | Resource not found |
+| `VALIDATION_ERROR` | 422 | Invalid input |
+| `CONFLICT` | 409 | Duplicate (email, slot) |
+| `SLOT_UNAVAILABLE` | 409 | Slot already booked |
+| `INSUFFICIENT_BALANCE` | 400 | Withdrawal exceeds balance |
+| `RATE_LIMITED` | 429 | Too many requests |
+| `INTERNAL_ERROR` | 500 | Unexpected server error |
+
+---
+
+## 4. Data Models
+
+See `frontend/src/data/linkCatalog.ts` and component interfaces for canonical shapes. Key entities:
+
+- **Expert:** id, name, firstName, initials, role, company, sector, verified, isNew, availableNow, ratePerHour, sessionsCompleted, rating, bio, expertise[], availableSlots[]
+- **AuthUser:** name, email, provider (email/google/apple), role (user/mentor), title?, company?
+- **ConsultationSession:** id, expertId, topic, durationMinutes (30|60), slot, price, status (Confirmed|Completed)
+- **InsightPost:** id, expertId, title, excerpt, sector, publishedAt, timeLabel, readTime, likes, liked, bookmarked, mediaVariant?, comments[]
+- **ProfessionalApplication:** roleTitle, company, headlineRole, sector, experienceYears, hourlyRate, expertise[], availabilitySlots[], portfolioUrl, pitch, documents[], status, submittedAt
+- **WithdrawPayoutMethod:** id, kind (bank/card/wallet), label, eta, custom?
+- **EarningsEntryItem:** id, category, categoryLabel, description, amount, date
+- **PayoutTransaction:** id, type (session/withdrawal), title, subtitle, amount, date, status (Settled/Processing/Completed)
+
+Full TypeScript interfaces are in the frontend source files (`AuthScreen.tsx`, `ApplyProfessionalScreen.tsx`, `WithdrawScreen.tsx`, `EarningsScreen.tsx`, `MentorWorkspace.tsx`, `linkCatalog.ts`).
+
+---
+
+## 5. Webhooks
+
+Outbound webhooks (HMAC-signed via `X-LINK-Signature`) for partner integrations:
+
+| Event | Payload |
+|---|---|
+| `consultation.created` | ConsultationSession |
+| `consultation.confirmed` | ConsultationSession |
+| `consultation.completed` | ConsultationSession |
+| `application.submitted` | ProfessionalApplication |
+| `application.approved` | ProfessionalApplication |
+| `payout.completed` | PayoutTransaction |
+| `payout.failed` | PayoutTransaction |
+
+Retries: 3 attempts with exponential backoff.
+
+---
+
+## 6. Security
+
+- **Transport:** HTTPS only in production; HSTS enabled.
+- **Auth:** JWT (HS256) access + opaque refresh tokens; refresh rotation on use.
+- **Passwords:** bcrypt (cost 12).
+- **Input validation:** Zod schemas on all endpoints; reject unknown fields.
+- **Rate limiting:** per IP/user (see section 3.14-era conventions).
+- **CORS:** allowlist of frontend origins only.
+- **File uploads:** size/type validated; stored in object storage.
+- **PII:** logs scrubbed of tokens/passwords; audit log for admin actions.
+- **Secrets:** loaded from environment; never committed.
+
+---
+
+## 7. Deployment
+
+### Frontend
+- Platform: Vercel / Netlify
+- Root directory: `frontend/`
+- Build command: `npm run build`
+- Output: `frontend/dist/`
+- Env: `frontend/.env.local` with `GEMINI_API_KEY`
+
+### Backend
+- Platform: Railway / Render / Fly.io
+- Root directory: `backend/`
+- Build command: `npm run build` (tsc)
+- Start command: `npm run start` (`node dist/index.js`)
+- Env: `backend/.env` with `PORT`, `DATABASE_URL`, `GEMINI_API_KEY`
+
+### Database
+- PostgreSQL (managed). Migrations in `backend/database/migrations/`. Seeds in `backend/database/seeds/`.
+
+---
+
+## 8. Versioning & Deprecation
+
+- Path-based: `/api/v1`, `/api/v2`.
+- Minor additive changes (new fields/endpoints) do not bump version.
+- Breaking changes bump major version; old version supported 6 months with `Deprecation` + `Sunset` headers.
+
+---
+
+## 9. Changelog
+
+### 1.0.0 (2026-11-24)
+- Initial production API specification and documentation.
+- Endpoints for auth, users, experts, applications, consultations, messaging, insights, earnings, payouts, reviews, notifications, admin.
+- Standard response envelope, pagination, error codes, rate limiting, webhooks, security.
+
+---
+
+## 10. Documentation Files
+
+| File | Purpose |
+|---|---|
+| `backend/API.md` | This document (authoritative spec) |
+| `backend/apidoc/` | apidoc source annotations |
+| `backend/apidoc.json` | apidoc config |
+| `docs/api/` | Generated HTML API docs (deployable static site) |
+| `docs/ARCHITECTURE.md` | System architecture with Mermaid diagrams |
+| `docs/architecture.png` | Rendered architecture diagram |
+| `DOCUMENTATION.md` | This consolidated document |
+
+---
+
+*LINK — Expert Mentorship Network. Generated from the frontend codebase. Backend implementation in progress.*
