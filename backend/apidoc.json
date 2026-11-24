@@ -1,0 +1,31 @@
+{
+  "name": "LINK Backend API",
+  "version": "1.0.0",
+  "description": "REST API for the LINK expert mentorship network.",
+  "title": "LINK API Documentation",
+  "url": "https://api.link.app",
+  "sampleUrl": "http://localhost:4000",
+  "header": {
+    "title": "Introduction",
+    "filename": "header.md"
+  },
+  "footer": {
+    "title": "Footer",
+    "filename": "footer.md"
+  },
+  "order": [
+    "Auth",
+    "Users",
+    "Experts",
+    "Applications",
+    "Consultations",
+    "Messaging",
+    "Insights",
+    "Earnings",
+    "Payouts",
+    "Notifications",
+    "Admin"
+  ],
+  "input": "apidoc",
+  "output": "../docs/api"
+}
