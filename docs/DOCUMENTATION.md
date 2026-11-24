@@ -18,7 +18,7 @@ LINK is an expert mentorship network PWA that connects users with verified profe
 - **Messaging** — threaded conversations between users and experts.
 - **Insights feed** — expert-published articles with likes, bookmarks, and comments.
 - **Mentor workspace** — dashboard for mentors: requests, earnings, payouts, content publishing.
-- **Earnings & payouts** — category breakdown, monthly history, withdrawal to bank/card/wallet (Stripe Connect).
+- **Earnings & payouts** - category breakdown, monthly history, withdrawal to bank/card/wallet (Razorpay).
 - **Professional applications** — apply to become a mentor with document uploads.
 - **PWA** — installable, offline-capable, edge-to-edge theming on Android/iOS.
 
@@ -32,11 +32,11 @@ LINK is an expert mentorship network PWA that connects users with verified profe
 | Icons | lucide-react |
 | Backend | Node.js, Express 4, TypeScript |
 | Auth | JWT (access + refresh), OAuth (Google/Apple) |
-| Database | MongoDB (planned) |
-| Cache | Redis (planned) |
+| Database | MongoDB |
+| Cache | Redis |
 | Image Storage | Cloudinary |
 | AI | Google Gemini |
-| Payments | Stripe Connect |
+| Payments | Razorpay |
 | Hosting | Vercel/Netlify (frontend), Railway/Render (backend) |
 
 ### 1.3 Repository Structure
@@ -93,7 +93,7 @@ flowchart LR
     end
     subgraph External["External Services"]
         GEMINI[Google Gemini AI]
-        STRIPE[Stripe Connect]
+        RAZORPAY[Razorpay]
         OAUTH[Google / Apple OAuth]
         CLOUD[Cloudinary Image Storage]
     end
@@ -101,7 +101,7 @@ flowchart LR
     SVC --> DB
     SVC --> CACHE
     SVC --> GEMINI
-    SVC --> STRIPE
+    SVC --> RAZORPAY
     AUTH --> OAUTH
 ```
 
@@ -154,14 +154,14 @@ flowchart TD
     W --> M{Select Method}
     M --> Bank[Bank ACH]
     M --> Card[Card]
-    M --> Wallet[Stripe Connect]
+    M --> Wallet[Razorpay]
     W --> P[POST /payouts/withdraw]
     P --> V{Balance OK?}
     V -- No --> Fail[Failure response]
     V -- Yes --> Proc[Processing]
     Proc --> Hist[PayoutTransaction recorded]
-    Proc --> Stripe[Stripe Connect transfer]
-    Stripe --> Settled[Settled]
+    Proc --> Razorpay[Razorpay transfer]
+    Razorpay --> Settled[Settled]
 ```
 
 ### 2.5 Data Model (MongoDB collections)
