@@ -87,10 +87,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({onLogin, onInstalled}) 
 };
 
 /**
- * Screen of the phone in `/public/Hand-img.png`, expressed as percentages of the
- * photo so the video lines up with the device at every size.
+ * The display cut-out in `/public/Hand-img.png` is transparent, so the video is
+ * rendered *behind* the photo and shows through the glass. These percentages are
+ * the cut-out plus a ~6px bleed on every side, which tucks the video under the
+ * phone's bezel (no gaps) without spilling past the frame.
  */
-const SCREEN_BOX = {left: '35.64%', top: '9.81%', width: '44.48%', height: '71.48%'};
+const SCREEN_VIDEO_BOX = {
+  left: '37.293%',
+  top: '10.428%',
+  width: '41.989%',
+  height: '70.304%',
+};
 
 /** Recorded app walkthrough played inside the hand-held phone. */
 const SCREEN_VIDEO = {
@@ -99,31 +106,25 @@ const SCREEN_VIDEO = {
   poster: 'https://res.cloudinary.com/dmuk4wwep/video/upload/so_0,w_720/Light_theme.jpg',
 };
 
-/** Hand holding the device; the screen area plays the recorded app walkthrough. */
+/** Hand holding the device; the recording plays behind the transparent screen. */
 const PhoneInHand: React.FC = () => {
   const reduceMotion = usePrefersReducedMotion();
 
   return (
-    <div className="relative w-[min(130vw,520px)] -translate-x-[7.8%] sm:w-[min(76vw,640px)] lg:w-[clamp(560px,47vw,700px)]">
-      <img
-        src="/Hand-img.png"
-        alt=""
-        aria-hidden="true"
-        draggable={false}
-        width={1086}
-        height={1448}
-        className="block w-full select-none drop-shadow-[0_28px_46px_rgba(84,33,70,0.22)]"
-      />
-
+    <div className="relative w-[min(130vw,520px)] -translate-x-[7.8%] drop-shadow-[0_28px_46px_rgba(84,33,70,0.22)] sm:w-[min(76vw,640px)] lg:w-[clamp(560px,47vw,700px)]">
+      {/* Video first (behind), photo second (in front): the opaque bezel and
+          hand overlap the video, so it reads as a real screen behind glass. */}
       <div
-        className="absolute overflow-hidden bg-[#eaf1ff] shadow-[inset_0_0_0_1px_rgba(10,19,26,0.06)]"
+        className="absolute z-0 overflow-hidden bg-black"
         style={{
-          ...SCREEN_BOX,
-          borderRadius: '9.2% / 4.3%',
+          ...SCREEN_VIDEO_BOX,
+          // Match the screen cut-out's corner radius (~65px + the 6px bleed)
+          // so the video never pokes past the phone's rounded corners.
+          borderRadius: '15.6% / 7.0%',
         }}
       >
         <video
-          className="h-full w-full object-cover object-top"
+          className="h-full w-full object-cover"
           poster={SCREEN_VIDEO.poster}
           autoPlay={!reduceMotion}
           muted
@@ -138,6 +139,16 @@ const PhoneInHand: React.FC = () => {
           <source src={SCREEN_VIDEO.mp4} type="video/mp4" />
         </video>
       </div>
+
+      <img
+        src="/Hand-img.png"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        width={1086}
+        height={1448}
+        className="relative z-10 block w-full select-none"
+      />
     </div>
   );
 };
