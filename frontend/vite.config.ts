@@ -3,18 +3,21 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
-import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
-  return {
-    publicDir: path.resolve(__dirname, 'public'),
-    build: {
-      outDir: path.resolve(__dirname, 'dist'),
-      emptyOutDir: true,
-    },
-    plugins: [
-      react(),
-      tailwindcss(),
+// vite-plugin-pwa is optional so the dev server can boot in sandboxes that
+// have not installed devDependencies (it is only needed for PWA builds).
+let VitePWA: any = null;
+try {
+  VitePWA = (await import('vite-plugin-pwa')).VitePWA;
+} catch {
+  VitePWA = null;
+}
+
+export default defineConfig(async () => {
+  const plugins: any[] = [react(), tailwindcss()];
+
+  if (VitePWA) {
+    plugins.push(
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
@@ -29,24 +32,9 @@ export default defineConfig(() => {
           start_url: '/',
           scope: '/',
           icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
+            { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/pwa-maskable-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ],
         },
         workbox: {
@@ -55,59 +43,39 @@ export default defineConfig(() => {
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
+              options: { cacheName: 'google-fonts-cache', expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 }, cacheableResponse: { statuses: [0, 200] } },
             },
             {
               urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
               handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
+              options: { cacheName: 'gstatic-fonts-cache', expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 }, cacheableResponse: { statuses: [0, 200] } },
             },
           ],
         },
-        devOptions: {
-          enabled: process.env.DISABLE_HMR !== 'true',
-          type: 'module',
-        },
-      }),
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
-        },
-      },
-    ],
-    resolve: {
-      alias: {
-        '@': path.resolve(__dirname),
-      },
+        devOptions: { enabled: process.env.DISABLE_HMR !== 'true', type: 'module' },
+      })
+    );
+  }
+
+  plugins.push({
+    name: 'copy-unbundled-src-assets',
+    apply: 'build',
+    closeBundle(error?: Error): void {
+      if (error) return;
+      const distDir = path.resolve(__dirname, 'dist');
+      const srcAssets = path.resolve(__dirname, 'src/assets');
+      const distAssets = path.resolve(distDir, 'src/assets');
+      if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+        fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+      }
     },
+  });
+
+  return {
+    publicDir: path.resolve(__dirname, 'public'),
+    build: { outDir: path.resolve(__dirname, 'dist'), emptyOutDir: true },
+    plugins,
+    resolve: { alias: { '@': path.resolve(__dirname) } },
     server: {
       host: '0.0.0.0',
       port: 3000,
