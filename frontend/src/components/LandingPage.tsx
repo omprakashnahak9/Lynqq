@@ -1,7 +1,6 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import {LogIn} from 'lucide-react';
 import {LinkLogo} from './LinkLogo';
-import {ExpertPortrait} from './ExpertPortrait';
 import {PWAInstallButton} from './PWAInstallButton';
 
 interface LandingPageProps {
@@ -89,12 +88,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({onLogin, onInstalled}) 
 
 /**
  * Screen of the phone in `/public/Hand-img.png`, expressed as percentages of the
- * photo so the live UI lines up with the device at every size.
+ * photo so the video lines up with the device at every size.
  */
 const SCREEN_BOX = {left: '35.64%', top: '9.81%', width: '44.48%', height: '71.48%'};
 
-/** Hand holding the device; the screen area is overlaid with the live mock UI. */
+/** Recorded app walkthrough played inside the hand-held phone. */
+const SCREEN_VIDEO = {
+  webm: 'https://res.cloudinary.com/dmuk4wwep/video/upload/w_720,q_auto,vc_auto/Light_theme.webm',
+  mp4: 'https://res.cloudinary.com/dmuk4wwep/video/upload/w_720,q_auto/Light_theme.mp4',
+  poster: 'https://res.cloudinary.com/dmuk4wwep/video/upload/so_0,w_720/Light_theme.jpg',
+};
+
+/** Hand holding the device; the screen area plays the recorded app walkthrough. */
 const PhoneInHand: React.FC = () => {
+  const reduceMotion = usePrefersReducedMotion();
+
   return (
     <div className="relative w-[min(130vw,520px)] -translate-x-[7.8%] sm:w-[min(76vw,640px)] lg:w-[clamp(560px,47vw,700px)]">
       <img
@@ -107,118 +115,47 @@ const PhoneInHand: React.FC = () => {
         className="block w-full select-none drop-shadow-[0_28px_46px_rgba(84,33,70,0.22)]"
       />
 
-      <div className="absolute" style={SCREEN_BOX}>
-        <div
-          className="relative h-full w-full overflow-hidden bg-[linear-gradient(165deg,#9585f4_0%,#7d68ea_48%,#6247cf_100%)]"
-          style={{borderRadius: '9.2% / 4.3%'}}
+      <div
+        className="absolute overflow-hidden bg-[#eaf1ff] shadow-[inset_0_0_0_1px_rgba(10,19,26,0.06)]"
+        style={{
+          ...SCREEN_BOX,
+          borderRadius: '9.2% / 4.3%',
+        }}
+      >
+        <video
+          className="h-full w-full object-cover object-top"
+          poster={SCREEN_VIDEO.poster}
+          autoPlay={!reduceMotion}
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          disablePictureInPicture
+          aria-hidden="true"
+          tabIndex={-1}
         >
-          <PhoneScreen />
-        </div>
+          <source src={SCREEN_VIDEO.webm} type="video/webm" />
+          <source src={SCREEN_VIDEO.mp4} type="video/mp4" />
+        </video>
       </div>
     </div>
   );
 };
 
-/** The in-app mentor screen shown inside the hand-held phone. */
-const PhoneScreen: React.FC = () => {
-  return (
-    <div className="relative h-full w-full">
-      {/* Status bar */}
-      <div className="relative flex items-center justify-between px-4 pt-3 text-[9px] font-semibold tracking-tight text-white/95 sm:px-5">
-        <span>9:41</span>
-        <div className="flex items-center gap-1" aria-hidden="true">
-          <svg width="13" height="8" viewBox="0 0 13 8" fill="none">
-            <rect x="0" y="5" width="2.2" height="3" rx="0.6" fill="currentColor" />
-            <rect x="3.4" y="3.4" width="2.2" height="4.6" rx="0.6" fill="currentColor" />
-            <rect x="6.8" y="1.8" width="2.2" height="6.2" rx="0.6" fill="currentColor" />
-            <rect x="10.2" y="0" width="2.2" height="8" rx="0.6" fill="currentColor" />
-          </svg>
-          <svg width="12" height="9" viewBox="0 0 12 9" fill="none">
-            <path d="M0.6 3.1C3.6 0.2 8.4 0.2 11.4 3.1" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <path d="M2.7 5.4C4.5 3.8 7.5 3.8 9.3 5.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            <circle cx="6" cy="7.6" r="1.2" fill="currentColor" />
-          </svg>
-          <svg width="19" height="9" viewBox="0 0 19 9" fill="none">
-            <rect x="0.5" y="0.5" width="15.5" height="8" rx="2.3" stroke="currentColor" strokeOpacity="0.55" />
-            <rect x="2.2" y="2.2" width="11" height="4.6" rx="1.2" fill="currentColor" />
-            <path d="M17.6 3.1V6C18.6 5.7 18.6 3.4 17.6 3.1Z" fill="currentColor" fillOpacity="0.6" />
-          </svg>
-        </div>
-      </div>
-
-      {/* Dynamic island */}
-      <span className="absolute left-1/2 top-[7px] h-[clamp(10px,1.4vw,15px)] w-[30%] -translate-x-1/2 rounded-full bg-[#0b0709]" aria-hidden="true" />
-
-      {/* Step progress */}
-      <div className="mt-[clamp(0.9rem,3.6vw,1.6rem)] flex gap-1 px-4 sm:px-5" aria-hidden="true">
-        {[0, 1, 2, 3].map((step) => (
-          <span
-            key={step}
-            className={`h-[3px] flex-1 rounded-full ${step === 0 ? 'bg-white/85' : 'bg-white/30'}`}
-          />
-        ))}
-      </div>
-
-      {/* Section header */}
-      <div className="mt-3 flex items-start justify-between gap-2 px-4 sm:px-5">
-        <div>
-          <p className="font-display text-[clamp(0.6rem,1.6vw,0.78rem)] font-semibold leading-tight text-white">
-            Mentors
-          </p>
-          <p className="mt-1 text-[clamp(0.5rem,1.3vw,0.62rem)] leading-snug text-white/80">
-            Book a 1:1 with a verified expert
-          </p>
-        </div>
-        <span className="grid h-[clamp(16px,2.6vw,22px)] w-[clamp(16px,2.6vw,22px)] shrink-0 place-items-center rounded-full bg-white/25 text-white ring-1 ring-white/30">
-          <svg viewBox="0 0 10 10" className="h-[45%] w-[45%]" fill="none" aria-hidden="true">
-            <path d="M1 1L9 9M9 1L1 9" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          </svg>
-        </span>
-      </div>
-
-      {/* Mentor visual */}
-      <div className="absolute inset-x-0 bottom-0 top-[27%] overflow-hidden">
-        <ExpertPortrait
-          variant="claire"
-          preserveAspectRatio="xMidYMin slice"
-          className="h-full w-full"
-        />
-        <div
-          className="absolute inset-0 bg-[#7d68ea] opacity-[0.22] mix-blend-color"
-          aria-hidden="true"
-        />
-        <div
-          className="absolute inset-x-0 top-0 h-[20%] bg-[linear-gradient(180deg,#7d68ea_0%,rgba(125,104,234,0.55)_45%,rgba(125,104,234,0)_100%)]"
-          aria-hidden="true"
-        />
-        <div
-          className="absolute inset-x-0 bottom-0 h-2/5 bg-[linear-gradient(180deg,rgba(98,71,207,0)_0%,rgba(84,58,186,0.55)_45%,rgba(66,44,158,0.92)_100%)]"
-          aria-hidden="true"
-        />
-
-        {/* Booking card */}
-        <div className="absolute inset-x-2 bottom-2 rounded-[clamp(10px,1.6vw,16px)] bg-white/95 p-[clamp(6px,1.3vw,10px)] shadow-[0_10px_30px_-12px_rgba(12,6,40,0.6)] backdrop-blur">
-          <div className="flex items-center gap-2">
-            <span className="grid h-[clamp(18px,3vw,26px)] w-[clamp(18px,3vw,26px)] place-items-center rounded-full bg-[#6a4ff2] text-[clamp(0.4rem,0.9vw,0.6rem)] font-bold text-white">
-              CN
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-[clamp(0.45rem,1.2vw,0.66rem)] font-semibold leading-tight text-[#0A131A]">
-                Claire Novak
-              </p>
-              <p className="truncate text-[clamp(0.4rem,1vw,0.56rem)] leading-tight text-[#0A131A]/55">
-                Product &amp; AI · $180/hr
-              </p>
-            </div>
-            <span className="ml-auto shrink-0 rounded-full bg-[#0A131A] px-2 py-[3px] text-[clamp(0.36rem,0.9vw,0.52rem)] font-semibold text-white">
-              Book
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Home indicator */}
-      <span className="absolute bottom-1 left-1/2 h-[3px] w-[28%] -translate-x-1/2 rounded-full bg-white/45" aria-hidden="true" />
-    </div>
+/** Respect the OS "reduce motion" setting: keep the poster frame instead of autoplaying. */
+function usePrefersReducedMotion() {
+  const [reduceMotion, setReduceMotion] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
-};
+
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduceMotion(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  return reduceMotion;
+}
