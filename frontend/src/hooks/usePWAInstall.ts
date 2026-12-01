@@ -5,16 +5,21 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{outcome: 'accepted' | 'dismissed'; platform: string}>;
 }
 
+// Survives component remounts (e.g. landing -> welcome) so the install CTA
+// does not reappear right after a successful install in the same session.
+let installedThisSession = false;
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(installedThisSession);
   const [isIOS, setIsIOS] = useState(false);
 
   useEffect(() => {
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as {standalone?: boolean}).standalone === true;
-    setIsInstalled(isStandalone);
+    if (isStandalone) installedThisSession = true;
+    setIsInstalled(isStandalone || installedThisSession);
 
     const userAgent = window.navigator.userAgent.toLowerCase();
     const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
@@ -26,6 +31,7 @@ export function usePWAInstall() {
     };
 
     const handleAppInstalled = () => {
+      installedThisSession = true;
       setIsInstalled(true);
       setDeferredPrompt(null);
     };
@@ -44,6 +50,7 @@ export function usePWAInstall() {
     await deferredPrompt.prompt();
     const {outcome} = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
+      installedThisSession = true;
       setIsInstalled(true);
       setDeferredPrompt(null);
       return true;

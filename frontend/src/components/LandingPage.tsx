@@ -6,6 +6,8 @@ import {PWAInstallButton} from './PWAInstallButton';
 
 interface LandingPageProps {
   onLogin: () => void;
+  /** Fired after a successful PWA install so we can skip marketing screens. */
+  onInstalled?: () => void;
 }
 
 /**
@@ -14,7 +16,7 @@ interface LandingPageProps {
  * top-right, then a large rounded white canvas with a two-line gradient
  * headline, a soft magenta glow and a phone mockup cropped by the canvas edge.
  */
-export const LandingPage: React.FC<LandingPageProps> = ({onLogin}) => {
+export const LandingPage: React.FC<LandingPageProps> = ({onLogin, onInstalled}) => {
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col bg-[#F5F5F3] text-[#0A131A] antialiased">
       {/* Top bar */}
@@ -22,7 +24,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({onLogin}) => {
         <LinkLogo className="h-[18px] w-auto text-[#0A131A] sm:h-[24px]" />
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-          <PWAInstallButton variant="landing" />
+          <PWAInstallButton variant="landing" onInstalled={onInstalled} />
 
           <button
             type="button"

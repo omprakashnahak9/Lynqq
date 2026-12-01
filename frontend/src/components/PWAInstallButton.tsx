@@ -1,14 +1,32 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {Download, Share, X} from 'lucide-react';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
   variant?: 'subtle' | 'solid' | 'landing';
+  /** Called once the app has been installed (prompt accepted or appinstalled fired). */
+  onInstalled?: () => void;
 }
 
-export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({variant = 'subtle'}) => {
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
+  variant = 'subtle',
+  onInstalled,
+}) => {
   const {isInstallable, isInstalled, isIOS, install} = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+
+  // The browser can install the PWA outside our prompt (e.g. the address-bar
+  // install icon), so react to the global event as well.
+  useEffect(() => {
+    if (!onInstalled) return;
+    window.addEventListener('appinstalled', onInstalled);
+    return () => window.removeEventListener('appinstalled', onInstalled);
+  }, [onInstalled]);
+
+  const handleInstall = async () => {
+    const accepted = await install();
+    if (accepted) onInstalled?.();
+  };
 
   if (isInstalled) {
     return null;
@@ -25,7 +43,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({variant = 'su
 
   if (isInstallable) {
     return (
-      <button type="button" onClick={install} className={baseClass}>
+      <button type="button" onClick={handleInstall} className={baseClass}>
         <Download className={iconClass} aria-hidden="true" />
         <span>Install App</span>
       </button>

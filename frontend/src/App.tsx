@@ -31,8 +31,20 @@ function syncSystemBarMeta(theme: ThemeMode) {
   }
 }
 
+function isInstalledApp() {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as {standalone?: boolean}).standalone === true
+  );
+}
+
 export default function App() {
-  const [screen, setScreen] = useState<AppScreen>('landing');
+  // The marketing landing page is only for the browser; the installed PWA
+  // opens straight into the welcome flow.
+  const [screen, setScreen] = useState<AppScreen>(() =>
+    isInstalledApp() ? 'welcome' : 'landing'
+  );
   const [user, setUser] = useState<AuthUser | null>(null);
   const [onboardingProfile, setOnboardingProfile] = useState<OnboardingProfile | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -75,7 +87,10 @@ export default function App() {
   return (
     <>
       {screen === 'landing' && (
-        <LandingPage onLogin={() => setScreen('welcome')} />
+        <LandingPage
+          onLogin={() => setScreen('welcome')}
+          onInstalled={() => setScreen('welcome')}
+        />
       )}
 
       {screen === 'welcome' && (
