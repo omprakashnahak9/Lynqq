@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {useLayoutEffect, useState} from 'react';
+import {useEffect, useLayoutEffect, useState} from 'react';
 import {LandingPage} from './components/LandingPage';
 import {WelcomeOnboarding} from './components/WelcomeOnboarding';
 import {AuthScreen, type AuthUser} from './components/AuthScreen';
@@ -14,6 +14,7 @@ import {
 import {LinkWorkspace} from './components/LinkWorkspace';
 import {MentorWorkspace} from './components/MentorWorkspace';
 import {OfflineIndicator} from './components/OfflineIndicator';
+import {isRunningAsInstalledPWA} from './hooks/usePWAInstall';
 
 export type ThemeMode = 'dark' | 'light';
 type AppScreen = 'landing' | 'welcome' | 'auth' | 'onboarding' | 'workspace';
@@ -31,19 +32,20 @@ function syncSystemBarMeta(theme: ThemeMode) {
   }
 }
 
-function isInstalledApp() {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as unknown as {standalone?: boolean}).standalone === true
-  );
-}
-
 export default function App() {
+  const [isPWA, setIsPWA] = useState<boolean>(() => isRunningAsInstalledPWA());
+
+  useEffect(() => {
+    const syncPWA = () => setIsPWA(isRunningAsInstalledPWA());
+    const standaloneQuery = window.matchMedia('(display-mode: standalone)');
+    standaloneQuery.addEventListener('change', syncPWA);
+    return () => standaloneQuery.removeEventListener('change', syncPWA);
+  }, []);
+
   // The marketing landing page is only for the browser; the installed PWA
   // opens straight into the welcome flow.
   const [screen, setScreen] = useState<AppScreen>(() =>
-    isInstalledApp() ? 'welcome' : 'landing'
+    isRunningAsInstalledPWA() ? 'welcome' : 'landing'
   );
   const [user, setUser] = useState<AuthUser | null>(null);
   const [onboardingProfile, setOnboardingProfile] = useState<OnboardingProfile | null>(null);
@@ -57,20 +59,20 @@ export default function App() {
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    // The marketing landing page is always light; the saved preference is
-    // reapplied the moment the visitor continues into the product.
-    const effectiveTheme: ThemeMode = screen === 'landing' ? 'light' : theme;
-    root.classList.toggle('dark', effectiveTheme === 'dark');
+    root.classList.toggle('dark', theme === 'dark');
+    window.localStorage.setItem('link-theme', theme);
     if (screen === 'landing') {
-      root.style.setProperty('--link-system-bar-color', '#F5F5F3');
+      root.style.setProperty(
+        '--link-system-bar-color',
+        theme === 'dark' ? '#030408' : '#F4F7FC'
+      );
     } else {
       root.style.removeProperty('--link-system-bar-color');
-      window.localStorage.setItem('link-theme', theme);
     }
-    syncSystemBarMeta(effectiveTheme);
+    syncSystemBarMeta(theme);
 
     const observer = new MutationObserver(() => {
-      syncSystemBarMeta(effectiveTheme);
+      syncSystemBarMeta(theme);
     });
     observer.observe(root, {
       attributes: true,
@@ -88,6 +90,8 @@ export default function App() {
     <>
       {screen === 'landing' && (
         <LandingPage
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onLogin={() => setScreen('welcome')}
           onInstalled={() => setScreen('welcome')}
         />
@@ -96,6 +100,7 @@ export default function App() {
       {screen === 'welcome' && (
         <WelcomeOnboarding
           onContinue={() => setScreen('auth')}
+          onBackToLanding={!isPWA ? () => setScreen('landing') : undefined}
           theme={theme}
           onToggleTheme={toggleTheme}
         />

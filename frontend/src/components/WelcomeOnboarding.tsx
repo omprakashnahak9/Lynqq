@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {ArrowRight, Moon, Sun} from 'lucide-react';
+import {ArrowLeft, ArrowRight, Moon, Sun} from 'lucide-react';
 import {SphereWireframe} from './SphereWireframe';
 import {AvatarTrio} from './AvatarTrio';
 import {LinkLogo} from './LinkLogo';
@@ -7,6 +7,8 @@ import {PWAInstallButton} from './PWAInstallButton';
 
 interface WelcomeOnboardingProps {
   onContinue: () => void;
+  /** Provided on the website so users can return to the landing page; omitted inside the installed PWA. */
+  onBackToLanding?: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
 }
@@ -37,6 +39,7 @@ const SLIDES: SlideItem[] = [
 
 export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
   onContinue,
+  onBackToLanding,
   theme,
   onToggleTheme,
 }) => {
@@ -64,31 +67,51 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
           : 'bg-link-hero-light text-[#0A131A]'
       }`}
     >
-      {/* Minimal Top Bar: PWA Install + Light/Dark Mode Toggle (replacing Skip) */}
-      <header className="relative z-20 shrink-0 w-full max-w-6xl mx-auto px-6 pt-4 sm:pt-6 flex items-center justify-end gap-3">
-        <PWAInstallButton />
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          className={`min-h-[40px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
-            isDark
-              ? 'bg-white/12 text-white hover:bg-white/20 focus-visible:outline-white'
-              : 'bg-white/90 border border-[#0A131A]/40 text-[#0A131A] hover:bg-white hover:border-[#0A131A]/70 shadow-xs focus-visible:outline-[#0A131A]'
-          }`}
-        >
-          {isDark ? (
-            <>
-              <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Light</span>
-            </>
-          ) : (
-            <>
-              <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Dark</span>
-            </>
-          )}
-        </button>
+      {/* Minimal Top Bar: Website-only Back button + PWA Install + Light/Dark Mode Toggle */}
+      <header className="relative z-20 shrink-0 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 flex items-center justify-between gap-2 sm:gap-3">
+        {onBackToLanding ? (
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            aria-label="Back to landing page"
+            className={`min-h-[40px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              isDark
+                ? 'bg-white/12 text-white hover:bg-white/20 focus-visible:outline-white'
+                : 'bg-white/90 border border-[#0A131A]/40 text-[#0A131A] hover:bg-white hover:border-[#0A131A]/70 shadow-xs focus-visible:outline-[#0A131A]'
+            }`}
+          >
+            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Back</span>
+          </button>
+        ) : (
+          <div aria-hidden="true" />
+        )}
+
+        <div className="flex items-center gap-2 sm:gap-3">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+            className={`min-h-[40px] px-3.5 rounded-full inline-flex items-center gap-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
+              isDark
+                ? 'bg-white/12 text-white hover:bg-white/20 focus-visible:outline-white'
+                : 'bg-white/90 border border-[#0A131A]/40 text-[#0A131A] hover:bg-white hover:border-[#0A131A]/70 shadow-xs focus-visible:outline-[#0A131A]'
+            }`}
+          >
+            {isDark ? (
+              <>
+                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Dark</span>
+              </>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Center Full-Width Waves + LINK Wordmark */}

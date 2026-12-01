@@ -65,7 +65,7 @@ html[data-link-surface="panel"] {
     background-repeat: no-repeat;
     background-size: 100% 100%;
     color: var(--link-fg);
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -74,7 +74,7 @@ html[data-link-surface="panel"] {
     font-family: var(--font-sans);
     background-color: transparent;
     color: inherit;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
   }
 

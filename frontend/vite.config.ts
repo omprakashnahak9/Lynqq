@@ -29,7 +29,7 @@ export default defineConfig(async () => {
           theme_color: '#8ec0ff',
           background_color: '#030408',
           display: 'standalone',
-          start_url: '/',
+          start_url: '/?source=pwa',
           scope: '/',
           icons: [
             { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -52,7 +52,7 @@ export default defineConfig(async () => {
             },
           ],
         },
-        devOptions: { enabled: process.env.DISABLE_HMR !== 'true', type: 'module' },
+        devOptions: { enabled: true, type: 'module' },
       })
     );
   }
