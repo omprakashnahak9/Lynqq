@@ -235,17 +235,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           {/* SECTION 1: Hero headline (scrolls naturally up as the fixed hand enters Section 2) */}
           <section
             id="hero"
-            className="relative z-20 flex flex-col items-center px-5 pt-[clamp(2.5rem,6.8vh,6rem)] text-center"
+            className="relative z-20 flex flex-col items-center px-5 pt-[clamp(4.5rem,11.5vh,9rem)] text-center sm:px-8"
           >
-            <h1 className="font-display text-[clamp(2.4rem,6.4vw,7rem)] leading-[0.94] font-semibold tracking-[-0.045em] [text-wrap:balance]">
-              <span className="block bg-gradient-to-b from-[#3B8BFF] to-[#0070FF] bg-clip-text text-transparent dark:from-white dark:to-[#B8D8FF]">
+            <h1 className="font-display text-[clamp(2.85rem,9.4vw,9.5rem)] leading-[0.95] font-semibold tracking-[-0.045em] [text-wrap:balance]">
+              <span className="block pb-[0.04em] bg-gradient-to-b from-[#3B8BFF] to-[#0070FF] bg-clip-text text-transparent dark:from-white dark:to-[#B8D8FF]">
                 Real experts.
               </span>
-              <span className="block bg-gradient-to-b from-[#0070FF] to-[#1648D8] bg-clip-text text-transparent dark:from-[#9CC7FF] dark:to-[#3B82F6]">
+              <span className="block pb-[0.04em] bg-gradient-to-b from-[#0070FF] to-[#1648D8] bg-clip-text text-transparent dark:from-[#9CC7FF] dark:to-[#3B82F6]">
                 Real momentum.
               </span>
             </h1>
-            <p className="mt-[clamp(0.85rem,2.2vh,1.5rem)] max-w-[36ch] text-[clamp(0.8rem,1.35vw,1.05rem)] leading-relaxed font-medium text-[#0A131A]/55 dark:text-white/65">
+            <p className="mt-[clamp(1rem,2.4vh,1.75rem)] max-w-[36ch] text-[clamp(0.85rem,1.4vw,1.1rem)] leading-relaxed font-medium text-[#0A131A]/55 dark:text-white/65">
               Book 1-on-1 sessions with founders, operators and specialists — on your schedule.
             </p>
           </section>
