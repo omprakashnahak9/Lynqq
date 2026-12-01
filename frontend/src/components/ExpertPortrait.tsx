@@ -4,6 +4,8 @@ import type {PostMediaVariant, PortraitVariant} from '../data/linkCatalog';
 interface ExpertPortraitProps {
   variant: PortraitVariant;
   className?: string;
+  /** Optional SVG crop behaviour, e.g. "xMidYMin slice" for full-bleed art. */
+  preserveAspectRatio?: string;
 }
 
 const PORTRAIT_CONFIGS: Record<
@@ -70,6 +72,7 @@ const PORTRAIT_CONFIGS: Record<
 export const ExpertPortrait: React.FC<ExpertPortraitProps> = ({
   variant,
   className = 'w-full h-full',
+  preserveAspectRatio,
 }) => {
   const cfg = PORTRAIT_CONFIGS[variant];
   const gradId = `portrait-bg-${variant}`;
@@ -79,6 +82,7 @@ export const ExpertPortrait: React.FC<ExpertPortraitProps> = ({
       viewBox="0 0 160 160"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
+      preserveAspectRatio={preserveAspectRatio}
       className={className}
       aria-hidden="true"
     >
