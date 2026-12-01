@@ -3,7 +3,7 @@ import {Download, Share, X} from 'lucide-react';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'subtle' | 'solid';
+  variant?: 'subtle' | 'solid' | 'landing';
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({variant = 'subtle'}) => {
@@ -17,12 +17,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({variant = 'su
   const baseClass =
     variant === 'solid'
       ? 'inline-flex items-center gap-2 rounded-full bg-[#0070FF] px-4 py-2 min-h-[40px] text-xs font-semibold text-white hover:bg-[#005CE0] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]'
-      : 'inline-flex items-center gap-1.5 rounded-full border border-[#0A131A]/40 dark:border-white/25 bg-white/95 dark:bg-white/10 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-[#0A131A] dark:text-white hover:bg-white dark:hover:bg-white/20 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]';
+      : variant === 'landing'
+        ? 'inline-flex h-10 sm:h-11 items-center gap-2 rounded-full bg-white px-4 text-[13px] sm:gap-2.5 sm:px-5 sm:text-sm font-semibold tracking-[-0.01em] text-[#0A131A] shadow-[0_2px_10px_rgba(10,19,26,0.08)] ring-1 ring-black/[0.04] transition-all duration-200 hover:-translate-y-px hover:shadow-[0_8px_22px_rgba(10,19,26,0.12)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A131A] active:translate-y-0'
+        : 'inline-flex items-center gap-1.5 rounded-full border border-[#0A131A]/40 dark:border-white/25 bg-white/95 dark:bg-white/10 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-[#0A131A] dark:text-white hover:bg-white dark:hover:bg-white/20 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]';
+
+  const iconClass = variant === 'landing' ? 'h-4 w-4' : 'w-3.5 h-3.5';
 
   if (isInstallable) {
     return (
       <button type="button" onClick={install} className={baseClass}>
-        <Download className="w-3.5 h-3.5" aria-hidden="true" />
+        <Download className={iconClass} aria-hidden="true" />
         <span>Install App</span>
       </button>
     );
@@ -32,7 +36,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({variant = 'su
     return (
       <>
         <button type="button" onClick={() => setShowGuide(true)} className={baseClass}>
-          <Share className="w-3.5 h-3.5" aria-hidden="true" />
+          <Share className={iconClass} aria-hidden="true" />
           <span>Install App</span>
         </button>
 

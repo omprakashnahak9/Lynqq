@@ -2,6 +2,7 @@ import React from 'react';
 import {LogIn} from 'lucide-react';
 import {LinkLogo} from './LinkLogo';
 import {ExpertPortrait} from './ExpertPortrait';
+import {PWAInstallButton} from './PWAInstallButton';
 
 interface LandingPageProps {
   onLogin: () => void;
@@ -20,14 +21,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({onLogin}) => {
       <header className="relative z-30 flex w-full shrink-0 items-center justify-between px-5 pb-3.5 pt-4 sm:px-8 sm:pb-4 sm:pt-5 lg:px-12">
         <LinkLogo className="h-[18px] w-auto text-[#0A131A] sm:h-[24px]" />
 
-        <button
-          type="button"
-          onClick={onLogin}
-          className="group inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-semibold tracking-[-0.01em] text-[#0A131A] shadow-[0_2px_10px_rgba(10,19,26,0.08)] ring-1 ring-black/[0.04] transition-all duration-200 hover:-translate-y-px hover:shadow-[0_8px_22px_rgba(10,19,26,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A131A] active:translate-y-0 sm:h-11 sm:gap-2.5 sm:px-5 sm:text-sm"
-        >
-          <LogIn className="h-4 w-4 stroke-[2] text-[#0A131A]" aria-hidden="true" />
-          <span>Log in</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <PWAInstallButton variant="landing" />
+
+          <button
+            type="button"
+            onClick={onLogin}
+            className="group inline-flex h-10 items-center gap-2 rounded-full bg-white px-4 text-[13px] font-semibold tracking-[-0.01em] text-[#0A131A] shadow-[0_2px_10px_rgba(10,19,26,0.08)] ring-1 ring-black/[0.04] transition-all duration-200 hover:-translate-y-px hover:shadow-[0_8px_22px_rgba(10,19,26,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A131A] active:translate-y-0 sm:h-11 sm:gap-2.5 sm:px-5 sm:text-sm"
+          >
+            <LogIn className="h-4 w-4 stroke-[2] text-[#0A131A]" aria-hidden="true" />
+            <span>Log in</span>
+          </button>
+        </div>
       </header>
 
       {/* Hero canvas */}
