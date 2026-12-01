@@ -65,15 +65,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({onLogin, onInstalled}) 
           <div className="relative z-10 mt-[clamp(1.25rem,4.5vh,3.5rem)] flex w-full justify-center">
             {/* Magenta / violet halo behind the device */}
             <div
-              className="pointer-events-none absolute left-1/2 top-[-30%] h-[120%] w-[min(118%,1140px)] -translate-x-1/2 bg-[radial-gradient(closest-side,rgba(224,193,255,0.62)_0%,rgba(233,190,250,0.4)_45%,rgba(245,203,241,0.18)_68%,rgba(255,255,255,0)_85%)] blur-[50px] sm:blur-[76px]"
+              className="pointer-events-none absolute left-1/2 top-[-6%] h-[105%] w-[min(118%,1140px)] -translate-x-1/2 bg-[radial-gradient(closest-side,rgba(224,193,255,0.62)_0%,rgba(233,190,250,0.4)_45%,rgba(245,203,241,0.18)_68%,rgba(255,255,255,0)_85%)] blur-[50px] sm:blur-[76px]"
               aria-hidden="true"
             />
             <div
-              className="pointer-events-none absolute left-1/2 top-[-4%] h-[86%] w-[min(94%,900px)] -translate-x-1/2 bg-[radial-gradient(closest-side,rgba(214,160,255,0.9)_0%,rgba(237,167,246,0.62)_42%,rgba(247,193,236,0.28)_66%,rgba(255,255,255,0)_84%)] blur-[42px] sm:blur-[64px]"
+              className="pointer-events-none absolute left-1/2 top-[2%] h-[76%] w-[min(94%,900px)] -translate-x-1/2 bg-[radial-gradient(closest-side,rgba(214,160,255,0.9)_0%,rgba(237,167,246,0.62)_42%,rgba(247,193,236,0.28)_66%,rgba(255,255,255,0)_84%)] blur-[42px] sm:blur-[64px]"
               aria-hidden="true"
             />
             <div
-              className="pointer-events-none absolute left-1/2 top-[6%] h-[54%] w-[min(64%,520px)] -translate-x-1/2 bg-[radial-gradient(closest-side,rgba(255,205,242,0.95)_0%,rgba(243,174,255,0.55)_52%,rgba(255,255,255,0)_80%)] blur-[30px] sm:blur-[48px]"
+              className="pointer-events-none absolute left-1/2 top-[10%] h-[46%] w-[min(64%,520px)] -translate-x-1/2 bg-[radial-gradient(closest-side,rgba(255,205,242,0.95)_0%,rgba(243,174,255,0.55)_52%,rgba(255,255,255,0)_80%)] blur-[30px] sm:blur-[48px]"
               aria-hidden="true"
             />
 
@@ -91,12 +91,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({onLogin, onInstalled}) 
  * Screen of the phone in `/public/Hand-img.png`, expressed as percentages of the
  * photo so the live UI lines up with the device at every size.
  */
-const SCREEN_BOX = {left: '33.7%', top: '2.76%', width: '56.45%', height: '90.19%'};
+const SCREEN_BOX = {left: '35.64%', top: '9.81%', width: '44.48%', height: '71.48%'};
 
 /** Hand holding the device; the screen area is overlaid with the live mock UI. */
 const PhoneInHand: React.FC = () => {
   return (
-    <div className="relative w-[min(112vw,430px)] -translate-x-[11.9%] sm:w-[min(62vw,500px)] lg:w-[clamp(480px,39vw,580px)]">
+    <div className="relative w-[min(130vw,520px)] -translate-x-[7.8%] sm:w-[min(76vw,640px)] lg:w-[clamp(560px,47vw,700px)]">
       <img
         src="/Hand-img.png"
         alt=""
