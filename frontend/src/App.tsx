@@ -218,13 +218,20 @@ function AppShell() {
 
             let photoUrl = profile.photoDataUrl;
             if (photoUrl?.startsWith('data:')) {
-              const blob = await (await fetch(photoUrl)).blob();
-              const extension =
-                blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
-              const uploaded = await uploadAvatar(
-                new File([blob], `avatar.${extension}`, {type: blob.type}),
-              );
-              photoUrl = uploaded.avatarUrl ?? null;
+              try {
+                const blob = await (await fetch(photoUrl)).blob();
+                const extension =
+                  blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+                const uploaded = await uploadAvatar(
+                  new File([blob], `avatar.${extension}`, {type: blob.type}),
+                );
+                photoUrl = uploaded.avatarUrl ?? null;
+              } catch (error) {
+                // The answers are already saved; a failed photo upload must not
+                // trap the user on the onboarding screen. Keep the local
+                // preview and let them retry from their profile later.
+                console.warn('Profile photo upload failed:', error);
+              }
             }
 
             setOnboardingProfile({...profile, photoDataUrl: photoUrl});
