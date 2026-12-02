@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError, api, onSessionRefreshed, refreshSession, setAccessToken } from '../lib/api';
 import type { AuthUser, SessionPayload } from '../lib/auth';
+import { setAuthNotice } from '../lib/auth';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
 
@@ -70,8 +71,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (verifyToken) {
         try {
           await api.post('/auth/verify-email', { token: verifyToken }, { retry: false });
+          setAuthNotice('Email verified. You can now log in.');
         } catch {
           // A stale link should not block the app from loading.
+          setAuthNotice('That verification link is invalid or has expired.');
         }
       }
 

@@ -36,7 +36,9 @@ function syncSystemBarMeta(theme: ThemeMode) {
 function resolveInitialScreen(): AppScreen {
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search);
-    if (params.has('resetToken')) return 'auth';
+    // Reset and verification links open the auth screen. The provider strips
+    // these params after mount so they never linger in browser history.
+    if (params.has('resetToken') || params.has('verifyEmail')) return 'auth';
   }
   return isRunningAsInstalledPWA() ? 'welcome' : 'landing';
 }

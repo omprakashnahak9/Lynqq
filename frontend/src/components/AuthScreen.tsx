@@ -3,6 +3,7 @@ import {ArrowLeft, Eye, EyeOff, Moon, Sun, X} from 'lucide-react';
 import type {ThemeMode} from '../App';
 import {ApiError} from '../lib/api';
 import type {AccountRole, AuthUser} from '../lib/auth';
+import {takeAuthNotice} from '../lib/auth';
 import {LinkLogo} from './LinkLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 
@@ -116,6 +117,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       // Storage can be unavailable in hardened browsers; the link simply
       // will not prefill and the user can request a new one.
     }
+
+    // Email-verification links leave a one-time result message.
+    const noticeMessage = takeAuthNotice();
+    if (noticeMessage) setNotice(noticeMessage);
   }, []);
 
   const switchView = (next: AuthView) => {
@@ -173,6 +178,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setSubmitting(true);
       try {
         await onResetPassword(resetToken, password);
+        try {
+          window.sessionStorage.removeItem('link-reset-token');
+        } catch {
+          // Ignore storage failures; the token is single-use server-side.
+        }
         setResetToken('');
         setPassword('');
         setConfirmPassword('');
