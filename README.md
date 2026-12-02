@@ -44,6 +44,8 @@ To seed a real database instead: `npm run seed`.
 - Frontend: copy `frontend/.env.example` to `frontend/.env.local`; set `VITE_API_BASE_URL` only when the API is on a different origin.
 - Backend: copy `backend/.env.example` to `backend/.env`; set `DATABASE_URL` and a 32+ byte `ACCESS_TOKEN_SECRET`.
 
+Using MongoDB Atlas: put the `mongodb+srv://…` URI in `DATABASE_URL`, include the database name (`…/link?retryWrites=true…`), and allow your IP under Atlas **Network Access**. If `npm run seed` fails with `querySrv ECONNREFUSED` on Windows, set `DNS_SERVERS=1.1.1.1,1.0.0.1` in `backend/.env` — some VPN/DNS setups make Node report `127.0.0.1` as its resolver.
+
 Generate a secret:
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"

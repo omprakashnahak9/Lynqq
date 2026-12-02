@@ -446,7 +446,7 @@ Retries: 3 attempts with exponential backoff.
 - Root directory: `backend/`
 - Build command: `npm run build` (tsc)
 - Start command: `npm run start` (`node dist/index.js`)
-- Env: see `backend/.env.example` — `DATABASE_URL`, `ACCESS_TOKEN_SECRET` (32+ random bytes), `FRONTEND_ORIGINS`, cookie settings, optional SMTP
+- Env: see `backend/.env.example` — `DATABASE_URL` (MongoDB Atlas `mongodb+srv://` URI including the `/link` database name), `ACCESS_TOKEN_SECRET` (32+ random bytes), `FRONTEND_ORIGINS`, cookie settings, optional `DNS_SERVERS` (resolver override for SRV lookups behind restrictive DNS/VPNs), optional SMTP
 - Health: `GET /health` (liveness), `GET /ready` (MongoDB readiness)
 
 Local development without a MongoDB install:

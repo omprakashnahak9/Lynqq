@@ -30,6 +30,10 @@ const envSchema = z
         'DATABASE_URL must be a mongodb:// or mongodb+srv:// connection string',
       ),
 
+    // Optional resolver override for environments where Node's c-ares resolver
+    // cannot perform SRV lookups (e.g. a local DNS shim on 127.0.0.1).
+    DNS_SERVERS: csv,
+
     FRONTEND_ORIGINS: csv,
     FRONTEND_URL: z.string().url().default('http://localhost:3000'),
 

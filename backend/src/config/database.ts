@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import mongoose from 'mongoose';
 import { env } from './env.js';
 import { logger } from './logger.js';
@@ -5,6 +6,22 @@ import { logger } from './logger.js';
 mongoose.set('strictQuery', true);
 
 export async function connectDatabase(uri: string = env.DATABASE_URL): Promise<void> {
+  // Some Windows setups report 127.0.0.1 as Node's resolver, which breaks
+  // `mongodb+srv://` SRV lookups even though the OS resolver works. Setting
+  // DNS_SERVERS points c-ares at a working resolver without touching the OS.
+  if (env.DNS_SERVERS.length > 0) {
+    try {
+      dns.setServers(env.DNS_SERVERS);
+    } catch (error) {
+      throw new Error(
+        `Invalid DNS_SERVERS (${env.DNS_SERVERS.join(', ')}): ${
+          error instanceof Error ? error.message : 'not a valid DNS server list'
+        }`,
+      );
+    }
+    logger.debug({ dnsServers: env.DNS_SERVERS }, 'Using custom DNS resolvers');
+  }
+
   await mongoose.connect(uri, {
     autoIndex: !env.isProduction,
     serverSelectionTimeoutMS: 10_000,
