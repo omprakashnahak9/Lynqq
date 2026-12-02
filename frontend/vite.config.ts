@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, loadEnv} from 'vite';
 
 // vite-plugin-pwa is optional so the dev server can boot in sandboxes that
 // have not installed devDependencies (it is only needed for PWA builds).
@@ -13,7 +13,8 @@ try {
   VitePWA = null;
 }
 
-export default defineConfig(async () => {
+export default defineConfig(async ({mode}) => {
+  const envVars = loadEnv(mode, __dirname, '');
   const plugins: any[] = [react(), tailwindcss()];
 
   if (VitePWA) {
@@ -83,6 +84,13 @@ export default defineConfig(async () => {
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
       forwardConsole: process.env.DISABLE_HMR !== 'true',
+      proxy: {
+        '/api': {
+          target: envVars.VITE_API_PROXY_TARGET || 'http://localhost:4000',
+          changeOrigin: false,
+          xfwd: true,
+        },
+      },
     },
   };
 });

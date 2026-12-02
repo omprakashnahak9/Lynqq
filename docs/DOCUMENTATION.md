@@ -30,8 +30,10 @@ LINK is an expert mentorship network PWA that connects users with verified profe
 | PWA | vite-plugin-pwa (Workbox), service worker, manifest |
 | Animations | motion (Framer Motion) |
 | Icons | lucide-react |
-| Backend | Node.js, Express 4, TypeScript |
-| Auth | JWT (access + refresh), OAuth (Google/Apple) |
+| Backend | Node.js 20+, Express 4, TypeScript, Mongoose |
+| Auth | JWT HS256 access + opaque rotating refresh cookie, bcrypt, Zod |
+| Validation | Zod (strict schemas on every endpoint) |
+| Logging | Pino + pino-http (redacted, request IDs) |
 | Database | MongoDB |
 | Cache | Redis |
 | Image Storage | Cloudinary |
@@ -54,9 +56,21 @@ Link-Two/
 ├── backend/           # Express API (deploy independently)
 │   ├── package.json
 │   ├── tsconfig.json
-│   ├── src/index.ts   # Express entry (health endpoint)
-│   ├── apidoc/        # apidoc source annotations
-│   ├── apidoc.json    # apidoc config
+│   ├── src/
+│   │   ├── index.ts          # bootstrap, graceful shutdown
+│   │   ├── app.ts            # middleware chain + routes
+│   │   ├── config/           # env (Zod), MongoDB, Pino
+│   │   ├── models/           # User, RefreshToken, OneTimeToken
+│   │   ├── controllers/      # HTTP layer
+│   │   ├── services/         # auth, tokens, email
+│   │   ├── middleware/       # auth, validation, rate limits, errors
+│   │   ├── routes/           # /api/v1
+│   │   ├── validators/       # Zod request schemas
+│   │   └── utils/
+│   ├── tests/                # Node test runner + supertest
+│   ├── scripts/              # dev:memory bootstrap
+│   ├── database/seeds/       # demo accounts
+│   ├── apidoc/               # apidoc source annotations
 │   └── README.md
 ├── docs/              # Documentation
 │   ├── API.md         # Authoritative API specification
@@ -189,22 +203,24 @@ erDiagram
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
+    participant C as Client (SPA/PWA)
     participant A as Auth API
-    participant O as OAuth Provider
+    participant DB as MongoDB
     C->>A: POST /auth/signup or /login
-    A-->>C: accessToken + refreshToken
+    A->>DB: verify bcrypt hash / create user
+    A-->>C: accessToken (body) + refresh cookie (httpOnly)
     C->>A: GET /auth/me (Bearer token)
     A-->>C: AuthUser
-    alt OAuth
-        C->>O: redirect
-        O-->>C: idToken
-        C->>A: POST /auth/oauth/:provider
-        A-->>C: tokens
-    end
-    C->>A: POST /auth/refresh
-    A-->>C: new accessToken
+    Note over C,A: Access token expires after 15 min
+    C->>A: POST /auth/refresh (cookie)
+    A->>DB: validate + rotate hashed refresh token
+    A-->>C: new accessToken + rotated cookie
+    C->>A: POST /auth/logout
+    A->>DB: revoke refresh token
+    A-->>C: 204 + cleared cookie
 ```
+
+The SPA keeps the access token in memory only. On load it calls `/auth/refresh`; a valid cookie restores the session, otherwise the user is anonymous. Reusing an already-rotated refresh token revokes the whole token family (theft detection). Password reset bumps `tokenVersion`, invalidating all access tokens and refresh sessions.
 
 ---
 
@@ -214,11 +230,11 @@ Base URL: `https://api.link.app` (prod) / `http://localhost:4000` (local). All e
 
 ### 3.1 Conventions
 
-- **Auth:** `Authorization: Bearer <accessToken>` (access tokens expire in 15 min; refresh in 30 days).
+- **Auth:** `Authorization: Bearer <accessToken>`; refresh token in an `httpOnly` cookie (access 15 min, refresh 30 days).
 - **Content-Type:** `application/json`.
-- **Errors:** `{ "error": { "code", "message", "details" } }`.
+- **Errors:** `{ "error": { "code", "message", "details", "requestId" } }`.
 - **Pagination:** `?page=1&limit=20` → `{ "data", "page", "limit", "total", "hasMore" }`.
-- **IDs:** UUID v4. **Timestamps:** ISO-8601 UTC. **Money:** decimal in display currency.
+- **IDs:** MongoDB ObjectId. **Timestamps:** ISO-8601 UTC. **Money:** decimal in display currency.
 
 ### 3.2 Health
 
@@ -233,11 +249,16 @@ Base URL: `https://api.link.app` (prod) / `http://localhost:4000` (local). All e
 |---|---|---|---|
 | POST | `/api/v1/auth/signup` | Create account | Public |
 | POST | `/api/v1/auth/login` | Login | Public |
-| POST | `/api/v1/auth/oauth/:provider` | OAuth (google/apple) | Public |
-| POST | `/api/v1/auth/forgot-password` | Send reset link | Public |
-| POST | `/api/v1/auth/refresh` | Refresh access token | Public |
-| POST | `/api/v1/auth/logout` | Revoke refresh token | Yes |
+| POST | `/api/v1/auth/oauth/:provider` | OAuth (google/apple) — reserved | Public |
+| POST | `/api/v1/auth/forgot-password` | Send reset link (always 204) | Public |
+| POST | `/api/v1/auth/reset-password` | Consume reset token, set new password | Public |
+| POST | `/api/v1/auth/verify-email` | Verify email with one-time token | Public |
+| POST | `/api/v1/auth/refresh` | Rotate refresh cookie, issue access token | Cookie |
+| POST | `/api/v1/auth/logout` | Revoke refresh token, clear cookie | Cookie |
 | GET | `/api/v1/auth/me` | Current user | Yes |
+| POST | `/api/v1/auth/resend-verification` | Resend verification email | Yes |
+
+Auth hardening: bcrypt cost 12, 10-attempt account lockout, generic login errors, hashed single-use reset/verification tokens, and refresh-token reuse detection.
 
 ### 3.4 Users & Profiles
 
@@ -349,6 +370,9 @@ Base URL: `https://api.link.app` (prod) / `http://localhost:4000` (local). All e
 | `SLOT_UNAVAILABLE` | 409 | Slot already booked |
 | `INSUFFICIENT_BALANCE` | 400 | Withdrawal exceeds balance |
 | `RATE_LIMITED` | 429 | Too many requests |
+| `ACCOUNT_LOCKED` | 423 | Too many failed logins |
+| `EMAIL_NOT_VERIFIED` | 403 | Verification required before login |
+| `INVALID_TOKEN` | 400 | One-time link invalid, expired, or used |
 | `INTERNAL_ERROR` | 500 | Unexpected server error |
 
 ---
@@ -358,7 +382,10 @@ Base URL: `https://api.link.app` (prod) / `http://localhost:4000` (local). All e
 See `frontend/src/data/linkCatalog.ts` and component interfaces for canonical shapes. Key entities:
 
 - **Expert:** id, name, firstName, initials, role, company, sector, verified, isNew, availableNow, ratePerHour, sessionsCompleted, rating, bio, expertise[], availableSlots[]
-- **AuthUser:** name, email, provider (email/google/apple), role (user/mentor), title?, company?
+- **AuthUser:** id?, name, email, provider (email/google/apple), role (user/mentor), title?, company?, bio?, avatarUrl?, emailVerified?
+- **User (MongoDB):** name, email (unique, lowercase), passwordHash (bcrypt, select:false), provider, role, title, company, bio, avatarUrl, emailVerified, failedLoginAttempts, lockedUntil, lastLoginAt, tokenVersion, timestamps
+- **RefreshToken:** userId, tokenHash (SHA-256, unique), familyId, expiresAt (TTL), revokedAt, replacedByHash, createdByIp, userAgent
+- **OneTimeToken:** userId, tokenHash, purpose (password_reset/email_verification), expiresAt (TTL), usedAt, requestedByIp
 - **ConsultationSession:** id, expertId, topic, durationMinutes (30|60), slot, price, status (Confirmed|Completed)
 - **InsightPost:** id, expertId, title, excerpt, sector, publishedAt, timeLabel, readTime, likes, liked, bookmarked, mediaVariant?, comments[]
 - **ProfessionalApplication:** roleTitle, company, headlineRole, sector, experienceYears, hourlyRate, expertise[], availabilitySlots[], portfolioUrl, pitch, documents[], status, submittedAt
@@ -390,15 +417,18 @@ Retries: 3 attempts with exponential backoff.
 
 ## 6. Security
 
-- **Transport:** HTTPS only in production; HSTS enabled.
-- **Auth:** JWT (HS256) access + opaque refresh tokens; refresh rotation on use.
-- **Passwords:** bcrypt (cost 12).
-- **Input validation:** Zod schemas on all endpoints; reject unknown fields.
-- **Rate limiting:** per IP/user (see section 3.14-era conventions).
-- **CORS:** allowlist of frontend origins only.
-- **File uploads:** size/type validated; stored in object storage.
-- **PII:** logs scrubbed of tokens/passwords; audit log for admin actions.
-- **Secrets:** loaded from environment; never committed.
+- **Transport:** HTTPS only in production; HSTS (1 year, preload).
+- **Auth:** HS256 access JWT (15 min) + opaque refresh tokens (30 days), stored as SHA-256 hashes and rotated on every use. Reusing a rotated token revokes the token family.
+- **Cookies:** refresh cookie is `httpOnly`, `Secure` in production, `SameSite=Lax` by default, scoped to `/api/v1/auth`.
+- **CSRF:** Origin allowlist on state-changing auth routes; the access token is sent in the `Authorization` header, not a cookie.
+- **Passwords:** bcrypt cost 12; reset invalidates all sessions via `tokenVersion`.
+- **Brute force:** per-IP rate limits plus 10-attempt / 15-minute account lockout.
+- **Enumeration:** generic login errors; `/auth/forgot-password` always returns 204.
+- **Input validation:** Zod `.strict()` schemas on every endpoint; `$`/dotted keys rejected before queries (NoSQL injection, prototype pollution).
+- **Rate limiting:** global, auth, login, signup, email (draft-7 headers).
+- **CORS:** explicit origin allowlist with credentials; 32 KB JSON body cap.
+- **Logging:** Pino with redaction of tokens, cookies, and passwords; `X-Request-Id` on every response.
+- **Secrets:** environment only; `.env` gitignored.
 
 ---
 
@@ -409,14 +439,26 @@ Retries: 3 attempts with exponential backoff.
 - Root directory: `frontend/`
 - Build command: `npm run build`
 - Output: `frontend/dist/`
-- Env: `frontend/.env.local` with `GEMINI_API_KEY`
+- Env: `VITE_API_BASE_URL=https://api.link.app` (leave empty when using a same-origin proxy)
 
 ### Backend
 - Platform: Railway / Render / Fly.io
 - Root directory: `backend/`
 - Build command: `npm run build` (tsc)
 - Start command: `npm run start` (`node dist/index.js`)
-- Env: `backend/.env` with `PORT`, `DATABASE_URL`, `GEMINI_API_KEY`
+- Env: see `backend/.env.example` — `DATABASE_URL`, `ACCESS_TOKEN_SECRET` (32+ random bytes), `FRONTEND_ORIGINS`, cookie settings, optional SMTP
+- Health: `GET /health` (liveness), `GET /ready` (MongoDB readiness)
+
+Local development without a MongoDB install:
+```bash
+cd backend
+npm run dev:memory   # in-memory MongoDB + seeded demo accounts
+npm run dev          # uses DATABASE_URL from .env
+npm run seed         # seed demo accounts into DATABASE_URL
+npm test             # auth integration tests (in-memory MongoDB)
+```
+
+Demo accounts (development only): `user@link.app` / `User@1234` and `mentor@link.app` / `Mentor@1234`.
 
 ### Database
 - MongoDB (managed). Migrations in `backend/database/migrations/`. Seeds in `backend/database/seeds/`.
@@ -433,6 +475,13 @@ Retries: 3 attempts with exponential backoff.
 ---
 
 ## 9. Changelog
+
+### 1.1.0 (2026-12-02)
+- Implemented production authentication backend: signup, login, refresh, logout, me, forgot/reset password, email verification.
+- MongoDB models (users, refresh tokens, one-time tokens) with TTL indexes.
+- Frontend auth wired to the API via `AuthContext` and a typed fetch client (in-memory access token, cookie refresh, automatic retry).
+- Security hardening: Helmet, CORS allowlist, Zod validation, NoSQL-injection guards, rate limits, account lockout, refresh rotation with reuse detection.
+- Added `dev:memory` script, demo seed accounts, and `/ready` probe.
 
 ### 1.0.0 (2026-11-24)
 - Initial production API specification and documentation.
@@ -452,4 +501,4 @@ Retries: 3 attempts with exponential backoff.
 
 ---
 
-*LINK — Expert Mentorship Network. Generated from the frontend codebase. Backend implementation in progress.*
+*LINK — Expert Mentorship Network. Authentication backend (Express + TypeScript + MongoDB) and frontend integration implemented; remaining domain modules documented in `docs/API.md` are planned.*

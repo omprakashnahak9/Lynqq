@@ -1,15 +1,55 @@
-import 'dotenv/config';
-import express from 'express';
+import { createApp } from './app.js';
+import { connectDatabase, disconnectDatabase } from './config/database.js';
+import { env } from './config/env.js';
+import { logger } from './config/logger.js';
 
-const app = express();
-const port = process.env.PORT || 4000;
+async function bootstrap(): Promise<void> {
+  await connectDatabase();
 
-app.use(express.json());
+  const app = createApp();
+  const server = app.listen(env.PORT, () => {
+    logger.info(
+      { port: env.PORT, env: env.NODE_ENV, origins: env.allowedOrigins },
+      'LINK API listening',
+    );
+  });
 
-app.get('/health', (_req, res) => {
-  res.json({status: 'ok'});
-});
+  let shuttingDown = false;
 
-app.listen(port, () => {
-  console.log(`LINK backend listening on port ${port}`);
+  const shutdown = async (reason: string, exitCode = 0): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+
+    logger.info({ reason }, 'Shutting down');
+
+    const forceExit = setTimeout(() => {
+      logger.error('Graceful shutdown timed out');
+      process.exit(1);
+    }, 10_000);
+    forceExit.unref();
+
+    server.close(async () => {
+      try {
+        await disconnectDatabase();
+      } finally {
+        clearTimeout(forceExit);
+        process.exit(exitCode);
+      }
+    });
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('unhandledRejection', (error) => {
+    logger.error({ err: error }, 'Unhandled promise rejection');
+  });
+  process.on('uncaughtException', (error) => {
+    logger.fatal({ err: error }, 'Uncaught exception');
+    void shutdown('uncaughtException', 1);
+  });
+}
+
+bootstrap().catch((error) => {
+  logger.fatal({ err: error }, 'Failed to start LINK API');
+  process.exit(1);
 });

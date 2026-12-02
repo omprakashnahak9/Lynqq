@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {useEffect, useLayoutEffect, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {LandingPage} from './components/LandingPage';
 import {WelcomeOnboarding} from './components/WelcomeOnboarding';
-import {AuthScreen, type AuthUser} from './components/AuthScreen';
+import {AuthScreen} from './components/AuthScreen';
 import {
   PostSignupOnboarding,
   type OnboardingProfile,
@@ -15,6 +15,7 @@ import {LinkWorkspace} from './components/LinkWorkspace';
 import {MentorWorkspace} from './components/MentorWorkspace';
 import {OfflineIndicator} from './components/OfflineIndicator';
 import {isRunningAsInstalledPWA} from './hooks/usePWAInstall';
+import {AuthProvider, useAuth} from './auth/AuthContext';
 
 export type ThemeMode = 'dark' | 'light';
 type AppScreen = 'landing' | 'welcome' | 'auth' | 'onboarding' | 'workspace';
@@ -32,7 +33,25 @@ function syncSystemBarMeta(theme: ThemeMode) {
   }
 }
 
+function resolveInitialScreen(): AppScreen {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('resetToken')) return 'auth';
+  }
+  return isRunningAsInstalledPWA() ? 'welcome' : 'landing';
+}
+
 export default function App() {
+  return (
+    <AuthProvider>
+      <AppShell />
+    </AuthProvider>
+  );
+}
+
+function AppShell() {
+  const {user, status, login, signup, logout, forgotPassword, resetPassword} = useAuth();
+
   const [isPWA, setIsPWA] = useState<boolean>(() => isRunningAsInstalledPWA());
 
   useEffect(() => {
@@ -44,10 +63,7 @@ export default function App() {
 
   // The marketing landing page is only for the browser; the installed PWA
   // opens straight into the welcome flow.
-  const [screen, setScreen] = useState<AppScreen>(() =>
-    isRunningAsInstalledPWA() ? 'welcome' : 'landing'
-  );
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [screen, setScreen] = useState<AppScreen>(() => resolveInitialScreen());
   const [onboardingProfile, setOnboardingProfile] = useState<OnboardingProfile | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof window !== 'undefined') {
@@ -56,6 +72,17 @@ export default function App() {
     }
     return 'dark';
   });
+
+  const bootstrapped = useRef(false);
+
+  // A returning user launching the installed app resumes their workspace.
+  useEffect(() => {
+    if (status === 'loading' || bootstrapped.current) return;
+    bootstrapped.current = true;
+    if (status === 'authenticated' && isPWA) {
+      setScreen('workspace');
+    }
+  }, [status, isPWA]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -86,20 +113,45 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
+  const handleSignOut = () => {
+    void logout();
+    setOnboardingProfile(null);
+    setScreen('auth');
+  };
+
+  if (status === 'loading' && screen !== 'landing') {
+    return (
+      <div
+        className={`min-h-[100dvh] w-full flex items-center justify-center ${
+          theme === 'dark' ? 'bg-[#030408] text-white' : 'bg-[#F4F7FC] text-[#0A131A]'
+        }`}
+      >
+        <div className="flex flex-col items-center gap-3">
+          <span className="font-display text-2xl font-bold tracking-tight">LINK</span>
+          <span
+            className={`text-xs ${theme === 'dark' ? 'text-white/60' : 'text-[#0A131A]/60'}`}
+          >
+            Loading your session…
+          </span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       {screen === 'landing' && (
         <LandingPage
           theme={theme}
           onToggleTheme={toggleTheme}
-          onLogin={() => setScreen('welcome')}
-          onInstalled={() => setScreen('welcome')}
+          onLogin={() => setScreen(user ? 'workspace' : 'welcome')}
+          onInstalled={() => setScreen(user ? 'workspace' : 'welcome')}
         />
       )}
 
       {screen === 'welcome' && (
         <WelcomeOnboarding
-          onContinue={() => setScreen('auth')}
+          onContinue={() => setScreen(user ? 'workspace' : 'auth')}
           onBackToLanding={!isPWA ? () => setScreen('landing') : undefined}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -111,8 +163,11 @@ export default function App() {
           theme={theme}
           onToggleTheme={toggleTheme}
           onBack={() => setScreen('welcome')}
-          onAuthenticated={(authUser, isNewAccount) => {
-            setUser(authUser);
+          onLogin={login}
+          onSignup={signup}
+          onForgotPassword={forgotPassword}
+          onResetPassword={resetPassword}
+          onAuthenticated={(_authUser, isNewAccount) => {
             setScreen(isNewAccount ? 'onboarding' : 'workspace');
           }}
         />
@@ -135,10 +190,7 @@ export default function App() {
           <MentorWorkspace
             user={user}
             onBackToWelcome={() => setScreen('welcome')}
-            onSignOut={() => {
-              setUser(null);
-              setScreen('auth');
-            }}
+            onSignOut={handleSignOut}
             theme={theme}
             onToggleTheme={toggleTheme}
           />
@@ -147,10 +199,7 @@ export default function App() {
             user={user}
             onboardingProfile={onboardingProfile}
             onBackToWelcome={() => setScreen('welcome')}
-            onSignOut={() => {
-              setUser(null);
-              setScreen('auth');
-            }}
+            onSignOut={handleSignOut}
             theme={theme}
             onToggleTheme={toggleTheme}
           />

@@ -1,0 +1,59 @@
+import rateLimit, { type Options } from 'express-rate-limit';
+import type { Request, Response } from 'express';
+import { env } from '../config/env.js';
+
+// Production limits follow the API docs; development is relaxed so local
+// testing and seed runs are not blocked after a handful of requests.
+const dev = (productionLimit: number, developmentLimit: number): number =>
+  env.isProduction ? productionLimit : developmentLimit;
+
+function tooManyRequests(_req: Request, res: Response): void {
+  res.status(429).json({
+    error: {
+      code: 'RATE_LIMITED',
+      message: 'Too many requests. Please slow down and try again shortly.',
+      requestId: res.getHeader('X-Request-Id'),
+    },
+  });
+}
+
+function limiter(options: Partial<Options>) {
+  return rateLimit({
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    handler: tooManyRequests,
+    ...options,
+  });
+}
+
+/** Broad protection for every API route. */
+export const globalLimiter = limiter({
+  windowMs: 60 * 1000,
+  limit: dev(120, 1000),
+});
+
+/** Headquarters for /auth/* — brute force and enumeration protection. */
+export const authLimiter = limiter({
+  windowMs: 60 * 1000,
+  limit: dev(10, 100),
+  skipSuccessfulRequests: false,
+});
+
+/** Login: 10 failed attempts per 15 minutes per IP. */
+export const loginLimiter = limiter({
+  windowMs: 15 * 60 * 1000,
+  limit: dev(10, 100),
+  skipSuccessfulRequests: true,
+});
+
+/** Signup: 5 new accounts per hour per IP. */
+export const signupLimiter = limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: dev(5, 100),
+});
+
+/** Password reset / verification emails: 3 per 15 minutes per IP. */
+export const emailLimiter = limiter({
+  windowMs: 15 * 60 * 1000,
+  limit: dev(3, 50),
+});

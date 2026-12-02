@@ -45,8 +45,8 @@
 | Concern | Rule |
 |---|---|
 | Content-Type | `application/json` for all requests and responses |
-| Auth | `Authorization: Bearer <accessToken>` |
-| IDs | UUID v4 strings |
+| Auth | `Authorization: Bearer <accessToken>`; refresh token in `httpOnly` cookie |
+| IDs | MongoDB ObjectId (24-char hex string) |
 | Timestamps | ISO-8601 UTC (`2026-11-24T10:30:00Z`) |
 | Money | Decimal number in display currency (`240.00`) |
 | Booleans | `true` / `false` |
@@ -58,8 +58,20 @@
 ## Authentication & Authorization
 
 ### Token lifetimes
-- **Access token:** 15 minutes (JWT, HS256).
-- **Refresh token:** 30 days (opaque, stored hashed server-side).
+- **Access token:** 15 minutes (JWT, HS256), returned in the response body.
+- **Refresh token:** 30 days (opaque, 48 random bytes, stored as a SHA-256 hash server-side), set as an `httpOnly`, `Secure`, `SameSite` cookie scoped to `/api/v1/auth`. Rotated on every use; reuse of a rotated token revokes the whole token family.
+
+### Session model
+- The SPA keeps the access token in memory only — never `localStorage`.
+- The refresh cookie is sent automatically on `/auth/refresh` and `/auth/logout`.
+- Password reset or change bumps `tokenVersion` and revokes every refresh token.
+
+### Account protection
+- Passwords: bcrypt cost 12 (configurable).
+- Login lockout: 10 failed attempts locks the account for 15 minutes (configurable).
+- Generic `Incorrect email or password.` for unknown emails and wrong passwords alike.
+- Password reset always returns `204`, even for unknown emails.
+- Email verification is available (`/auth/verify-email`); requiring it is controlled by `REQUIRE_EMAIL_VERIFICATION`.
 
 ### Roles
 - `user` — can browse experts, book consultations, message, like/bookmark insights.
@@ -126,6 +138,9 @@
 | `SLOT_UNAVAILABLE` | 409 | Consultation slot already booked |
 | `INSUFFICIENT_BALANCE` | 400 | Withdrawal exceeds available balance |
 | `RATE_LIMITED` | 429 | Too many requests |
+| `ACCOUNT_LOCKED` | 423 | Too many failed logins; try again later |
+| `EMAIL_NOT_VERIFIED` | 403 | Email verification required before login |
+| `INVALID_TOKEN` | 400 | One-time link invalid, expired, or already used |
 | `INTERNAL_ERROR` | 500 | Unexpected server error |
 
 All errors include `requestId` in the response header (`X-Request-Id`) for support tracing.
@@ -137,7 +152,9 @@ All errors include `requestId` in the response header (`X-Request-Id`) for suppo
 - Anonymous: 60 req/min per IP.
 - Authenticated: 300 req/min per user.
 - Auth endpoints (`/auth/*`): 10 req/min per IP.
-- Headers returned: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`.
+- Login: 10 failed attempts per 15 min per IP; signup: 5 per hour per IP; password-reset/verification emails: 3 per 15 min per IP.
+- Development relaxes these limits (except account lockout) so local testing is not blocked.
+- Headers returned: `RateLimit`, `RateLimit-Policy` (draft-7 format).
 
 ---
 
@@ -162,44 +179,78 @@ Readiness probe (DB + cache connectivity).
 
 ### Auth
 
+All `/auth/*` responses use the `{ "data": ... }` envelope. Refresh tokens are delivered as an `httpOnly` cookie named `link_rt`; they are never returned in the JSON body.
+
 #### `POST /api/v1/auth/signup`
-Create a new account.
+Create a new account and start a session.
 
 **Body**
 ```json
 { "name": "Alex Morgan", "email": "alex@example.com", "password": "Str0ng!Pass", "role": "user" }
 ```
-`role`: `user` | `mentor`.
+`role`: `user` | `mentor` (self-service admin signup is rejected).
+
+Password rules: 8–128 characters, at least one letter and one number.
 
 **Response 201**
 ```json
 {
   "data": {
-    "user": { "id": "uuid", "name": "Alex Morgan", "email": "alex@example.com", "role": "user", "title": null, "company": null },
-    "accessToken": "eyJ...",
-    "refreshToken": "opaque..."
+    "user": {
+      "id": "6758f1c2a4b8e91d3c7f0a12",
+      "name": "Alex Morgan",
+      "email": "alex@example.com",
+      "role": "user",
+      "provider": "email",
+      "title": null,
+      "company": null,
+      "bio": null,
+      "avatarUrl": null,
+      "emailVerified": false,
+      "createdAt": "2026-12-02T10:30:00.000Z"
+    },
+    "accessToken": "eyJ..."
   }
 }
 ```
+`Set-Cookie: link_rt=...; HttpOnly; Path=/api/v1/auth; SameSite=Lax; Max-Age=2592000`.
+
+**Errors:** `422 VALIDATION_ERROR`, `409 CONFLICT` (email already registered).
 
 #### `POST /api/v1/auth/login`
 **Body** `{ "email", "password" }` → same response shape as signup.
 
-#### `POST /api/v1/auth/oauth/:provider`
-`provider`: `google` | `apple`.
-**Body** `{ "idToken": "..." }` → same response shape.
+**Errors:** `401 UNAUTHORIZED` (generic message), `423 ACCOUNT_LOCKED`, `403 EMAIL_NOT_VERIFIED` (only when verification is enforced).
 
-#### `POST /api/v1/auth/forgot-password`
-**Body** `{ "email" }`. Sends reset link. **Response 204.**
+#### `POST /api/v1/auth/oauth/:provider`
+`provider`: `google` | `apple`. **Body** `{ "idToken": "..." }` → same response shape. (Reserved; not enabled in this build.)
 
 #### `POST /api/v1/auth/refresh`
-**Body** `{ "refreshToken" }` → `{ "data": { "accessToken": "..." } }`.
+Reads the `link_rt` cookie (or an optional `{ "refreshToken": "..." }` body field for non-browser clients), rotates it, and returns a fresh access token.
+
+**Response 200**
+```json
+{ "data": { "user": { "...": "..." }, "accessToken": "eyJ..." } }
+```
+**Errors:** `401 UNAUTHORIZED` when the token is missing, expired, revoked, or reused.
 
 #### `POST /api/v1/auth/logout`
-Auth required. Revokes refresh token. **Response 204.**
+Revokes the presented refresh token, clears the cookie, and returns **204**. Idempotent; authentication is not required.
 
 #### `GET /api/v1/auth/me`
-Auth required. Returns current `AuthUser`.
+Auth required. Returns the current `AuthUser` as `{ "data": { "user": { ... } } }`.
+
+#### `POST /api/v1/auth/forgot-password`
+**Body** `{ "email" }`. Sends a 30-minute reset link. Always **204**, whether or not the account exists.
+
+#### `POST /api/v1/auth/reset-password`
+**Body** `{ "token", "password" }`. Consumes the one-time token, updates the password, revokes all sessions, and returns **204**.
+
+#### `POST /api/v1/auth/verify-email`
+**Body** `{ "token" }`. Marks the email verified and returns `{ "data": { "user": { ... } } }`.
+
+#### `POST /api/v1/auth/resend-verification`
+Auth required. Sends a new 24-hour verification link. **204**. Rate limited.
 
 ---
 
@@ -211,7 +262,7 @@ Public profile.
 #### `PATCH /api/v1/users/me`
 Auth required. Update own profile.
 
-**Body** (all optional): `{ "name", "title", "company", "bio", "avatarUrl" }`.
+**Body** (all optional, at least one): `{ "name", "title", "company", "bio", "avatarUrl" }`.
 
 #### `GET /api/v1/users/me/sessions`
 Auth required. List the current user's booked consultations (paginated).
@@ -548,15 +599,20 @@ Webhook endpoints are configured per partner in the admin console. Retries: 3 at
 
 ## Security
 
-- **Transport:** HTTPS only in production; HSTS enabled.
-- **Auth:** JWT (HS256) access + opaque refresh tokens; refresh rotation on use.
-- **Passwords:** bcrypt (cost 12).
-- **Input validation:** Zod schemas on all endpoints; reject unknown fields.
-- **Rate limiting:** see Rate Limiting section.
-- **CORS:** allowlist of frontend origins only.
-- **File uploads:** size/type validated; stored in object storage, not served directly.
-- **PII:** logs scrubbed of tokens/passwords; audit log for admin actions.
-- **Secrets:** loaded from environment; never committed.
+- **Transport:** HTTPS only in production; HSTS enabled (1 year, preload).
+- **Headers:** Helmet with a deny-by-default CSP, `nosniff`, frame denial, no-referrer policy.
+- **Auth:** HS256 access JWT (15 min) + opaque refresh tokens (30 days) stored as SHA-256 hashes, rotated on every refresh with family-wide revocation on reuse.
+- **Cookies:** refresh cookie is `httpOnly`, `Secure` in production, `SameSite` configurable (default `Lax`), scoped to `/api/v1/auth`.
+- **CSRF:** Origin allowlist checked on state-changing auth routes; access token travels in the `Authorization` header, not a cookie.
+- **Passwords:** bcrypt (cost 12 by default). Password reset bumps `tokenVersion` and revokes all sessions.
+- **Brute force:** per-IP rate limits plus per-account lockout after 10 failed logins.
+- **Enumeration:** generic login errors; password reset always returns 204.
+- **Input validation:** Zod schemas on every endpoint, `.strict()` objects; `$`/dotted keys rejected before queries (NoSQL injection and prototype pollution).
+- **Rate limiting:** global, auth, login, signup, and email limiters (see Rate Limiting).
+- **CORS:** credentials enabled only for allowlisted origins.
+- **Body limits:** JSON bodies capped at 32 KB.
+- **Logging:** Pino with token/cookie/password redaction and a request ID on every response.
+- **Secrets:** loaded from environment; `.env` is gitignored and never committed.
 
 ---
 

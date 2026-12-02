@@ -1,19 +1,12 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {ArrowLeft, Eye, EyeOff, Moon, Sun, X} from 'lucide-react';
 import type {ThemeMode} from '../App';
+import {ApiError} from '../lib/api';
+import type {AccountRole, AuthUser} from '../lib/auth';
 import {LinkLogo} from './LinkLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 
-export type AccountRole = 'user' | 'mentor';
-
-export interface AuthUser {
-  name: string;
-  email: string;
-  provider: 'email' | 'google' | 'apple';
-  role: AccountRole;
-  title?: string;
-  company?: string;
-}
+export type {AccountRole, AuthUser} from '../lib/auth';
 
 export const DEMO_ACCOUNTS = {
   user: {
@@ -49,30 +42,81 @@ function resolveRoleFromEmail(email: string): AccountRole {
   return 'user';
 }
 
+function passwordProblem(value: string): string | null {
+  if (value.length < 8) return 'Password must be at least 8 characters.';
+  if (!/[A-Za-z]/.test(value)) return 'Password must include a letter.';
+  if (!/\d/.test(value)) return 'Password must include a number.';
+  return null;
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.details) {
+      const first = Object.values(error.details).find((value) => typeof value === 'string');
+      if (typeof first === 'string' && first.length > 0) return first;
+    }
+    return error.message;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return 'Something went wrong. Please try again.';
+}
+
 interface AuthScreenProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onBack: () => void;
   onAuthenticated: (user: AuthUser, isNewAccount: boolean) => void;
+  onLogin: (email: string, password: string) => Promise<AuthUser>;
+  onSignup: (input: {
+    name: string;
+    email: string;
+    password: string;
+    role: AccountRole;
+  }) => Promise<AuthUser>;
+  onForgotPassword: (email: string) => Promise<void>;
+  onResetPassword: (token: string, password: string) => Promise<void>;
 }
 
-type AuthView = 'login' | 'signup-email' | 'signup-password' | 'forgot';
+type AuthView = 'login' | 'signup-email' | 'signup-password' | 'forgot' | 'reset';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   theme,
   onToggleTheme,
   onBack,
   onAuthenticated,
+  onLogin,
+  onSignup,
+  onForgotPassword,
+  onResetPassword,
 }) => {
   const isDark = theme === 'dark';
   const [view, setView] = useState<AuthView>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [notice, setNotice] = useState('');
   const [resetSent, setResetSent] = useState(false);
+  const [resetToken, setResetToken] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
+
+  // Password-reset links land on the app with a one-off token. The provider
+  // stores it in sessionStorage and strips it from the URL.
+  useEffect(() => {
+    try {
+      const token = window.sessionStorage.getItem('link-reset-token');
+      if (token) {
+        setResetToken(token);
+        setView('reset');
+      }
+    } catch {
+      // Storage can be unavailable in hardened browsers; the link simply
+      // will not prefill and the user can request a new one.
+    }
+  }, []);
 
   const switchView = (next: AuthView) => {
     setErrorMsg('');
@@ -81,33 +125,69 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   const handleSocialAuth = (provider: 'google' | 'apple') => {
-    const label = provider === 'google' ? 'Google Member' : 'Apple Member';
-    const isNewAccount = view === 'signup-email' || view === 'signup-password';
-    const socialEmail = provider === 'google' ? 'member@gmail.com' : 'member@icloud.com';
-    onAuthenticated(
-      {
-        name: label,
-        email: socialEmail,
-        provider,
-        role: resolveRoleFromEmail(socialEmail),
-      },
-      isNewAccount,
+    setErrorMsg(
+      `${provider === 'google' ? 'Google' : 'Apple'} sign-in isn't enabled yet. Please continue with your email address.`,
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
+    setNotice('');
 
     const cleanEmail = email.trim();
     const normalizedEmail = cleanEmail.toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setErrorMsg('Please enter a valid email address.');
+
+    if (view === 'forgot') {
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        setErrorMsg('Please enter a valid email address.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onForgotPassword(normalizedEmail);
+        setResetSent(true);
+      } catch (error) {
+        setErrorMsg(describeError(error));
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
-    if (view === 'forgot') {
-      setResetSent(true);
+    if (view === 'reset') {
+      if (!resetToken) {
+        setErrorMsg('This reset link is invalid. Request a new one.');
+        return;
+      }
+      const problem = passwordProblem(password);
+      if (problem) {
+        setErrorMsg(problem);
+        return;
+      }
+      if (password !== confirmPassword) {
+        setErrorMsg('Passwords do not match.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onResetPassword(resetToken, password);
+        setResetToken('');
+        setPassword('');
+        setConfirmPassword('');
+        setView('login');
+        setNotice('Password updated. Log in with your new password.');
+      } catch (error) {
+        setErrorMsg(describeError(error));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setErrorMsg('Please enter a valid email address.');
       return;
     }
 
@@ -116,46 +196,38 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
-    if (password.trim().length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    const problem = passwordProblem(password);
+    if (problem) {
+      setErrorMsg(problem);
       return;
     }
 
-    if (view === 'login') {
-      if (normalizedEmail === DEMO_ACCOUNTS.user.email && password !== DEMO_ACCOUNTS.user.password) {
-        setErrorMsg(`Incorrect password for User demo (${DEMO_ACCOUNTS.user.password}).`);
+    setSubmitting(true);
+
+    try {
+      if (view === 'login') {
+        const authUser = await onLogin(normalizedEmail, password);
+        onAuthenticated(authUser, false);
         return;
       }
-      if (normalizedEmail === DEMO_ACCOUNTS.mentor.email && password !== DEMO_ACCOUNTS.mentor.password) {
-        setErrorMsg(`Incorrect password for Mentor demo (${DEMO_ACCOUNTS.mentor.password}).`);
+
+      if (!fullName.trim()) {
+        setErrorMsg('Please enter your full name.');
         return;
       }
+
+      const authUser = await onSignup({
+        name: fullName.trim(),
+        email: normalizedEmail,
+        password,
+        role: resolveRoleFromEmail(normalizedEmail),
+      });
+      onAuthenticated(authUser, true);
+    } catch (error) {
+      setErrorMsg(describeError(error));
+    } finally {
+      setSubmitting(false);
     }
-
-    const detectedRole = resolveRoleFromEmail(normalizedEmail);
-    const derivedName =
-      fullName.trim() ||
-      (normalizedEmail === DEMO_ACCOUNTS.mentor.email
-        ? DEMO_ACCOUNTS.mentor.name
-        : normalizedEmail === DEMO_ACCOUNTS.user.email
-          ? DEMO_ACCOUNTS.user.name
-          : cleanEmail
-              .split('@')[0]
-              .replace(/[._-]+/g, ' ')
-              .replace(/\b\w/g, (c) => c.toUpperCase()));
-
-    const isNewAccount = view === 'signup-password';
-    onAuthenticated(
-      {
-        name: derivedName,
-        email: cleanEmail,
-        provider: 'email',
-        role: detectedRole,
-        title: detectedRole === 'mentor' ? DEMO_ACCOUNTS.mentor.title : undefined,
-        company: detectedRole === 'mentor' ? DEMO_ACCOUNTS.mentor.company : undefined,
-      },
-      isNewAccount,
-    );
   };
 
   const fillDemoAccount = (account: typeof DEMO_ACCOUNTS.user | typeof DEMO_ACCOUNTS.mentor) => {
@@ -242,6 +314,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             {view === 'login' && 'Hi There!'}
             {(view === 'signup-email' || view === 'signup-password') && 'Create an Account'}
             {view === 'forgot' && 'Reset Password'}
+            {view === 'reset' && 'Choose a New Password'}
           </h1>
           <p
             className={`mt-1.5 text-xs sm:text-sm leading-relaxed max-w-[280px] mx-auto ${
@@ -250,9 +323,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           >
             {view === 'login' && 'Please enter required details.'}
             {view === 'signup-email' &&
-              'To create an account provide details, verify email and set a password.'}
+              'To create an account, enter your email, then set a password.'}
             {view === 'signup-password' && 'Set your display name and choose a password.'}
             {view === 'forgot' && 'Enter your email address to receive a password reset link.'}
+            {view === 'reset' && 'Enter and confirm your new password.'}
           </p>
         </div>
 
@@ -328,7 +402,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
           )}
 
-          {view !== 'signup-password' && (
+          {view !== 'signup-password' && view !== 'reset' && (
             <div>
               <label htmlFor="auth-email" className="sr-only">
                 Email address
@@ -346,10 +420,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
           )}
 
-          {(view === 'login' || view === 'signup-password') && (
+          {(view === 'login' || view === 'signup-password' || view === 'reset') && (
             <div className="relative">
               <label htmlFor="auth-password" className="sr-only">
-                Password
+                {view === 'reset' ? 'New password' : 'Password'}
               </label>
               <input
                 id="auth-password"
@@ -358,7 +432,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
+                placeholder={view === 'reset' ? 'New password' : 'Password'}
                 className={`w-full min-h-[52px] pl-5 pr-12 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
               />
               <button
@@ -371,6 +445,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
+            </div>
+          )}
+
+          {view === 'reset' && (
+            <div>
+              <label htmlFor="auth-confirm-password" className="sr-only">
+                Confirm new password
+              </label>
+              <input
+                id="auth-confirm-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirm new password"
+                className={`w-full min-h-[52px] px-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+              />
             </div>
           )}
 
@@ -399,6 +491,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </p>
           )}
 
+          {notice && (
+            <p
+              role="status"
+              className={`text-xs font-medium text-center px-3 py-2 rounded-2xl ${
+                isDark ? 'bg-white/10 text-[#73EBFF]' : 'bg-[#0070FF]/10 text-[#0070FF]'
+              }`}
+            >
+              {notice}
+            </p>
+          )}
+
           {resetSent && view === 'forgot' && (
             <p
               role="status"
@@ -406,29 +509,31 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 isDark ? 'bg-white/10 text-[#73EBFF]' : 'bg-[#0070FF]/10 text-[#0070FF]'
               }`}
             >
-              Reset instructions sent to {email}.
+              If an account exists for {email}, reset instructions are on the way.
             </p>
           )}
 
           <div className="pt-1.5">
             <button
               type="submit"
-              className={`w-full min-h-[52px] rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer ${
+              disabled={submitting}
+              className={`w-full min-h-[52px] rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
                 isDark
                   ? 'shadow-[0_6px_26px_rgba(115,235,255,0.25)]'
                   : 'border border-[#0A131A]/45 shadow-[0_6px_20px_rgba(10,19,26,0.12)]'
               }`}
             >
-              {view === 'login' && 'Log In'}
+              {view === 'login' && (submitting ? 'Logging in…' : 'Log In')}
               {view === 'signup-email' && 'Continue'}
-              {view === 'signup-password' && 'Create Account'}
-              {view === 'forgot' && 'Send Reset Link'}
+              {view === 'signup-password' && (submitting ? 'Creating account…' : 'Create Account')}
+              {view === 'forgot' && (submitting ? 'Sending…' : 'Send Reset Link')}
+              {view === 'reset' && (submitting ? 'Updating…' : 'Update Password')}
             </button>
           </div>
         </form>
 
-        {/* Demo Account Credentials for User & Mentor */}
-        {view === 'login' && (
+        {/* Demo Account Credentials for User & Mentor (local development only) */}
+        {import.meta.env.DEV && view === 'login' && (
           <div className="w-full mt-4 grid grid-cols-2 gap-2.5">
             {[DEMO_ACCOUNTS.user, DEMO_ACCOUNTS.mentor].map((acc) => {
               const isSelected = email.trim().toLowerCase() === acc.email;
@@ -509,6 +614,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           )}
 
           {view === 'forgot' && (
+            <button
+              type="button"
+              onClick={() => switchView('login')}
+              className={`font-bold hover:underline cursor-pointer ${
+                isDark ? 'text-white' : 'text-[#0A131A]'
+              }`}
+            >
+              Back to Log In
+            </button>
+          )}
+
+          {view === 'reset' && (
             <button
               type="button"
               onClick={() => switchView('login')}
