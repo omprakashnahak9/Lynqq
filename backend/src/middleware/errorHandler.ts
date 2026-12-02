@@ -48,6 +48,11 @@ export function errorHandler(
     normalized = AppError.badRequest('Request body is not valid JSON.');
   } else if ((error as BodyParserError)?.type === 'entity.too.large') {
     normalized = new AppError(413, 'VALIDATION_ERROR', 'Request body is too large.');
+  } else if ((error as { name?: string })?.name === 'MulterError') {
+    normalized =
+      (error as { code?: string }).code === 'LIMIT_FILE_SIZE'
+        ? new AppError(413, 'VALIDATION_ERROR', 'Profile photos must be 5 MB or smaller.')
+        : AppError.badRequest('Invalid file upload.');
   } else {
     normalized = new AppError(500, 'INTERNAL_ERROR', 'Something went wrong on our side.');
   }

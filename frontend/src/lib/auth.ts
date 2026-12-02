@@ -11,6 +11,12 @@ export interface AuthUser {
   company?: string;
   bio?: string | null;
   avatarUrl?: string | null;
+  persona?: string | null;
+  industries?: string[];
+  topics?: string[];
+  language?: string | null;
+  location?: string | null;
+  onboardingCompleted?: boolean;
   emailVerified?: boolean;
 }
 

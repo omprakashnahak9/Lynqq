@@ -5,6 +5,18 @@ import { setAuthNotice } from '../lib/auth';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
 
+export interface ProfileUpdate {
+  name?: string;
+  title?: string | null;
+  company?: string | null;
+  bio?: string | null;
+  persona?: string | null;
+  industries?: string[];
+  topics?: string[];
+  language?: string | null;
+  location?: string | null;
+}
+
 interface AuthContextValue {
   user: AuthUser | null;
   status: AuthStatus;
@@ -19,6 +31,8 @@ interface AuthContextValue {
   forgotPassword: (email: string) => Promise<void>;
   resetPassword: (token: string, password: string) => Promise<void>;
   refreshUser: () => Promise<void>;
+  updateProfile: (patch: ProfileUpdate) => Promise<AuthUser>;
+  uploadAvatar: (file: File) => Promise<AuthUser>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -142,6 +156,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(data.user);
   }, []);
 
+  const updateProfile = useCallback(async (patch: ProfileUpdate) => {
+    const data = await api.patch<{ user: AuthUser }>('/users/me', patch);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const uploadAvatar = useCallback(async (file: File) => {
+    const form = new FormData();
+    form.append('avatar', file);
+    const data = await api.post<{ user: AuthUser }>('/users/me/avatar', form);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -152,8 +180,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       forgotPassword,
       resetPassword,
       refreshUser,
+      updateProfile,
+      uploadAvatar,
     }),
-    [user, status, login, signup, logout, forgotPassword, resetPassword, refreshUser],
+    [
+      user,
+      status,
+      login,
+      signup,
+      logout,
+      forgotPassword,
+      resetPassword,
+      refreshUser,
+      updateProfile,
+      uploadAvatar,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

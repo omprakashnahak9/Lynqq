@@ -52,7 +52,17 @@ export default function App() {
 }
 
 function AppShell() {
-  const {user, status, login, signup, logout, forgotPassword, resetPassword} = useAuth();
+  const {
+    user,
+    status,
+    login,
+    signup,
+    logout,
+    forgotPassword,
+    resetPassword,
+    updateProfile,
+    uploadAvatar,
+  } = useAuth();
 
   const [isPWA, setIsPWA] = useState<boolean>(() => isRunningAsInstalledPWA());
 
@@ -85,6 +95,21 @@ function AppShell() {
       setScreen('workspace');
     }
   }, [status, isPWA]);
+
+  // Restore personalization from the server after login/refresh.
+  useEffect(() => {
+    if (status !== 'authenticated' || !user?.onboardingCompleted) return;
+    setOnboardingProfile((current) =>
+      current ?? {
+        role: user.persona ?? '',
+        industries: user.industries ?? [],
+        topics: user.topics ?? [],
+        photoDataUrl: user.avatarUrl ?? null,
+        language: user.language ?? 'English',
+        location: user.location ?? '',
+      },
+    );
+  }, [status, user]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -180,8 +205,29 @@ function AppShell() {
           theme={theme}
           onToggleTheme={toggleTheme}
           onBackToAuth={() => setScreen('auth')}
-          onComplete={(profile) => {
-            setOnboardingProfile(profile);
+          onComplete={async (profile) => {
+            // Persist the onboarding answers first, then upload the optional
+            // photo to Cloudinary through the API.
+            await updateProfile({
+              persona: profile.role,
+              industries: profile.industries,
+              topics: profile.topics,
+              language: profile.language,
+              location: profile.location || null,
+            });
+
+            let photoUrl = profile.photoDataUrl;
+            if (photoUrl?.startsWith('data:')) {
+              const blob = await (await fetch(photoUrl)).blob();
+              const extension =
+                blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+              const uploaded = await uploadAvatar(
+                new File([blob], `avatar.${extension}`, {type: blob.type}),
+              );
+              photoUrl = uploaded.avatarUrl ?? null;
+            }
+
+            setOnboardingProfile({...profile, photoDataUrl: photoUrl});
             setScreen('workspace');
           }}
         />

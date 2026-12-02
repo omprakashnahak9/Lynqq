@@ -8,6 +8,13 @@ const optionalTrimmed = (max: number) =>
     .nullable()
     .optional();
 
+const selection = (maxItems: number) =>
+  z
+    .array(z.string().trim().min(1, 'Selection cannot be empty.').max(60))
+    .max(maxItems, `Select at most ${maxItems} options.`)
+    .transform((values) => Array.from(new Set(values)))
+    .optional();
+
 export const updateProfileSchema = z
   .object({
     name: z
@@ -19,13 +26,11 @@ export const updateProfileSchema = z
     title: optionalTrimmed(120),
     company: optionalTrimmed(120),
     bio: optionalTrimmed(2000),
-    avatarUrl: z
-      .string()
-      .trim()
-      .max(2048)
-      .url('Avatar must be a valid URL.')
-      .nullable()
-      .optional(),
+    persona: optionalTrimmed(60),
+    industries: selection(20),
+    topics: selection(30),
+    language: optionalTrimmed(40),
+    location: optionalTrimmed(120),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {

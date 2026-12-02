@@ -8,6 +8,8 @@ export type ErrorCode =
   | 'ACCOUNT_LOCKED'
   | 'EMAIL_NOT_VERIFIED'
   | 'INVALID_TOKEN'
+  | 'SERVICE_UNAVAILABLE'
+  | 'UPLOAD_FAILED'
   | 'INTERNAL_ERROR';
 
 export class AppError extends Error {
@@ -21,13 +23,14 @@ export class AppError extends Error {
     code: ErrorCode,
     message: string,
     details?: Record<string, unknown>,
+    expose = statusCode < 500,
   ) {
     super(message);
     this.name = 'AppError';
     this.statusCode = statusCode;
     this.code = code;
     this.details = details;
-    this.expose = statusCode < 500;
+    this.expose = expose;
     Error.captureStackTrace?.(this, AppError);
   }
 
@@ -61,5 +64,10 @@ export class AppError extends Error {
 
   static invalidToken(message = 'This link is invalid or has expired.'): AppError {
     return new AppError(400, 'INVALID_TOKEN', message);
+  }
+
+  /** 503 with a safe, user-facing message (e.g. optional integration unset). */
+  static serviceUnavailable(message = 'This feature is temporarily unavailable.'): AppError {
+    return new AppError(503, 'SERVICE_UNAVAILABLE', message, undefined, true);
   }
 }

@@ -88,6 +88,9 @@ interface ErrorEnvelope {
 
 async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
   const { method = 'GET', body, signal } = options;
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const requestBody: BodyInit | undefined =
+    body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body);
 
   let response: Response;
   try {
@@ -97,10 +100,10 @@ async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
       cache: 'no-store',
       headers: {
         Accept: 'application/json',
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(body !== undefined && !isFormData ? { 'Content-Type': 'application/json' } : {}),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: requestBody,
       signal: timeoutSignal(signal),
     });
   } catch (error) {

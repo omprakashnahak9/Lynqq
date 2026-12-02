@@ -2,7 +2,10 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import * as authController from '../controllers/auth.controller.js';
 import { authenticate } from '../middleware/authenticate.js';
+import { uploadLimiter } from '../middleware/rateLimiters.js';
+import { avatarUpload } from '../middleware/upload.js';
 import { validate } from '../middleware/validate.js';
+import { verifyOrigin } from '../middleware/verifyOrigin.js';
 import { User, toPublicProfile } from '../models/User.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { AppError } from '../utils/AppError.js';
@@ -20,6 +23,14 @@ apiRouter.patch(
   authenticate,
   validate({ body: updateProfileSchema }),
   asyncHandler(authController.updateMe),
+);
+apiRouter.post(
+  '/users/me/avatar',
+  authenticate,
+  verifyOrigin,
+  uploadLimiter,
+  avatarUpload.single('avatar'),
+  asyncHandler(authController.uploadAvatar),
 );
 
 apiRouter.get(

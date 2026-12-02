@@ -3,6 +3,7 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { User, toPublicUser, type PublicUser, type UserRole } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
+import { uploadAvatar as uploadAvatarToCloudinary } from './cloudinary.service.js';
 import { sendPasswordResetEmail, sendVerificationEmail } from './mail.service.js';
 import {
   consumeOneTimeToken,
@@ -284,11 +285,64 @@ export async function resendVerificationEmail(userId: string, ip: string | null)
   await sendVerificationEmail(user.email, token);
 }
 
+const ONBOARDING_KEYS = ['persona', 'industries', 'topics', 'language', 'location'] as const;
+
+export interface UpdateProfileInput {
+  name?: string;
+  title?: string | null;
+  company?: string | null;
+  bio?: string | null;
+  persona?: string | null;
+  industries?: string[];
+  topics?: string[];
+  language?: string | null;
+  location?: string | null;
+}
+
 export async function updateProfile(
   userId: string,
-  patch: { name?: string; title?: string | null; company?: string | null; bio?: string | null; avatarUrl?: string | null },
+  patch: UpdateProfileInput,
 ): Promise<PublicUser> {
-  const user = await User.findByIdAndUpdate(userId, { $set: patch }, { new: true, runValidators: true });
+  const update: Record<string, unknown> = { ...patch };
+
+  // Completing onboarding is derived from the stored answers, never trusted
+  // from the client.
+  if (ONBOARDING_KEYS.some((key) => key in patch)) {
+    const current = await User.findById(userId).lean();
+    if (!current) {
+      throw AppError.unauthorized('Account no longer exists.');
+    }
+
+    const persona = patch.persona !== undefined ? patch.persona : current.persona;
+    const industries = patch.industries ?? current.industries;
+    const topics = patch.topics ?? current.topics;
+
+    update.onboardingCompleted = Boolean(persona && industries.length > 0 && topics.length > 0);
+  }
+
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { $set: update },
+    { new: true, runValidators: true },
+  );
+  if (!user) {
+    throw AppError.unauthorized('Account no longer exists.');
+  }
+  return toPublicUser(user);
+}
+
+export async function setAvatar(
+  userId: string,
+  buffer: Buffer,
+  mimeType: string,
+): Promise<PublicUser> {
+  const { url } = await uploadAvatarToCloudinary(userId, buffer, mimeType);
+
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { $set: { avatarUrl: url } },
+    { new: true, runValidators: true },
+  );
   if (!user) {
     throw AppError.unauthorized('Account no longer exists.');
   }

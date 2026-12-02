@@ -257,6 +257,8 @@ Base URL: `https://api.link.app` (prod) / `http://localhost:4000` (local). All e
 | POST | `/api/v1/auth/logout` | Revoke refresh token, clear cookie | Cookie |
 | GET | `/api/v1/auth/me` | Current user | Yes |
 | POST | `/api/v1/auth/resend-verification` | Resend verification email | Yes |
+| PATCH | `/api/v1/users/me` | Update profile + onboarding answers | Yes |
+| POST | `/api/v1/users/me/avatar` | Upload profile photo to Cloudinary | Yes |
 
 Auth hardening: bcrypt cost 12, 10-attempt account lockout, generic login errors, hashed single-use reset/verification tokens, and refresh-token reuse detection.
 
@@ -382,8 +384,8 @@ Auth hardening: bcrypt cost 12, 10-attempt account lockout, generic login errors
 See `frontend/src/data/linkCatalog.ts` and component interfaces for canonical shapes. Key entities:
 
 - **Expert:** id, name, firstName, initials, role, company, sector, verified, isNew, availableNow, ratePerHour, sessionsCompleted, rating, bio, expertise[], availableSlots[]
-- **AuthUser:** id?, name, email, provider (email/google/apple), role (user/mentor), title?, company?, bio?, avatarUrl?, emailVerified?
-- **User (MongoDB):** name, email (unique, lowercase), passwordHash (bcrypt, select:false), provider, role, title, company, bio, avatarUrl, emailVerified, failedLoginAttempts, lockedUntil, lastLoginAt, tokenVersion, timestamps
+- **AuthUser:** id?, name, email, provider (email/google/apple), role (user/mentor), title?, company?, bio?, avatarUrl?, persona?, industries[]?, topics[]?, language?, location?, onboardingCompleted?, emailVerified?
+- **User (MongoDB):** name, email (unique, lowercase), passwordHash (bcrypt, select:false), provider, role, title, company, bio, avatarUrl (Cloudinary URL), persona, industries[], topics[], language, location, onboardingCompleted, emailVerified, failedLoginAttempts, lockedUntil, lastLoginAt, tokenVersion, timestamps
 - **RefreshToken:** userId, tokenHash (SHA-256, unique), familyId, expiresAt (TTL), revokedAt, replacedByHash, createdByIp, userAgent
 - **OneTimeToken:** userId, tokenHash, purpose (password_reset/email_verification), expiresAt (TTL), usedAt, requestedByIp
 - **ConsultationSession:** id, expertId, topic, durationMinutes (30|60), slot, price, status (Confirmed|Completed)
@@ -428,6 +430,7 @@ Retries: 3 attempts with exponential backoff.
 - **Rate limiting:** global, auth, login, signup, email (draft-7 headers).
 - **CORS:** explicit origin allowlist with credentials; 32 KB JSON body cap.
 - **Logging:** Pino with redaction of tokens, cookies, and passwords; `X-Request-Id` on every response.
+- **Uploads:** profile photos only — JPEG/PNG/WebP, 5 MB max, MIME-checked and rate-limited, streamed to Cloudinary with a per-user public id (old photos overwritten, never orphaned).
 - **Secrets:** environment only; `.env` gitignored.
 
 ---
@@ -446,7 +449,7 @@ Retries: 3 attempts with exponential backoff.
 - Root directory: `backend/`
 - Build command: `npm run build` (tsc)
 - Start command: `npm run start` (`node dist/index.js`)
-- Env: see `backend/.env.example` — `DATABASE_URL` (MongoDB Atlas `mongodb+srv://` URI including the `/link` database name), `ACCESS_TOKEN_SECRET` (32+ random bytes), `FRONTEND_ORIGINS`, cookie settings, optional `DNS_SERVERS` (resolver override for SRV lookups behind restrictive DNS/VPNs), optional SMTP
+- Env: see `backend/.env.example` — `DATABASE_URL` (MongoDB Atlas `mongodb+srv://` URI including the `/link` database name), `ACCESS_TOKEN_SECRET` (32+ random bytes), `FRONTEND_ORIGINS`, cookie settings, optional `DNS_SERVERS` (resolver override for SRV lookups behind restrictive DNS/VPNs), Cloudinary credentials for profile photos, optional SMTP
 - Health: `GET /health` (liveness), `GET /ready` (MongoDB readiness)
 
 Local development without a MongoDB install:

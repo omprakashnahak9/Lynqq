@@ -14,6 +14,13 @@ export interface IUser {
   company: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  /** Onboarding answers from "What best describes you?". */
+  persona: string | null;
+  industries: string[];
+  topics: string[];
+  language: string | null;
+  location: string | null;
+  onboardingCompleted: boolean;
   emailVerified: boolean;
   emailVerifiedAt: Date | null;
   failedLoginAttempts: number;
@@ -70,6 +77,26 @@ const userSchema = new Schema<IUser>(
     company: { type: String, default: null, trim: true, maxlength: 120 },
     bio: { type: String, default: null, trim: true, maxlength: 2000 },
     avatarUrl: { type: String, default: null, trim: true, maxlength: 2048 },
+    persona: { type: String, default: null, trim: true, maxlength: 60 },
+    industries: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (values: string[]) => values.length <= 20,
+        message: 'Select at most 20 industries.',
+      },
+    },
+    topics: {
+      type: [String],
+      default: [],
+      validate: {
+        validator: (values: string[]) => values.length <= 30,
+        message: 'Select at most 30 topics.',
+      },
+    },
+    language: { type: String, default: null, trim: true, maxlength: 40 },
+    location: { type: String, default: null, trim: true, maxlength: 120 },
+    onboardingCompleted: { type: Boolean, default: false },
     emailVerified: { type: Boolean, default: false },
     emailVerifiedAt: { type: Date, default: null },
     failedLoginAttempts: { type: Number, default: 0, min: 0 },
@@ -104,13 +131,34 @@ export interface PublicUser {
   company: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  persona: string | null;
+  industries: string[];
+  topics: string[];
+  language: string | null;
+  location: string | null;
+  onboardingCompleted: boolean;
   emailVerified: boolean;
   createdAt: Date;
 }
 
 type PublicUserSource = Pick<
   IUser,
-  'name' | 'email' | 'role' | 'provider' | 'title' | 'company' | 'bio' | 'avatarUrl' | 'emailVerified' | 'createdAt'
+  | 'name'
+  | 'email'
+  | 'role'
+  | 'provider'
+  | 'title'
+  | 'company'
+  | 'bio'
+  | 'avatarUrl'
+  | 'persona'
+  | 'industries'
+  | 'topics'
+  | 'language'
+  | 'location'
+  | 'onboardingCompleted'
+  | 'emailVerified'
+  | 'createdAt'
 > & { _id: unknown };
 
 export function toPublicUser(user: PublicUserSource): PublicUser {
@@ -124,6 +172,12 @@ export function toPublicUser(user: PublicUserSource): PublicUser {
     company: user.company ?? null,
     bio: user.bio ?? null,
     avatarUrl: user.avatarUrl ?? null,
+    persona: user.persona ?? null,
+    industries: user.industries ?? [],
+    topics: user.topics ?? [],
+    language: user.language ?? null,
+    location: user.location ?? null,
+    onboardingCompleted: user.onboardingCompleted ?? false,
     emailVerified: user.emailVerified,
     createdAt: user.createdAt,
   };
@@ -137,6 +191,9 @@ export interface PublicProfile {
   company: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  persona: string | null;
+  industries: string[];
+  topics: string[];
   createdAt: Date;
 }
 
@@ -150,6 +207,9 @@ export function toPublicProfile(user: PublicUserSource): PublicProfile {
     company: user.company ?? null,
     bio: user.bio ?? null,
     avatarUrl: user.avatarUrl ?? null,
+    persona: user.persona ?? null,
+    industries: user.industries ?? [],
+    topics: user.topics ?? [],
     createdAt: user.createdAt,
   };
 }

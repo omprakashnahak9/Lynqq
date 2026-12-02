@@ -141,6 +141,8 @@
 | `ACCOUNT_LOCKED` | 423 | Too many failed logins; try again later |
 | `EMAIL_NOT_VERIFIED` | 403 | Email verification required before login |
 | `INVALID_TOKEN` | 400 | One-time link invalid, expired, or already used |
+| `SERVICE_UNAVAILABLE` | 503 | Optional integration (e.g. Cloudinary) not configured |
+| `UPLOAD_FAILED` | 502 | Storage provider rejected the upload |
 | `INTERNAL_ERROR` | 500 | Unexpected server error |
 
 All errors include `requestId` in the response header (`X-Request-Id`) for support tracing.
@@ -206,6 +208,12 @@ Password rules: 8–128 characters, at least one letter and one number.
       "company": null,
       "bio": null,
       "avatarUrl": null,
+      "persona": null,
+      "industries": [],
+      "topics": [],
+      "language": null,
+      "location": null,
+      "onboardingCompleted": false,
       "emailVerified": false,
       "createdAt": "2026-12-02T10:30:00.000Z"
     },
@@ -260,9 +268,34 @@ Auth required. Sends a new 24-hour verification link. **204**. Rate limited.
 Public profile.
 
 #### `PATCH /api/v1/users/me`
-Auth required. Update own profile.
+Auth required. Update own profile and onboarding answers.
 
-**Body** (all optional, at least one): `{ "name", "title", "company", "bio", "avatarUrl" }`.
+**Body** (all optional, at least one):
+```json
+{
+  "name": "Alex Morgan",
+  "title": "Product Advisor",
+  "company": "Stripe",
+  "bio": "…",
+  "persona": "Entrepreneur / Founder",
+  "industries": ["Technology & AI", "Finance & Fintech"],
+  "topics": ["Fundraising", "Product Strategy"],
+  "language": "English",
+  "location": "Bhubaneswar, India"
+}
+```
+- `persona`: up to 60 characters (the "What best describes you?" answer).
+- `industries` / `topics`: arrays (max 20 / 30), trimmed and deduplicated.
+- `onboardingCompleted` is derived server-side: `true` once persona, at least one industry, and at least one topic are stored. Clients cannot set it.
+
+**Response 200** `{ "data": { "user": { ... } } }`.
+
+#### `POST /api/v1/users/me/avatar`
+Auth required. `multipart/form-data` with one `avatar` file (JPEG, PNG, or WebP; 5 MB max).
+
+Uploads to Cloudinary (512×512 face-cropped, auto quality/format), replaces the user's previous photo, stores the secure URL in `avatarUrl`, and returns `{ "data": { "user": { ... } } }`.
+
+**Errors:** `400` missing file, `413` over 5 MB, `422` unsupported type, `503 SERVICE_UNAVAILABLE` when Cloudinary credentials are not configured, `429` rate limited (20/hour in production).
 
 #### `GET /api/v1/users/me/sessions`
 Auth required. List the current user's booked consultations (paginated).

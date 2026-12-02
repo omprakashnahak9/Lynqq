@@ -59,6 +59,12 @@ const envSchema = z
     SMTP_PASS: z.string().optional(),
     MAIL_FROM: z.string().default('LINK <no-reply@link.app>'),
 
+    // Cloudinary stores profile photos. Without these three values the avatar
+    // endpoint responds 503 and the rest of the app keeps working.
+    CLOUDINARY_CLOUD_NAME: z.string().trim().optional(),
+    CLOUDINARY_API_KEY: z.string().trim().optional(),
+    CLOUDINARY_API_SECRET: z.string().trim().optional(),
+
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   })
   .superRefine((value, ctx) => {
@@ -123,6 +129,9 @@ export const env = {
   isDevelopment: raw.NODE_ENV === 'development',
   isTest: raw.NODE_ENV === 'test',
   allowedOrigins,
+  cloudinaryConfigured: Boolean(
+    raw.CLOUDINARY_CLOUD_NAME && raw.CLOUDINARY_API_KEY && raw.CLOUDINARY_API_SECRET,
+  ),
   // Development gets an ephemeral secret so the service still boots, but every
   // restart invalidates access tokens (refresh cookies keep working).
   accessTokenSecret:

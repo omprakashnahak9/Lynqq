@@ -25,7 +25,7 @@ interface PostSignupOnboardingProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onBackToAuth: () => void;
-  onComplete: (profile: OnboardingProfile) => void;
+  onComplete: (profile: OnboardingProfile) => Promise<void> | void;
 }
 
 const ROLE_OPTIONS = [
@@ -88,6 +88,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
   const isDark = theme === 'dark';
   const [step, setStep] = useState<number>(1);
   const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const [role, setRole] = useState<string>('');
   const [industries, setIndustries] = useState<string[]>([]);
@@ -111,6 +112,20 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    setErrorMsg('');
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setErrorMsg('Choose a JPEG, PNG, or WebP image.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Profile photo must be 5 MB or smaller.');
+      e.target.value = '';
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -148,17 +163,32 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
     }
   };
 
-  const handleFinish = () => {
+  const handleFinish = async () => {
+    if (submitting) return;
+
+    setErrorMsg('');
     const resolvedLanguage =
       language === 'Other' && customLanguage.trim() ? customLanguage.trim() : language;
-    onComplete({
-      role,
-      industries,
-      topics,
-      photoDataUrl,
-      language: resolvedLanguage,
-      location: location.trim(),
-    });
+
+    setSubmitting(true);
+    try {
+      await onComplete({
+        role,
+        industries,
+        topics,
+        photoDataUrl,
+        language: resolvedLanguage,
+        location: location.trim(),
+      });
+    } catch (error) {
+      setErrorMsg(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not save your details. Please try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const inputSurfaceClass = isDark
@@ -695,9 +725,11 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
         <button
           type="button"
           onClick={step === 6 ? handleFinish : handleNext}
-          className={primaryCtaClass}
+          disabled={submitting}
+          aria-busy={submitting}
+          className={`${primaryCtaClass} ${submitting ? 'opacity-70 cursor-wait' : ''}`}
         >
-          {ctaLabel}
+          {step === 6 && submitting ? 'Saving…' : ctaLabel}
         </button>
       </footer>
     </div>

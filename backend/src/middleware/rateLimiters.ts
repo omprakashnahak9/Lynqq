@@ -57,3 +57,9 @@ export const emailLimiter = limiter({
   windowMs: 15 * 60 * 1000,
   limit: dev(3, 50),
 });
+
+/** Avatar uploads: 20 per hour per IP. */
+export const uploadLimiter = limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: dev(20, 200),
+});

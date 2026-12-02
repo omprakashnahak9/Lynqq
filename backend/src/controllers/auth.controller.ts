@@ -76,3 +76,13 @@ export async function updateMe(req: Request, res: Response): Promise<void> {
   const user = await authService.updateProfile(req.auth!.userId, req.body);
   sendData(res, { user });
 }
+
+export async function uploadAvatar(req: Request, res: Response): Promise<void> {
+  const file = (req as Request & { file?: { buffer: Buffer; mimetype: string } }).file;
+  if (!file) {
+    throw AppError.badRequest('Attach an image in the "avatar" field.');
+  }
+
+  const user = await authService.setAvatar(req.auth!.userId, file.buffer, file.mimetype);
+  sendData(res, { user });
+}
