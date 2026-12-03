@@ -5,6 +5,7 @@ dev-dist/
 coverage/
 .DS_Store
 *.log
+
 .env*
 !.env.example
 
@@ -14,12 +15,5 @@ coverage/
 # AI Studio artifacts
 .aistudio/
 
-# Generated documentation artifacts (keep only hand-written docs/*.md)
-docs/api/
+# Keep docs text-only
 docs/*.png
-
-# Backend folders
-backend/logs/
-backend/uploads/
-!backend/logs/.gitkeep
-!backend/uploads/.gitkeep
