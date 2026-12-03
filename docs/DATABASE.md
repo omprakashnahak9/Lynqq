@@ -276,7 +276,7 @@ All user-uploaded images (avatars, application documents, insight media, mentor 
 Cloudinary URL transformations (resize, crop, format) are applied via URL parameters, e.g. `https://res.cloudinary.com/<cloud>/image/upload/w_200,h_200,c_fill/...`. No re-upload needed.
 
 ### Folders
-- `link/avatars`
+- `link/profile pictures`
 - `link/documents`
 - `link/insights`
 - `link/portraits`

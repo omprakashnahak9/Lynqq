@@ -3,7 +3,8 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { AppError } from '../utils/AppError.js';
 
-export const AVATAR_FOLDER = 'link/avatars';
+// Cloudinary folder created in the dashboard: Home / link / profile pictures.
+export const AVATAR_FOLDER = 'link/profile pictures';
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 export const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
