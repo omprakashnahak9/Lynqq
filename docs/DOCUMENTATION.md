@@ -430,7 +430,7 @@ Retries: 3 attempts with exponential backoff.
 - **Rate limiting:** global, auth, login, signup, email (draft-7 headers).
 - **CORS:** explicit origin allowlist with credentials; 32 KB JSON body cap.
 - **Logging:** Pino with redaction of tokens, cookies, and passwords; `X-Request-Id` on every response.
-- **Uploads:** profile photos only — JPEG/PNG/WebP, 5 MB max, MIME-checked and rate-limited, streamed to Cloudinary with a per-user public id (old photos overwritten, never orphaned).
+- **Uploads:** profile photos only — JPEG/PNG/WebP, 5 MB max, MIME-checked and rate-limited, streamed to Cloudinary's `link/profile pictures` folder with a per-user public id (old photos overwritten, never orphaned).
 - **Secrets:** environment only; `.env` gitignored.
 
 ---

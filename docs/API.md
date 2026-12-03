@@ -293,7 +293,7 @@ Auth required. Update own profile and onboarding answers.
 #### `POST /api/v1/users/me/avatar`
 Auth required. `multipart/form-data` with one `avatar` file (JPEG, PNG, or WebP; 5 MB max).
 
-Uploads to Cloudinary (512×512 face-cropped, auto quality/format), replaces the user's previous photo, stores the secure URL in `avatarUrl`, and returns `{ "data": { "user": { ... } } }`.
+Uploads to Cloudinary in the `link/profile pictures` folder as `user_<userId>` (512×512 face-cropped, auto quality/format). Replaces the user's previous photo, stores the secure URL in `avatarUrl`, and returns `{ "data": { "user": { ... } } }`.
 
 **Errors:** `400` missing file, `413` over 5 MB, `422` unsupported type, `503 SERVICE_UNAVAILABLE` when Cloudinary credentials are not configured, `429` rate limited (20/hour in production).
 
