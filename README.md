@@ -26,26 +26,13 @@ npm run dev
 ```
 Opens on http://localhost:4000.
 
-No MongoDB installed? Use the bundled in-memory database (downloads a MongoDB binary on first run):
-```bash
-npm run dev:memory
-```
-It starts the API and seeds two demo accounts:
-
-| Role | Email | Password |
-|---|---|---|
-| User | `user@link.app` | `User@1234` |
-| Mentor | `mentor@link.app` | `Mentor@1234` |
-
-To seed a real database instead: `npm run seed`.
-
 ## Environment
 
 - Frontend: copy `frontend/.env.example` to `frontend/.env.local`; set `VITE_API_BASE_URL` only when the API is on a different origin.
 - Backend: copy `backend/.env.example` to `backend/.env`; set `DATABASE_URL` and a 32+ byte `ACCESS_TOKEN_SECRET`.
 - Profile photos: set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` from your Cloudinary dashboard. Without them the app still runs; photo uploads return a clear "not configured" error.
 
-Using MongoDB Atlas: put the `mongodb+srv://…` URI in `DATABASE_URL`, include the database name (`…/link?retryWrites=true…`), and allow your IP under Atlas **Network Access**. If `npm run seed` fails with `querySrv ECONNREFUSED` on Windows, set `DNS_SERVERS=1.1.1.1,1.0.0.1` in `backend/.env` — some VPN/DNS setups make Node report `127.0.0.1` as its resolver.
+Using MongoDB Atlas: put the `mongodb+srv://…` URI in `DATABASE_URL`, include the database name (`…/link?retryWrites=true…`), and allow your IP under Atlas **Network Access**. If the API fails to start with `querySrv ECONNREFUSED` on Windows, set `DNS_SERVERS=1.1.1.1,1.0.0.1` in `backend/.env` — some VPN/DNS setups make Node report `127.0.0.1` as its resolver.
 
 Generate a secret:
 ```bash

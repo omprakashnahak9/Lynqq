@@ -67,10 +67,7 @@ Link-Two/
 │   │   ├── routes/           # /api/v1
 │   │   ├── validators/       # Zod request schemas
 │   │   └── utils/
-│   ├── tests/                # Node test runner + supertest
-│   ├── scripts/              # dev:memory bootstrap
-│   ├── database/seeds/       # demo accounts
-│   ├── apidoc/               # apidoc source annotations
+│   ├── tests/                # Node test runner + supertest + in-memory MongoDB
 │   └── README.md
 ├── docs/              # Documentation
 │   ├── API.md         # Authoritative API specification
@@ -452,19 +449,17 @@ Retries: 3 attempts with exponential backoff.
 - Env: see `backend/.env.example` — `DATABASE_URL` (MongoDB Atlas `mongodb+srv://` URI including the `/link` database name), `ACCESS_TOKEN_SECRET` (32+ random bytes), `FRONTEND_ORIGINS`, cookie settings, optional `DNS_SERVERS` (resolver override for SRV lookups behind restrictive DNS/VPNs), Cloudinary credentials for profile photos, optional SMTP
 - Health: `GET /health` (liveness), `GET /ready` (MongoDB readiness)
 
-Local development without a MongoDB install:
+Local development (the API uses the `DATABASE_URL` in `backend/.env`):
 ```bash
 cd backend
-npm run dev:memory   # in-memory MongoDB + seeded demo accounts
-npm run dev          # uses DATABASE_URL from .env
-npm run seed         # seed demo accounts into DATABASE_URL
-npm test             # auth integration tests (in-memory MongoDB)
+npm run dev          # API against MongoDB Atlas
+npm test             # auth integration tests (isolated in-memory MongoDB)
 ```
 
-Demo accounts (development only): `user@link.app` / `User@1234` and `mentor@link.app` / `Mentor@1234`.
+Accounts previously seeded into the Atlas `link` database still exist (`user@link.app` / `User@1234`, `mentor@link.app` / `Mentor@1234`); there is no seed script any more, so create accounts through `/auth/signup`.
 
 ### Database
-- MongoDB (managed). Migrations in `backend/database/migrations/`. Seeds in `backend/database/seeds/`.
+- MongoDB (managed). Mongoose models define the indexes; there is no migration framework yet.
 - Image Storage: Cloudinary (uploads, transformations, CDN delivery).
 
 ---
@@ -484,7 +479,7 @@ Demo accounts (development only): `user@link.app` / `User@1234` and `mentor@link
 - MongoDB models (users, refresh tokens, one-time tokens) with TTL indexes.
 - Frontend auth wired to the API via `AuthContext` and a typed fetch client (in-memory access token, cookie refresh, automatic retry).
 - Security hardening: Helmet, CORS allowlist, Zod validation, NoSQL-injection guards, rate limits, account lockout, refresh rotation with reuse detection.
-- Added `dev:memory` script, demo seed accounts, and `/ready` probe.
+- Added the `/ready` probe.
 
 ### 1.0.0 (2026-11-24)
 - Initial production API specification and documentation.
@@ -498,8 +493,6 @@ Demo accounts (development only): `user@link.app` / `User@1234` and `mentor@link
 | File | Purpose |
 |---|---|
 | `docs/API.md` | Authoritative API specification (production-level) |
-| `backend/apidoc/` | apidoc source annotations |
-| `backend/apidoc.json` | apidoc config |
 | `docs/DOCUMENTATION.md` | This consolidated document (overview, architecture, API, deployment) |
 
 ---

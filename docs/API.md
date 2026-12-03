@@ -667,4 +667,4 @@ Webhook endpoints are configured per partner in the admin console. Retries: 3 at
 
 ---
 
-*Maintained alongside the LINK frontend. Backend implementation in progress. See `backend/API.md` companion and `apidoc/` for generated HTML docs.*
+*Maintained alongside the LINK frontend. Endpoints marked as planned are not yet implemented.*

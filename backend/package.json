@@ -5,13 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "dev:memory": "tsx scripts/dev-with-memory-db.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/auth.test.ts",
-    "seed": "tsx database/seeds/seed.ts",
-    "docs": "apidoc -i apidoc -o ../docs/api"
+    "test": "tsx --test tests/auth.test.ts"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -43,7 +40,6 @@
     "@types/node": "^22.14.0",
     "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^6.0.3",
-    "apidoc": "^1.2.0",
     "mongodb-memory-server": "^10.1.4",
     "supertest": "^7.3.2",
     "tsx": "^4.21.0",

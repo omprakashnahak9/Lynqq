@@ -1,91 +1,38 @@
-# Backend Folder Structure
+# LINK Backend
 
-This backend follows a modular, scalable architecture designed for Node.js/TypeScript applications.
+Express + TypeScript REST API backed by MongoDB Atlas. Deploy independently from the frontend.
 
-## Directory Structure
+## Structure
 
 ```
 backend/
-├── src/                      # Source code
-│   ├── config/              # Configuration files (database, environment, etc.)
-│   ├── controllers/         # Request handlers
-│   ├── models/              # Database models/schemas
-│   ├── routes/              # API route definitions
-│   ├── services/            # Business logic layer
-│   ├── middleware/          # Custom middleware (auth, validation, etc.)
-│   ├── utils/               # Utility functions and helpers
-│   ├── types/               # TypeScript type definitions
-│   └── validators/          # Input validation schemas
-│
-├── tests/                    # Test files
-│   ├── unit/                # Unit tests
-│   ├── integration/         # Integration tests
-│   └── e2e/                 # End-to-end tests
-│
-├── database/                 # Database related files
-│   ├── migrations/          # Database migration files
-│   └── seeds/               # Database seed files
-│
-├── logs/                     # Application logs
-├── uploads/                  # User uploaded files
-└── scripts/                  # Utility scripts (setup, deployment, etc.)
+├── src/
+│   ├── config/       # env (Zod), MongoDB connection, Pino logger
+│   ├── controllers/  # HTTP request/response handlers
+│   ├── models/       # Mongoose schemas (User, RefreshToken, OneTimeToken)
+│   ├── routes/       # /api/v1 endpoints
+│   ├── services/     # auth, token, email, Cloudinary business logic
+│   ├── middleware/   # auth, validation, rate limits, CSRF, errors
+│   ├── validators/   # Zod request schemas
+│   ├── utils/        # shared helpers (AppError, cookies, HTTP envelope, …)
+│   ├── app.ts        # Express app and middleware chain
+│   └── index.ts      # bootstrap and graceful shutdown
+├── tests/            # Node test runner + supertest + in-memory MongoDB
+├── dist/             # compiled output from `npm run build` (gitignored)
+├── .env.example      # documented environment variables
+└── package.json
 ```
 
-## Purpose of Each Directory
+## Commands
 
-### src/config
-Configuration files for database connections, environment variables, API keys, and other application settings.
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the API against `DATABASE_URL` with hot reload |
+| `npm run build` | Compile TypeScript to `dist/` |
+| `npm run start` | Run the compiled build (deployment) |
+| `npm run lint` | Type-check without emitting |
+| `npm test` | Run the integration suite (isolated in-memory MongoDB, never touches Atlas) |
 
-### src/controllers
-Handle incoming HTTP requests, validate input, call appropriate services, and return responses.
+Configuration: copy `.env.example` to `.env` and set `DATABASE_URL` and a 32+ byte `ACCESS_TOKEN_SECRET`. Profile photos require the three `CLOUDINARY_*` values; without them the avatar endpoint returns a clear `503`.
 
-### src/models
-Define data models and schemas for database entities.
-
-### src/routes
-Define API endpoints and map them to controllers.
-
-### src/services
-Contain business logic, interact with models, and handle complex operations.
-
-### src/middleware
-Custom middleware for authentication, authorization, error handling, logging, etc.
-
-### src/utils
-Reusable utility functions and helper methods.
-
-### src/types
-TypeScript type definitions and interfaces.
-
-### src/validators
-Input validation schemas using libraries like Zod, Joi, or express-validator.
-
-### tests
-Organized test suites for different testing levels.
-
-### database
-Database migrations and seed data for development/testing.
-
-### logs
-Application log files (should be in .gitignore).
-
-### uploads
-User-uploaded files (should be in .gitignore).
-
-### scripts
-Utility scripts for deployment, data migration, setup, etc.
-
-## API Documentation
-
-See [API.md](../docs/API.md) for the full REST API specification (endpoints, request/response schemas, auth, and error codes).
-
-## Next Steps
-
-1. Initialize package.json with backend dependencies
-2. Set up TypeScript configuration
-3. Create environment configuration files
-4. Implement database connection
-5. Create API routes and controllers
-6. Add authentication and authorization middleware
-7. Set up logging and error handling
-8. Write tests
+Full endpoint contract: [../docs/API.md](../docs/API.md).

@@ -295,11 +295,10 @@ Cloudinary URL transformations (resize, crop, format) are applied via URL parame
 
 ---
 
-## 7. Migrations & Seeds
+## 7. Schema Changes
 
-- Migrations: `backend/database/migrations/`
-- Seeds: `backend/database/seeds/`
-- Run via `npm run migrate` (to be implemented).
+- No migration framework yet. Mongoose schemas in `backend/src/models/` are authoritative.
+- Indexes are synced automatically in development (`autoIndex`); create them explicitly in production.
 
 ---
 
