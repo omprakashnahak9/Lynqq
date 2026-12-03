@@ -30,6 +30,7 @@ LINK is an expert mentorship network PWA that connects users with verified profe
 | PWA | vite-plugin-pwa (Workbox), service worker, manifest |
 | Animations | motion (Framer Motion) |
 | Icons | lucide-react |
+| Location search | `all-the-cities` + `countries-list` (MIT; lazy-loaded offline city data derived from GeoNames) |
 | Backend | Node.js 20+, Express 4, TypeScript, Mongoose |
 | Auth | JWT HS256 access + opaque rotating refresh cookie, bcrypt, Zod |
 | Validation | Zod (strict schemas on every endpoint) |
@@ -383,6 +384,7 @@ See `frontend/src/data/linkCatalog.ts` and component interfaces for canonical sh
 - **Expert:** id, name, firstName, initials, role, company, sector, verified, isNew, availableNow, ratePerHour, sessionsCompleted, rating, bio, expertise[], availableSlots[]
 - **AuthUser:** id?, name, email, provider (email/google/apple), role (user/mentor), title?, company?, bio?, avatarUrl?, persona?, industries[]?, topics[]?, language?, location?, onboardingCompleted?, emailVerified?
 - **User (MongoDB):** name, email (unique, lowercase), passwordHash (bcrypt, select:false), provider, role, title, company, bio, avatarUrl (Cloudinary URL), persona, industries[], topics[], language, location, onboardingCompleted, emailVerified, failedLoginAttempts, lockedUntil, lastLoginAt, tokenVersion, timestamps
+- **Location field:** optional `City, Country` text with offline autocomplete. The city dataset (`all-the-cities`, derived from GeoNames, CC-BY 4.0) is fetched and decoded lazily on first use; country names come from `countries-list`. No maps SDK, API key, or geocoding service. Free text is preserved when there is no match, and the stored value is a plain string — the API contract is unchanged.
 - **RefreshToken:** userId, tokenHash (SHA-256, unique), familyId, expiresAt (TTL), revokedAt, replacedByHash, createdByIp, userAgent
 - **OneTimeToken:** userId, tokenHash, purpose (password_reset/email_verification), expiresAt (TTL), usedAt, requestedByIp
 - **ConsultationSession:** id, expertId, topic, durationMinutes (30|60), slot, price, status (Confirmed|Completed)

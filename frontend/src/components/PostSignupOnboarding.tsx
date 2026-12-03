@@ -9,6 +9,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {ThemeMode} from '../App';
+import {
+  ensureLocations,
+  locationsReady,
+  searchLocations,
+} from '../lib/locations';
+import type {LocationSuggestion} from '../lib/locationsData';
 import {LinkLogo} from './LinkLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 
@@ -97,6 +103,10 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
   const [language, setLanguage] = useState<string>('English');
   const [customLanguage, setCustomLanguage] = useState<string>('');
   const [location, setLocation] = useState<string>('');
+  const [locationSuggestions, setLocationSuggestions] = useState<LocationSuggestion[]>([]);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [locationActive, setLocationActive] = useState(-1);
+  const [locationLoading, setLocationLoading] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -133,6 +143,59 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const updateLocationSuggestions = (value: string) => {
+    setLocationSuggestions(locationsReady() ? searchLocations(value) : []);
+  };
+
+  const handleLocationFocus = () => {
+    setLocationOpen(true);
+    if (locationsReady()) {
+      updateLocationSuggestions(location);
+      return;
+    }
+    setLocationLoading(true);
+    ensureLocations()
+      .then(() => updateLocationSuggestions(location))
+      .catch(() => setLocationSuggestions([]))
+      .finally(() => setLocationLoading(false));
+  };
+
+  const handleLocationChange = (value: string) => {
+    setLocation(value);
+    setLocationActive(-1);
+    setLocationOpen(true);
+    updateLocationSuggestions(value);
+  };
+
+  const selectLocation = (suggestion: LocationSuggestion) => {
+    setLocation(suggestion.label);
+    setLocationSuggestions([]);
+    setLocationActive(-1);
+    setLocationOpen(false);
+  };
+
+  const handleLocationKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setLocationOpen(false);
+      setLocationActive(-1);
+      return;
+    }
+    if (!locationOpen || locationSuggestions.length === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setLocationActive((current) => (current + 1) % locationSuggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setLocationActive((current) =>
+        current <= 0 ? locationSuggestions.length - 1 : current - 1,
+      );
+    } else if (e.key === 'Enter' && locationActive >= 0) {
+      e.preventDefault();
+      selectLocation(locationSuggestions[locationActive]!);
+    }
   };
 
   const handleBack = () => {
@@ -641,10 +704,79 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                     id="onboarding-location"
                     type="text"
                     value={location}
-                    onChange={(e) => setLocation(e.target.value)}
+                    onChange={(e) => handleLocationChange(e.target.value)}
+                    onFocus={handleLocationFocus}
+                    onBlur={() => window.setTimeout(() => setLocationOpen(false), 120)}
+                    onKeyDown={handleLocationKeyDown}
                     placeholder="City, Country"
+                    autoComplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={locationOpen}
+                    aria-controls="onboarding-location-options"
+                    aria-activedescendant={
+                      locationActive >= 0
+                        ? `onboarding-location-option-${locationActive}`
+                        : undefined
+                    }
                     className={`w-full min-h-[46px] sm:min-h-[50px] pl-11 pr-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
                   />
+                  {locationOpen && location.trim().length >= 2 && (
+                    <div
+                      id="onboarding-location-options"
+                      role="listbox"
+                      className={`absolute z-20 left-0 right-0 top-[calc(100%+6px)] max-h-56 overflow-y-auto rounded-2xl border p-1.5 shadow-xl ${
+                        isDark
+                          ? 'bg-[#12151E] border-white/15'
+                          : 'bg-white border-[#0A131A]/20'
+                      }`}
+                    >
+                      {locationLoading && (
+                        <p
+                          className={`px-3 py-2 text-xs ${
+                            isDark ? 'text-white/60' : 'text-[#0A131A]/60'
+                          }`}
+                        >
+                          Loading cities…
+                        </p>
+                      )}
+                      {!locationLoading && locationSuggestions.length === 0 && (
+                        <p
+                          className={`px-3 py-2 text-xs ${
+                            isDark ? 'text-white/60' : 'text-[#0A131A]/60'
+                          }`}
+                        >
+                          No match — your text will be saved as entered.
+                        </p>
+                      )}
+                      {locationSuggestions.map((suggestion, index) => (
+                        <button
+                          key={`${suggestion.label}-${index}`}
+                          id={`onboarding-location-option-${index}`}
+                          type="button"
+                          role="option"
+                          aria-selected={index === locationActive}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => selectLocation(suggestion)}
+                          className={`w-full flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                            index === locationActive
+                              ? isDark
+                                ? 'bg-white/10 text-white'
+                                : 'bg-[#0070FF]/10 text-[#0A131A]'
+                              : isDark
+                                ? 'text-white/80 hover:bg-white/10'
+                                : 'text-[#0A131A]/80 hover:bg-[#0A131A]/5'
+                          }`}
+                        >
+                          <MapPin
+                            className="w-3.5 h-3.5 shrink-0 opacity-60"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">{suggestion.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
