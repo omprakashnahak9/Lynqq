@@ -1,8 +1,9 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   ArrowLeft,
   Camera,
   Check,
+  ChevronDown,
   MapPin,
   Moon,
   Sun,
@@ -10,11 +11,14 @@ import {
 } from 'lucide-react';
 import type {ThemeMode} from '../App';
 import {
-  ensureLocations,
-  locationsReady,
-  searchLocations,
+  allCities,
+  getCities,
+  getCountries,
+  getStates,
+  type LocationCities,
+  type LocationCountry,
+  type LocationState,
 } from '../lib/locations';
-import type {LocationSuggestion} from '../lib/locationsData';
 import {LinkLogo} from './LinkLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 
@@ -103,10 +107,14 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
   const [language, setLanguage] = useState<string>('English');
   const [customLanguage, setCustomLanguage] = useState<string>('');
   const [location, setLocation] = useState<string>('');
-  const [locationSuggestions, setLocationSuggestions] = useState<LocationSuggestion[]>([]);
-  const [locationOpen, setLocationOpen] = useState(false);
-  const [locationActive, setLocationActive] = useState(-1);
-  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationCountries, setLocationCountries] = useState<LocationCountry[]>([]);
+  const [locationStates, setLocationStates] = useState<LocationState[]>([]);
+  const [locationCities, setLocationCities] = useState<LocationCities>({});
+  const [locationCountry, setLocationCountry] = useState('');
+  const [locationStateCode, setLocationStateCode] = useState('');
+  const [locationCity, setLocationCity] = useState('');
+  const [locationCustom, setLocationCustom] = useState(false);
+  const [locationError, setLocationError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -145,57 +153,74 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const updateLocationSuggestions = (value: string) => {
-    setLocationSuggestions(locationsReady() ? searchLocations(value) : []);
+  useEffect(() => {
+    let active = true;
+    Promise.all([getCountries(), getStates()])
+      .then(([countries, states]) => {
+        if (!active) return;
+        setLocationCountries(countries);
+        setLocationStates(states);
+      })
+      .catch(() => {
+        if (active) {
+          setLocationError('Could not load locations. Type your location instead.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const countryStates = locationCountry
+    ? locationStates.filter((state) => state.country === locationCountry)
+    : [];
+  const cityOptions =
+    locationCountry && (countryStates.length === 0 || locationStateCode)
+      ? locationStateCode
+        ? (locationCities[locationStateCode] ?? [])
+        : allCities(locationCities)
+      : [];
+
+  const handleCountryChange = (code: string) => {
+    setLocationCountry(code);
+    setLocationStateCode('');
+    setLocationCity('');
+    setLocationCities({});
+    setLocationCustom(false);
+    setLocation('');
+    setLocationError('');
+    if (!code) return;
+
+    getCities(code)
+      .then((data) => setLocationCities(data))
+      .catch(() => setLocationError('Could not load cities for this country.'));
   };
 
-  const handleLocationFocus = () => {
-    setLocationOpen(true);
-    if (locationsReady()) {
-      updateLocationSuggestions(location);
+  const handleStateChange = (code: string) => {
+    setLocationStateCode(code);
+    setLocationCity('');
+    setLocationCustom(false);
+    setLocation('');
+  };
+
+  const handleCityChange = (city: string) => {
+    setLocationCity(city);
+    setLocationCustom(false);
+    if (!city) {
+      setLocation('');
       return;
     }
-    setLocationLoading(true);
-    ensureLocations()
-      .then(() => updateLocationSuggestions(location))
-      .catch(() => setLocationSuggestions([]))
-      .finally(() => setLocationLoading(false));
+    const stateName = countryStates.find((state) => state.code === locationStateCode)?.name;
+    const countryName =
+      locationCountries.find((country) => country.code === locationCountry)?.name ?? '';
+    setLocation(
+      stateName ? `${city}, ${stateName}, ${countryName}` : `${city}, ${countryName}`,
+    );
   };
 
-  const handleLocationChange = (value: string) => {
+  const handleCustomLocationChange = (value: string) => {
+    setLocationCustom(true);
     setLocation(value);
-    setLocationActive(-1);
-    setLocationOpen(true);
-    updateLocationSuggestions(value);
-  };
-
-  const selectLocation = (suggestion: LocationSuggestion) => {
-    setLocation(suggestion.label);
-    setLocationSuggestions([]);
-    setLocationActive(-1);
-    setLocationOpen(false);
-  };
-
-  const handleLocationKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Escape') {
-      setLocationOpen(false);
-      setLocationActive(-1);
-      return;
-    }
-    if (!locationOpen || locationSuggestions.length === 0) return;
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setLocationActive((current) => (current + 1) % locationSuggestions.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setLocationActive((current) =>
-        current <= 0 ? locationSuggestions.length - 1 : current - 1,
-      );
-    } else if (e.key === 'Enter' && locationActive >= 0) {
-      e.preventDefault();
-      selectLocation(locationSuggestions[locationActive]!);
-    }
   };
 
   const handleBack = () => {
@@ -686,98 +711,145 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
               {/* Optional Location */}
               <div>
                 <label
-                  htmlFor="onboarding-location"
+                  htmlFor="onboarding-location-country"
                   className={`block text-xs font-semibold mb-1.5 ${
                     isDark ? 'text-white/80' : 'text-[#0A131A]'
                   }`}
                 >
                   Location (optional)
                 </label>
-                <div className="relative">
-                  <MapPin
-                    className={`w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 ${
-                      isDark ? 'text-white/45' : 'text-[#0A131A]/50'
+
+                {locationCustom ? (
+                  <div className="relative">
+                    <MapPin
+                      className={`w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 ${
+                        isDark ? 'text-white/45' : 'text-[#0A131A]/50'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="onboarding-location"
+                      type="text"
+                      value={location}
+                      onChange={(e) => handleCustomLocationChange(e.target.value)}
+                      placeholder="City, State, Country"
+                      className={`w-full min-h-[46px] sm:min-h-[50px] pl-11 pr-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <select
+                        id="onboarding-location-country"
+                        value={locationCountry}
+                        onChange={(e) => handleCountryChange(e.target.value)}
+                        className={`w-full min-h-[46px] sm:min-h-[50px] pl-5 pr-10 rounded-full text-sm appearance-none focus:outline-none transition-colors cursor-pointer ${inputSurfaceClass}`}
+                      >
+                        <option value="">Select country</option>
+                        {locationCountries.map((country) => (
+                          <option key={country.code} value={country.code}>
+                            {country.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className={`w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none ${
+                          isDark ? 'text-white/45' : 'text-[#0A131A]/50'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </div>
+
+                    {locationCountry && (
+                      <div className="relative">
+                        <select
+                          id="onboarding-location-state"
+                          value={locationStateCode}
+                          onChange={(e) => handleStateChange(e.target.value)}
+                          disabled={countryStates.length === 0}
+                          className={`w-full min-h-[46px] sm:min-h-[50px] pl-5 pr-10 rounded-full text-sm appearance-none focus:outline-none transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${inputSurfaceClass}`}
+                        >
+                          <option value="">
+                            {countryStates.length === 0
+                              ? 'No states listed'
+                              : 'Select state / region'}
+                          </option>
+                          {countryStates.map((state) => (
+                            <option key={state.id} value={state.code}>
+                              {state.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          className={`w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none ${
+                            isDark ? 'text-white/45' : 'text-[#0A131A]/50'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    )}
+
+                    {locationCountry && (countryStates.length === 0 || locationStateCode) && (
+                      <div className="relative">
+                        <select
+                          id="onboarding-location-city"
+                          value={locationCity}
+                          onChange={(e) => handleCityChange(e.target.value)}
+                          className={`w-full min-h-[46px] sm:min-h-[50px] pl-5 pr-10 rounded-full text-sm appearance-none focus:outline-none transition-colors cursor-pointer ${inputSurfaceClass}`}
+                        >
+                          <option value="">Select city</option>
+                          {cityOptions.map((city) => (
+                            <option key={city} value={city}>
+                              {city}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          className={`w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none ${
+                            isDark ? 'text-white/45' : 'text-[#0A131A]/50'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-1.5 flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocationCustom((current) => !current);
+                      setLocation('');
+                      setLocationError('');
+                    }}
+                    className={`text-[11px] font-semibold underline underline-offset-2 cursor-pointer ${
+                      isDark ? 'text-white/70' : 'text-[#0A131A]/70'
                     }`}
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="onboarding-location"
-                    type="text"
-                    value={location}
-                    onChange={(e) => handleLocationChange(e.target.value)}
-                    onFocus={handleLocationFocus}
-                    onBlur={() => window.setTimeout(() => setLocationOpen(false), 120)}
-                    onKeyDown={handleLocationKeyDown}
-                    placeholder="City, Country"
-                    autoComplete="off"
-                    role="combobox"
-                    aria-autocomplete="list"
-                    aria-expanded={locationOpen}
-                    aria-controls="onboarding-location-options"
-                    aria-activedescendant={
-                      locationActive >= 0
-                        ? `onboarding-location-option-${locationActive}`
-                        : undefined
-                    }
-                    className={`w-full min-h-[46px] sm:min-h-[50px] pl-11 pr-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
-                  />
-                  {locationOpen && location.trim().length >= 2 && (
-                    <div
-                      id="onboarding-location-options"
-                      role="listbox"
-                      className={`absolute z-20 left-0 right-0 top-[calc(100%+6px)] max-h-56 overflow-y-auto rounded-2xl border p-1.5 shadow-xl ${
-                        isDark
-                          ? 'bg-[#12151E] border-white/15'
-                          : 'bg-white border-[#0A131A]/20'
+                  >
+                    {locationCustom ? 'Select from list' : 'Type instead'}
+                  </button>
+                  {location && (
+                    <span
+                      className={`text-[11px] truncate max-w-[65%] ${
+                        isDark ? 'text-white/60' : 'text-[#0A131A]/60'
                       }`}
                     >
-                      {locationLoading && (
-                        <p
-                          className={`px-3 py-2 text-xs ${
-                            isDark ? 'text-white/60' : 'text-[#0A131A]/60'
-                          }`}
-                        >
-                          Loading cities…
-                        </p>
-                      )}
-                      {!locationLoading && locationSuggestions.length === 0 && (
-                        <p
-                          className={`px-3 py-2 text-xs ${
-                            isDark ? 'text-white/60' : 'text-[#0A131A]/60'
-                          }`}
-                        >
-                          No match — your text will be saved as entered.
-                        </p>
-                      )}
-                      {locationSuggestions.map((suggestion, index) => (
-                        <button
-                          key={`${suggestion.label}-${index}`}
-                          id={`onboarding-location-option-${index}`}
-                          type="button"
-                          role="option"
-                          aria-selected={index === locationActive}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => selectLocation(suggestion)}
-                          className={`w-full flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
-                            index === locationActive
-                              ? isDark
-                                ? 'bg-white/10 text-white'
-                                : 'bg-[#0070FF]/10 text-[#0A131A]'
-                              : isDark
-                                ? 'text-white/80 hover:bg-white/10'
-                                : 'text-[#0A131A]/80 hover:bg-[#0A131A]/5'
-                          }`}
-                        >
-                          <MapPin
-                            className="w-3.5 h-3.5 shrink-0 opacity-60"
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{suggestion.label}</span>
-                        </button>
-                      ))}
-                    </div>
+                      Saved: {location}
+                    </span>
                   )}
                 </div>
+
+                {locationError && (
+                  <p
+                    role="alert"
+                    className={`mt-1 text-[11px] ${
+                      isDark ? 'text-rose-300' : 'text-rose-600'
+                    }`}
+                  >
+                    {locationError}
+                  </p>
+                )}
               </div>
             </div>
           </div>

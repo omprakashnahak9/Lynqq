@@ -39,6 +39,8 @@ Generate a secret:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
+Offline country/state/city data ships in `frontend/public/locations/`. To regenerate it from the MIT `countries-states-cities` dataset: `cd frontend && npm run generate:locations`.
+
 ## Auth API
 
 Base path: `/api/v1`. Access tokens (15 min) are returned in the body and kept in memory; refresh tokens (30 days) travel in an `httpOnly` cookie and rotate on every refresh.

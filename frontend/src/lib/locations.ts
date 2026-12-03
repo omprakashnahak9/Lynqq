@@ -1,69 +1,59 @@
-import citiesUrl from 'all-the-cities/cities.pbf?url';
-import {decodeCities, type LocationSuggestion} from './locationsData';
-
 /**
- * Offline location search. The compressed city dataset is fetched lazily the
- * first time the location field is used, decoded once, and kept in memory.
- * No API key, maps SDK, or network geocoder is involved.
+ * Offline country / state / city data generated from the MIT-licensed
+ * `countries-states-cities` dataset. Files live in `public/locations` and are
+ * fetched only when the location field is used. No maps SDK, API key, or
+ * geocoding service is involved.
  */
-let loading: Promise<LocationSuggestion[]> | null = null;
-let cities: LocationSuggestion[] = [];
 
-async function loadCities(): Promise<LocationSuggestion[]> {
-  const [{countries}, response] = await Promise.all([
-    import('countries-list'),
-    fetch(citiesUrl),
-  ]);
+export interface LocationCountry {
+  code: string;
+  name: string;
+}
 
+export interface LocationState {
+  id: number;
+  name: string;
+  country: string;
+  code: string;
+}
+
+export type LocationCities = Record<string, string[]>;
+
+let countriesCache: Promise<LocationCountry[]> | null = null;
+let statesCache: Promise<LocationState[]> | null = null;
+const citiesCache = new Map<string, Promise<LocationCities>>();
+
+async function loadJson<T>(path: string): Promise<T> {
+  const base = import.meta.env.BASE_URL || '/';
+  const response = await fetch(`${base}locations/${path}`);
   if (!response.ok) {
-    throw new Error('Could not load the city list. Please try again.');
+    throw new Error('Could not load location data. Please try again.');
   }
-
-  const names: Record<string, string> = {};
-  for (const [code, data] of Object.entries(countries)) {
-    names[code] = data.name;
-  }
-
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  return await decodeCities(bytes, names);
+  return (await response.json()) as T;
 }
 
-export function ensureLocations(): Promise<void> {
-  if (!loading) {
-    loading = loadCities()
-      .then((loaded) => {
-        cities = loaded;
-        return loaded;
-      })
-      .catch((error: unknown) => {
-        // Allow a retry if the one-off fetch failed.
-        loading = null;
-        throw error;
-      });
-  }
-  return loading.then(() => undefined);
+export function getCountries(): Promise<LocationCountry[]> {
+  countriesCache ??= loadJson<LocationCountry[]>('countries.json');
+  return countriesCache;
 }
 
-export function locationsReady(): boolean {
-  return cities.length > 0;
+export function getStates(): Promise<LocationState[]> {
+  statesCache ??= loadJson<LocationState[]>('states.json');
+  return statesCache;
 }
 
-/** City suggestions with prefix matches first and the most popular cities leading. */
-export function searchLocations(query: string, limit = 8): LocationSuggestion[] {
-  const term = query.trim().toLocaleLowerCase();
-  if (term.length < 2) return [];
-
-  const starts: LocationSuggestion[] = [];
-  const contains: LocationSuggestion[] = [];
-
-  for (const city of cities) {
-    if (city.keywords.startsWith(term)) {
-      starts.push(city);
-      if (starts.length >= limit * 4) break;
-    } else if (city.keywords.includes(term) && contains.length < limit * 2) {
-      contains.push(city);
-    }
+export function getCities(countryCode: string): Promise<LocationCities> {
+  let cached = citiesCache.get(countryCode);
+  if (!cached) {
+    cached = loadJson<LocationCities>(`cities/${countryCode}.json`);
+    citiesCache.set(countryCode, cached);
   }
+  return cached;
+}
 
-  return [...starts, ...contains].slice(0, limit);
+/** Flattens a country's city groups for countries without states. */
+export function allCities(cities: LocationCities): string[] {
+  return [...new Set(Object.values(cities).flat())].sort((a, b) =>
+    a.localeCompare(b),
+  );
 }
