@@ -8,7 +8,7 @@ import {
 } from '../models/ProfessionalApplication.js';
 import { User, toPublicUser } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
-import { getApplicationDocumentDownloadUrl } from './cloudinary.service.js';
+import { getApplicationDocumentUrl } from './cloudinary.service.js';
 
 export interface AdminPagination {
   page: number;
@@ -125,6 +125,7 @@ export async function reviewApplication(
 export async function getApplicationDocument(
   applicationId: string,
   documentId: ApplicationDocumentId,
+  options: { attachment?: boolean } = {},
 ): Promise<{ url: string; expiresAt: Date }> {
   const application = await ProfessionalApplication.findById(applicationId).select(
     '+documents.cloudinaryPublicId +documents.cloudinaryResourceType +documents.fileFormat',
@@ -134,10 +135,11 @@ export async function getApplicationDocument(
   const document = application.documents.find((item) => item.id === documentId);
   if (!document) throw AppError.notFound('Application document not found.');
 
-  return getApplicationDocumentDownloadUrl(
+  return getApplicationDocumentUrl(
     document.cloudinaryPublicId,
     document.fileFormat,
     document.cloudinaryResourceType,
+    options,
   );
 }
 

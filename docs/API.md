@@ -531,7 +531,7 @@ Admin only. Returns paginated professional applications with applicant details a
 **Query:** `page`, `limit`, optional `status` (`Pending Approval`, `Approved`, or `Rejected`).
 
 #### `GET /api/v1/admin/applications/:id/documents/:documentId`
-Admin only. Returns a signed, attachment download URL for a private application document. The URL expires after five minutes.
+Admin only. Returns a signed, five-minute URL for a private application document. By default the URL renders inline (for the dashboard preview overlay); append `?download=1` to get an `attachment` URL that saves the file.
 
 #### `PATCH /api/v1/admin/applications/:id`
 Admin only. Review a pending application.

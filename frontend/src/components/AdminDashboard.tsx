@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Eye,
   LogOut,
   RefreshCw,
   ShieldCheck,
@@ -94,6 +95,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
   const [applications, setApplications] = useState<PageResult<AdminApplication> | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyApplicationId, setBusyApplicationId] = useState<string | null>(null);
+  const [previewDocument, setPreviewDocument] = useState<{
+    application: AdminApplication;
+    document: ApplicationDocument;
+    url: string;
+  } | null>(null);
+  const [previewLoadingKey, setPreviewLoadingKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -126,6 +133,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
     void loadDashboard();
   }, [loadDashboard]);
 
+  useEffect(() => {
+    if (!previewDocument) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPreviewDocument(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewDocument]);
+
   const updateApplication = async (
     applicationId: string,
     status: 'Approved' | 'Rejected',
@@ -144,21 +160,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
     }
   };
 
-  const openDocument = async (applicationId: string, documentId: ApplicationDocument['id']) => {
-    const popup = window.open('about:blank', '_blank');
-    if (popup) popup.opener = null;
+  const openDocument = async (application: AdminApplication, document: ApplicationDocument) => {
+    setPreviewLoadingKey(`${application.id}:${document.id}`);
     setErrorMessage('');
     try {
-      const document = await api.get<{url: string}>(
-        `/admin/applications/${applicationId}/documents/${documentId}`,
+      const result = await api.get<{url: string}>(
+        `/admin/applications/${application.id}/documents/${document.id}`,
       );
-      if (popup) {
-        popup.location.href = document.url;
-      } else {
-        setErrorMessage('Your browser blocked the document window. Allow pop-ups and try again.');
-      }
+      setPreviewDocument({application, document, url: result.url});
     } catch (error) {
-      popup?.close();
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setPreviewLoadingKey(null);
+    }
+  };
+
+  const downloadDocument = async (
+    applicationId: string,
+    documentId: ApplicationDocument['id'],
+  ) => {
+    setErrorMessage('');
+    try {
+      const result = await api.get<{url: string}>(
+        `/admin/applications/${applicationId}/documents/${documentId}?download=1`,
+      );
+      window.location.assign(result.url);
+    } catch (error) {
       setErrorMessage(getErrorMessage(error));
     }
   };
@@ -410,11 +437,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
                         <button
                           key={document.id}
                           type="button"
-                          disabled={busyApplicationId === application.id}
-                          onClick={() => void openDocument(application.id, document.id)}
+                          disabled={previewLoadingKey === `${application.id}:${document.id}`}
+                          onClick={() => void openDocument(application, document)}
                           className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-xs font-semibold disabled:opacity-50 ${isDark ? 'border-white/15 bg-white/5 hover:bg-white/10' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'}`}
                         >
-                          <ArrowDownToLine className="h-4 w-4" />
+                          <Eye className="h-4 w-4" />
                           {document.label} · {document.fileName} ({document.fileSize})
                         </button>
                       ))}
@@ -458,6 +485,76 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
           <p role="status" className={`mt-6 text-center text-sm ${mutedTextClass}`}>Loading admin data…</p>
         )}
       </div>
+
+      {previewDocument &&
+        (() => {
+          const {application, document, url} = previewDocument;
+          const isPdf = /\.pdf$/i.test(document.fileName.trim());
+          return (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="document-preview-title"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+              onClick={() => setPreviewDocument(null)}
+            >
+              <div
+                className={`flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border shadow-2xl ${
+                  isDark ? 'border-white/10 bg-[#0B1020] text-white' : 'border-slate-200 bg-white text-[#0A131A]'
+                }`}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-4 border-b border-current/10 px-5 py-4">
+                  <div className="min-w-0">
+                    <h2 id="document-preview-title" className="truncate text-sm font-semibold">
+                      {document.label}
+                    </h2>
+                    <p className={`mt-0.5 truncate text-xs ${mutedTextClass}`}>
+                      {application.applicant?.name ?? 'Applicant'} · {document.fileName} ({document.fileSize})
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void downloadDocument(application.id, document.id)}
+                      className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${
+                        isDark ? 'border-white/15 bg-white/5 hover:bg-white/10' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                      }`}
+                    >
+                      <ArrowDownToLine className="h-3.5 w-3.5" />
+                      Download
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Close document preview"
+                      onClick={() => setPreviewDocument(null)}
+                      className={`flex h-9 w-9 items-center justify-center rounded-full border ${
+                        isDark ? 'border-white/15 bg-white/5 hover:bg-white/10' : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                      }`}
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className={`flex-1 overflow-auto p-3 ${isDark ? 'bg-black/30' : 'bg-slate-100'}`}>
+                  {isPdf ? (
+                    <iframe
+                      src={url}
+                      title={`${document.label} preview`}
+                      className="h-[70vh] w-full rounded-2xl bg-white"
+                    />
+                  ) : (
+                    <img
+                      src={url}
+                      alt={`${document.label} preview`}
+                      className="mx-auto max-h-[70vh] w-auto rounded-2xl object-contain"
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </main>
   );
 };

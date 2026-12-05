@@ -155,10 +155,11 @@ export async function deleteApplicationDocument(
   });
 }
 
-export function getApplicationDocumentDownloadUrl(
+export function getApplicationDocumentUrl(
   publicId: string,
   format: 'pdf' | 'jpg' | 'png' | 'webp',
   resourceType: 'image' | 'raw',
+  options: { attachment?: boolean } = {},
 ): { url: string; expiresAt: Date } {
   if (!env.cloudinaryConfigured) {
     throw AppError.serviceUnavailable(
@@ -171,7 +172,9 @@ export function getApplicationDocumentDownloadUrl(
     resource_type: resourceType,
     type: 'authenticated',
     expires_at: Math.floor(expiresAt.getTime() / 1000),
-    attachment: true,
+    // Only hint the browser to download when explicitly requested; otherwise
+    // the signed URL renders inline for the admin preview overlay.
+    ...(options.attachment ? { attachment: true } : {}),
   });
   return { url, expiresAt };
 }

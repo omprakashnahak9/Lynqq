@@ -37,6 +37,9 @@ export async function reviewApplication(req: Request, res: Response): Promise<vo
 
 export async function applicationDocument(req: Request, res: Response): Promise<void> {
   const { id, documentId } = applicationDocumentParamsSchema.parse(req.params);
-  const download = await adminService.getApplicationDocument(id, documentId);
-  sendData(res, download);
+  const download = req.query.download === '1';
+  const document = await adminService.getApplicationDocument(id, documentId, {
+    attachment: download,
+  });
+  sendData(res, document);
 }
