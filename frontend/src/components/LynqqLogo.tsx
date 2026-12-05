@@ -1,6 +1,6 @@
 import React from 'react';
 
-interface LinkLogoProps {
+interface LynqqLogoProps {
   className?: string;
   decorative?: boolean;
 }
@@ -13,8 +13,8 @@ interface LetterSpec {
   rows: number[][];
 }
 
-// 7-row DOTMBold-style circular dot-matrix letter definitions for L I N K
-const LINK_LETTERS: LetterSpec[] = [
+// 7-row DOTMBold-style circular dot-matrix letter definitions for L Y N Q Q
+const LYNQQ_LETTERS: LetterSpec[] = [
   {
     // L (5 cols: 0..4)
     xOffset: 0,
@@ -29,16 +29,16 @@ const LINK_LETTERS: LetterSpec[] = [
     ],
   },
   {
-    // I (4 cols: 0..3)
+    // Y (5 cols: 0..4)
     xOffset: 64,
     rows: [
-      [0, 1, 2, 3],
-      [1, 2],
-      [1, 2],
-      [1, 2],
-      [1, 2],
-      [1, 2],
-      [0, 1, 2, 3],
+      [0, 1, 3, 4],
+      [0, 1, 3, 4],
+      [1, 2, 3],
+      [2],
+      [2],
+      [2],
+      [2],
     ],
   },
   {
@@ -55,35 +55,48 @@ const LINK_LETTERS: LetterSpec[] = [
     ],
   },
   {
-    // K (6 cols: 0..5)
+    // Q (7 cols: 0..6)
     xOffset: 202,
     rows: [
-      [0, 1, 4, 5],
-      [0, 1, 3, 4],
-      [0, 1, 2, 3],
-      [0, 1, 2],
-      [0, 1, 2, 3],
-      [0, 1, 3, 4],
-      [0, 1, 4, 5],
+      [1, 2, 3, 4, 5],
+      [0, 1, 5, 6],
+      [0, 1, 5, 6],
+      [0, 1, 5, 6],
+      [0, 1, 4, 5, 6],
+      [0, 1, 3, 5, 6],
+      [1, 2, 5, 6],
+    ],
+  },
+  {
+    // Q (7 cols: 0..6)
+    xOffset: 286,
+    rows: [
+      [1, 2, 3, 4, 5],
+      [0, 1, 5, 6],
+      [0, 1, 5, 6],
+      [0, 1, 5, 6],
+      [0, 1, 4, 5, 6],
+      [0, 1, 3, 5, 6],
+      [1, 2, 5, 6],
     ],
   },
 ];
 
-export const LinkLogo: React.FC<LinkLogoProps> = ({
+export const LynqqLogo: React.FC<LynqqLogoProps> = ({
   className = 'h-7 w-auto',
   decorative = false,
 }) => {
   return (
     <svg
-      viewBox="0 0 262 70"
+      viewBox="0 0 356 70"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       role={decorative ? undefined : 'img'}
-      aria-label={decorative ? undefined : 'LINK'}
+      aria-label={decorative ? undefined : 'LYNQQ'}
       aria-hidden={decorative ? true : undefined}
     >
-      {LINK_LETTERS.map((letter, letterIdx) =>
+      {LYNQQ_LETTERS.map((letter, letterIdx) =>
         letter.rows.map((cols, rowIdx) =>
           cols.map((colIdx) => (
             <circle

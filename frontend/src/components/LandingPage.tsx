@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {LogIn, Moon, Sun} from 'lucide-react';
 import type {ThemeMode} from '../App';
-import {LinkLogo} from './LinkLogo';
+import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 
 interface LandingPageProps {
@@ -57,13 +57,13 @@ function lerpRgb(
 }
 
 /**
- * Marketing landing page supporting LINK's full dark and light themes.
+ * Marketing landing page supporting LYNQQ's full dark and light themes.
  * Section 1 (Hero): Wordmark top-left, theme switch + Install App + Log in
- * top-right, rounded canvas with LINK blue atmospheric halo, headline, and the
+ * top-right, rounded canvas with LYNQQ blue atmospheric halo, headline, and the
  * hand-held phone playing the walkthrough video.
  * Sections 2, 3, and 4: The same hand-held phone with video stays fixed in
  * front while the giant display text scrolls behind the hand and the background
- * blends smoothly through LINK's light or dark blue gradient stages.
+ * blends smoothly through LYNQQ's light or dark blue gradient stages.
  */
 export const LandingPage: React.FC<LandingPageProps> = ({
   theme,
@@ -95,7 +95,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       const lastCenter = lastEl.offsetLeft + lastEl.offsetWidth / 2;
 
       // Start with "Ask experts" entering clearly on the right so it glides
-      // calmly across behind the hand through Section 2, and end with "on LINK"
+      // calmly across behind the hand through Section 2, and end with "on LYNQQ"
       // centered symmetrically behind the hand in Section 4.
       const startX = stripCenter - firstCenter + window.innerWidth * 0.24;
       const endX = stripCenter - lastCenter;
@@ -168,7 +168,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     ? 0
     : lerp(78, -58, horizontalPhase) + lerp(0, -65, verticalExitPhase);
 
-  // Harmonize giant scrolling display typography with LINK's active theme
+  // Harmonize giant scrolling display typography with LYNQQ's active theme
   const textColor = isDark
     ? progress < 0.52
       ? lerpRgb([30, 58, 114], [48, 95, 184], smoothstep(0.22, 0.52, progress))
@@ -179,14 +179,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   return (
     <div className="relative flex min-h-[100dvh] w-full flex-col bg-[#F4F7FC] text-[#0A131A] antialiased transition-colors duration-200 dark:bg-[#030408] dark:text-white">
-      {/* Top bar — matches LINK's light/dark palette and stays cleanly aligned from 320px mobile to desktop */}
+      {/* Top bar — matches LYNQQ's light/dark palette and stays cleanly aligned from 320px mobile to desktop */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex w-full items-center justify-between gap-2 px-3 pb-2.5 pt-[calc(env(safe-area-inset-top,0px)+0.65rem)] sm:px-7 sm:pb-3.5 sm:pt-4 lg:px-11">
         <a
           href="#hero"
-          aria-label="LINK home"
+          aria-label="LYNQQ home"
           className="pointer-events-auto inline-flex shrink-0 items-center rounded-full bg-[#F4F7FC]/85 px-2 py-1.5 backdrop-blur-md transition-all hover:opacity-85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] dark:bg-[#070B14]/80 dark:ring-1 dark:ring-white/10 sm:px-2.5"
         >
-          <LinkLogo className="h-[15px] w-auto text-[#0A131A] dark:text-white sm:h-[22px]" />
+          <LynqqLogo className="h-[15px] w-auto text-[#0A131A] dark:text-white sm:h-[22px]" />
         </a>
 
         <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 sm:gap-2.5">
@@ -220,7 +220,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* Main rounded canvas containing Hero (Section 1) + Fixed-Hand Scroll Sections (2, 3, 4) */}
       <main className="relative flex w-full flex-1 flex-col px-2 pb-5 pt-[calc(env(safe-area-inset-top,0px)+58px)] sm:px-5 sm:pb-8 sm:pt-[76px] lg:px-9 lg:pb-10">
         <div className="relative flex w-full flex-col rounded-[26px] bg-white ring-1 ring-[#0070FF]/[0.06] transition-colors duration-200 dark:bg-[#07090E] dark:ring-white/[0.08] sm:rounded-[36px] lg:rounded-[44px]">
-          {/* Soft hero ambient wash tailored to LINK's blue light/dark theme, feathered cleanly to transparent */}
+          {/* Soft hero ambient wash tailored to LYNQQ's blue light/dark theme, feathered cleanly to transparent */}
           <div
             className="pointer-events-none absolute inset-x-0 top-0 h-[135dvh] rounded-t-[26px] will-change-[opacity] sm:rounded-t-[36px] lg:rounded-t-[44px]"
             style={{
@@ -301,7 +301,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 )}
               </div>
 
-              {/* Section 3 atmospheric edge blooms matching LINK's light/dark blue palette */}
+              {/* Section 3 atmospheric edge blooms matching LYNQQ's light/dark blue palette */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-0 will-change-[opacity]"
@@ -319,7 +319,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 }}
               />
 
-              {/* Section 4 full-bleed LINK blue gradient wash */}
+              {/* Section 4 full-bleed LYNQQ blue gradient wash */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 z-0 will-change-[opacity]"
@@ -355,7 +355,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 >
                   <span className="block max-w-[92vw]">Ask experts</span>
                   <span className="block whitespace-nowrap">1-on-1</span>
-                  <span className="block whitespace-nowrap">on LINK</span>
+                  <span className="block whitespace-nowrap">on LYNQQ</span>
                 </div>
 
                 {/* Desktop (md+): horizontal marquee behind the fixed hand */}
@@ -372,7 +372,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </span>
                   <span className="inline-block pl-[22vw] pr-[22vw]">1-on-1</span>
                   <span ref={lastPhraseRef} className="inline-block">
-                    on LINK
+                    on LYNQQ
                   </span>
                 </div>
               </div>
@@ -389,29 +389,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* SECTION 5: Full-bleed word-by-word scroll reveal paragraph directly on the page background */}
       <ScrollRevealParagraphSection
         id="section-5"
-        ariaLabel="About LINK"
+        ariaLabel="About LYNQQ"
         words={REVEAL_WORDS}
         isDark={isDark}
       />
 
-      {/* SECTION 6: Why advice seekers choose LINK? editorial showcase card */}
+      {/* SECTION 6: Why advice seekers choose LYNQQ? editorial showcase card */}
       <WhyChooseShowcaseSection config={SEEKER_SHOWCASE_CONFIG} isDark={isDark} />
 
       {/* SECTION 7: Full-bleed word-by-word scroll reveal paragraph for mentors monetizing their time */}
       <ScrollRevealParagraphSection
         id="section-7"
-        ariaLabel="For mentors on LINK"
+        ariaLabel="For mentors on LYNQQ"
         words={MENTOR_REVEAL_WORDS}
         isDark={isDark}
       />
 
-      {/* SECTION 8: Why mentors choose LINK? editorial showcase card */}
+      {/* SECTION 8: Why mentors choose LYNQQ? editorial showcase card */}
       <WhyChooseShowcaseSection config={MENTOR_SHOWCASE_CONFIG} isDark={isDark} />
 
       {/* SECTION 9: Closing CTA card with Open Peeps walking crowd canvas */}
       <JoinCrowdSection isDark={isDark} onJoin={onLogin} />
 
-      {/* FOOTER: Monumental architectural footer with monospace nav grid & edge-to-edge LINK mark */}
+      {/* FOOTER: Monumental architectural footer with monospace nav grid & edge-to-edge LYNQQ mark */}
       <LandingFooter isDark={isDark} onLogin={onLogin} />
     </div>
   );
@@ -543,9 +543,9 @@ interface ShowcaseConfig {
 
 const SEEKER_SHOWCASE_CONFIG: ShowcaseConfig = {
   id: 'section-6',
-  heading: 'Why advice seekers choose LINK?',
-  stripAriaLabel: 'Why advice seekers choose LINK highlights',
-  setTwoAriaLabel: 'LINK app in action for advice seekers',
+  heading: 'Why advice seekers choose LYNQQ?',
+  stripAriaLabel: 'Why advice seekers choose LYNQQ highlights',
+  setTwoAriaLabel: 'LYNQQ app in action for advice seekers',
   figLabel: 'Fig. 1',
   figLine1: 'Direct signals from',
   figLine2: 'real operators',
@@ -557,15 +557,15 @@ const SEEKER_SHOWCASE_CONFIG: ShowcaseConfig = {
     'Goodbye, guesswork. Pick the exact expert you need, book an open slot in seconds, and walk away with a clear, actionable plan.',
     'It’s time for real talk. Skip cold DMs and generic advice—get honest, tailored answers from vetted experts who speak from real experience.',
   ],
-  setOnePortraits: ['/assets/why-link-advisor-1.jpg', '/assets/why-link-advisor-2.jpg'],
-  setTwoPortraits: ['/assets/why-link-set2-advisor-1.jpg', '/assets/why-link-set2-advisor-2.jpg'],
+  setOnePortraits: ['/assets/why-lynqq-advisor-1.jpg', '/assets/why-lynqq-advisor-2.jpg'],
+  setTwoPortraits: ['/assets/why-lynqq-set2-advisor-1.jpg', '/assets/why-lynqq-set2-advisor-2.jpg'],
 };
 
 const MENTOR_SHOWCASE_CONFIG: ShowcaseConfig = {
   id: 'section-8',
-  heading: 'Why mentors choose LINK?',
-  stripAriaLabel: 'Why mentors choose LINK highlights',
-  setTwoAriaLabel: 'LINK app in action for mentors',
+  heading: 'Why mentors choose LYNQQ?',
+  stripAriaLabel: 'Why mentors choose LYNQQ highlights',
+  setTwoAriaLabel: 'LYNQQ app in action for mentors',
   figLabel: 'Fig. 2',
   figLine1: 'Set your own rates',
   figLine2: '& availability',
@@ -573,12 +573,12 @@ const MENTOR_SHOWCASE_CONFIG: ShowcaseConfig = {
   chapterCaption: 'Earn on every call',
   reminderLines: ['Your time', '+ your rate', '= real income'],
   paragraphs: [
-    'Monetizing your expertise shouldn’t feel like a second job. LINK handles scheduling, reminders, and seamless payouts so you simply show up and advise.',
+    'Monetizing your expertise shouldn’t feel like a second job. LYNQQ handles scheduling, reminders, and seamless payouts so you simply show up and advise.',
     'Your calendar, your rules. Open the slots that fit your week, set your per-session pricing, and approve every booking request on your terms.',
     'Turn years of hard-won lessons into meaningful income. Connect directly with motivated founders and professionals who truly value your time.',
   ],
-  setOnePortraits: ['/assets/why-link-set2-advisor-1.jpg', '/assets/why-link-set2-advisor-2.jpg'],
-  setTwoPortraits: ['/assets/why-link-advisor-1.jpg', '/assets/why-link-advisor-2.jpg'],
+  setOnePortraits: ['/assets/why-lynqq-set2-advisor-1.jpg', '/assets/why-lynqq-set2-advisor-2.jpg'],
+  setTwoPortraits: ['/assets/why-lynqq-advisor-1.jpg', '/assets/why-lynqq-advisor-2.jpg'],
 };
 
 /**
@@ -596,7 +596,7 @@ const EditorialCardRow: React.FC<{config: ShowcaseConfig}> = ({config}) => (
     <article className={`${EDITORIAL_CARD_CLASS} bg-[#7B92DB]`}>
       <img
         src={config.setOnePortraits[0]}
-        alt="Verified advisor on LINK"
+        alt="Verified advisor on LYNQQ"
         className="h-full w-full object-cover object-top"
         loading="lazy"
         draggable={false}
@@ -647,7 +647,7 @@ const EditorialCardRow: React.FC<{config: ShowcaseConfig}> = ({config}) => (
     {/* Card 3 (Dead center): 3D sculptural blue silk fold */}
     <article className={`${EDITORIAL_CARD_CLASS} bg-[#ECF7FF]`}>
       <img
-        src="/assets/why-link-sculpture.jpg"
+        src="/assets/why-lynqq-sculpture.jpg"
         alt="Sculptural blue ribbon form"
         className="h-full w-full object-cover object-center"
         loading="lazy"
@@ -691,7 +691,7 @@ const EditorialCardRow: React.FC<{config: ShowcaseConfig}> = ({config}) => (
       {/* Bottom cropped sculptural strip echoing reference Card 5 */}
       <div className="relative h-[88px] w-full overflow-hidden bg-[#82B7F8] sm:h-[104px]">
         <img
-          src="/assets/why-link-sculpture.jpg"
+          src="/assets/why-lynqq-sculpture.jpg"
           alt=""
           aria-hidden="true"
           className="h-full w-full scale-[2.2] object-cover object-center opacity-95"
@@ -811,7 +811,7 @@ const EditorialCardSetTwo: React.FC<{config: ShowcaseConfig}> = ({config}) => (
           <article className={`${EDITORIAL_CARD_CLASS} bg-[#68B7BF]`}>
             <img
               src={config.setTwoPortraits[0]}
-              alt="Executive advisor smiling on LINK"
+              alt="Executive advisor smiling on LYNQQ"
               className="h-full w-full object-cover object-top"
               loading="lazy"
               draggable={false}
@@ -838,7 +838,7 @@ const EditorialCardSetTwo: React.FC<{config: ShowcaseConfig}> = ({config}) => (
           {/* Card 4 (Far right): Iridescent lavender pearl & glass sculpture */}
           <article className={`${EDITORIAL_CARD_CLASS} bg-[#9FB8EE]`}>
             <img
-              src="/assets/why-link-set2-sculpture.jpg"
+              src="/assets/why-lynqq-set2-sculpture.jpg"
               alt="Iridescent 3D glass wave sculpture"
               className="h-full w-full object-cover object-center"
               loading="lazy"
@@ -986,7 +986,7 @@ interface CrowdPeep {
 const randomRange = (min: number, max: number) => min + Math.random() * (max - min);
 
 /**
- * Section 9: Closing rounded card inviting visitors to drop confusion and join LINK,
+ * Section 9: Closing rounded card inviting visitors to drop confusion and join LYNQQ,
  * anchored by the live Open Peeps walking crowd canvas along the bottom edge.
  */
 const JoinCrowdSection: React.FC<{isDark: boolean; onJoin: () => void}> = ({
@@ -1280,7 +1280,7 @@ const JoinCrowdSection: React.FC<{isDark: boolean; onJoin: () => void}> = ({
           >
             Leave the confusion behind.
             <span className="mt-1 block text-[#0070FF] dark:text-[#60A5FA]">
-              Step in with LINK.
+              Step in with LYNQQ.
             </span>
           </h2>
 
@@ -1293,7 +1293,7 @@ const JoinCrowdSection: React.FC<{isDark: boolean; onJoin: () => void}> = ({
             onClick={onJoin}
             className="mt-8 inline-flex items-center justify-center rounded-full bg-[#0070FF] px-7 py-3.5 font-display text-[15px] font-semibold tracking-[-0.01em] text-white shadow-[0_14px_34px_rgba(0,112,255,0.32)] transition-all hover:-translate-y-0.5 hover:bg-[#005FE0] hover:shadow-[0_18px_40px_rgba(0,112,255,0.4)] active:translate-y-0 cursor-pointer"
           >
-            Join LINK now
+            Join LYNQQ now
           </button>
         </div>
 
@@ -1302,7 +1302,7 @@ const JoinCrowdSection: React.FC<{isDark: boolean; onJoin: () => void}> = ({
           <canvas
             id="crowd-canvas"
             ref={canvasRef}
-            aria-label="Animated crowd of people walking across LINK"
+            aria-label="Animated crowd of people walking across LYNQQ"
             className="block h-full w-full"
           />
         </div>
@@ -1335,7 +1335,7 @@ const FOOTER_COLUMNS: Array<{
     links: [
       {label: 'ADVICE SEEKERS', href: '#section-5'},
       {label: 'FOR MENTORS', href: '#section-7'},
-      {label: 'JOIN LINK', action: 'login'},
+      {label: 'JOIN LYNQQ', action: 'login'},
     ],
   },
   {
@@ -1360,7 +1360,7 @@ const FOOTER_SOCIALS: Array<{label: string; href: string}> = [
 /**
  * Full-bleed monumental architectural footer modeled after the reference layout:
  * 3 monospace uppercase columns left, 4 spread social links right, generous
- * atmospheric sky/cobalt wash, legal bar, and edge-to-edge LINK dot-matrix mark.
+ * atmospheric sky/cobalt wash, legal bar, and edge-to-edge LYNQQ dot-matrix mark.
  */
 const LandingFooter: React.FC<{isDark: boolean; onLogin: () => void}> = ({
   isDark,
@@ -1446,7 +1446,7 @@ const LandingFooter: React.FC<{isDark: boolean; onLogin: () => void}> = ({
         {/* Generous atmospheric breathing space matching the reference footer */}
         <div className="mt-24 flex flex-col gap-3 sm:mt-36 sm:flex-row sm:items-center sm:justify-between lg:mt-44">
           <p className="font-mono text-[11px] leading-none font-medium tracking-[0.08em] text-[#0A131A]/50 uppercase dark:text-white/55 sm:text-[12px]">
-            © {new Date().getFullYear()} LINK NETWORK INC. ALL RIGHTS RESERVED.
+            © {new Date().getFullYear()} LYNQQ. ALL RIGHTS RESERVED.
           </p>
 
           <div className="flex flex-wrap items-center gap-6 sm:gap-12 lg:gap-16">
@@ -1467,9 +1467,9 @@ const LandingFooter: React.FC<{isDark: boolean; onLogin: () => void}> = ({
           </div>
         </div>
 
-        {/* Monumental edge-to-edge LINK dot-matrix wordmark */}
+        {/* Monumental edge-to-edge LYNQQ dot-matrix wordmark */}
         <div className="mt-5 w-full sm:mt-7 lg:mt-8">
-          <LinkLogo
+          <LynqqLogo
             decorative
             className="block h-auto w-full select-none text-[#06090F] dark:text-white"
           />
@@ -1520,7 +1520,7 @@ const PhoneInHand: React.FC<{className?: string}> = ({className}) => {
 
       <img
         src="/Hand-img.png"
-        alt="Hand holding phone running the LINK app"
+        alt="Hand holding phone running the LYNQQ app"
         draggable={false}
         width={1086}
         height={1448}

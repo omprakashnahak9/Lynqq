@@ -76,6 +76,7 @@ authRouter.post(
 authRouter.post(
   '/resend-verification',
   emailLimiter,
-  authenticate,
+  verifyOrigin,
+  validate({ body: forgotPasswordSchema }),
   asyncHandler(authController.resendVerification),
 );

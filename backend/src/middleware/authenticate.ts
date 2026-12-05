@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { env } from '../config/env.js';
 import { User } from '../models/User.js';
 import { verifyAccessToken } from '../services/token.service.js';
 import { AppError } from '../utils/AppError.js';
@@ -16,7 +17,7 @@ export async function authenticate(
 
     const claims = await verifyAccessToken(header.slice(7).trim());
     const user = await User.findById(claims.userId)
-      .select('name email role tokenVersion')
+      .select('name email role tokenVersion emailVerified')
       .lean();
 
     if (!user) {
@@ -25,6 +26,16 @@ export async function authenticate(
 
     if (user.tokenVersion !== claims.tokenVersion) {
       throw AppError.unauthorized('Your session is no longer valid. Please log in again.');
+    }
+    if (user.role !== claims.role) {
+      throw AppError.unauthorized('Your account permissions have changed. Please log in again.');
+    }
+    if (env.REQUIRE_EMAIL_VERIFICATION && !user.emailVerified) {
+      throw new AppError(
+        403,
+        'EMAIL_NOT_VERIFIED',
+        'Please verify your email address before continuing.',
+      );
     }
 
     req.auth = claims;
@@ -47,7 +58,7 @@ export function requireRole(...roles: Array<'user' | 'mentor' | 'admin'>) {
       next(AppError.unauthorized());
       return;
     }
-    if (!roles.includes(req.auth.role)) {
+    if (!req.user || !roles.includes(req.user.role)) {
       next(AppError.forbidden());
       return;
     }

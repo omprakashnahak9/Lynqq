@@ -57,3 +57,13 @@ export function allCities(cities: LocationCities): string[] {
     a.localeCompare(b),
   );
 }
+
+/** Converts a country code (e.g. "US") into a regional-indicator flag emoji. */
+export function getCountryFlag(code: string): string {
+  const normalized = code.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(normalized)) return normalized;
+  return normalized
+    .split('')
+    .map((char) => String.fromCodePoint(127397 + (char.charCodeAt(0) - 65)))
+    .join('');
+}

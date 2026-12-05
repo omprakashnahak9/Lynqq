@@ -52,7 +52,8 @@ export const resetPasswordSchema = z
 
 export const verifyEmailSchema = z
   .object({
-    token: z.string().min(20).max(256),
+    email: emailSchema,
+    code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit verification code.'),
   })
   .strict();
 

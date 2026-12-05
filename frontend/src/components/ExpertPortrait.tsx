@@ -1,5 +1,5 @@
 import React from 'react';
-import type {PostMediaVariant, PortraitVariant} from '../data/linkCatalog';
+import type {PostMediaVariant, PortraitVariant} from '../data/lynqqCatalog';
 
 interface ExpertPortraitProps {
   variant: PortraitVariant;
@@ -194,7 +194,7 @@ export const PostShowcasePreview: React.FC<PostShowcasePreviewProps> = ({
           <div className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-[#0070FF]" />
             <span className="text-[11px] font-bold tracking-tight text-[#0A131A] dark:text-white">
-              LINK GUIDE
+              LYNQQ GUIDE
             </span>
           </div>
           <div className="flex items-center gap-2 text-[10px] font-medium text-slate-400">
@@ -212,7 +212,7 @@ export const PostShowcasePreview: React.FC<PostShowcasePreviewProps> = ({
             <p className="mt-1.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
               {subtitle}
             </p>
-            <span className="mt-3 inline-flex items-center px-3 py-1 rounded-full bg-[#0A131A] dark:bg-link-cta-gradient text-white dark:text-[#0A131A] text-[10px] font-semibold">
+            <span className="mt-3 inline-flex items-center px-3 py-1 rounded-full bg-[#0A131A] dark:bg-lynqq-cta-gradient text-white dark:text-[#0A131A] text-[10px] font-semibold">
               {variant === 'venture-deck'
                 ? 'Open Deck Notes'
                 : variant === 'design-system'

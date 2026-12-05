@@ -12,6 +12,7 @@ process.env.BCRYPT_COST = '10';
 process.env.LOG_LEVEL = 'silent';
 process.env.REQUIRE_EMAIL_VERIFICATION = 'false';
 process.env.FRONTEND_URL = 'http://localhost:3000';
+process.env.SMTP_HOST = '';
 // Keep the suite offline: an unset Cloudinary config makes the avatar endpoint
 // return 503 instead of attempting a real upload.
 process.env.CLOUDINARY_CLOUD_NAME = '';
@@ -32,7 +33,7 @@ function nextEmail(): string {
 function refreshCookieFrom(response: Response): string {
   const header = response.headers['set-cookie'];
   const cookies = Array.isArray(header) ? header : header ? [header] : [];
-  const line = cookies.find((cookie: string) => cookie.startsWith('link_rt='));
+  const line = cookies.find((cookie: string) => cookie.startsWith('lynqq_rt='));
   assert.ok(line, 'expected a refresh cookie');
   return line.split(';')[0]!;
 }
@@ -53,8 +54,8 @@ async function signup(agent = request.agent(app), email = nextEmail()) {
 }
 
 before(async () => {
-  mongod = await MongoMemoryServer.create({ instance: { dbName: 'link-test' } });
-  process.env.DATABASE_URL = mongod.getUri('link-test');
+  mongod = await MongoMemoryServer.create({ instance: { dbName: 'lynqq-test' } });
+  process.env.DATABASE_URL = mongod.getUri('lynqq-test');
 
   const database = await import('../src/config/database.js');
   const { createApp } = await import('../src/app.js');
@@ -91,6 +92,57 @@ describe('auth: signup', () => {
       .expect(200);
 
     assert.equal(me.body.data.user.email, email);
+  });
+
+  it('requires verification before issuing a session and keeps resend responses generic', async () => {
+    const { env } = await import('../src/config/env.js');
+    const previousRequirement = env.REQUIRE_EMAIL_VERIFICATION;
+    env.REQUIRE_EMAIL_VERIFICATION = true;
+    const email = nextEmail();
+
+    try {
+      const signupResponse = await request(app)
+        .post('/api/v1/auth/signup')
+        .send({ name: 'Alex Morgan', email, password, role: 'user' })
+        .expect(202);
+
+      assert.deepEqual(signupResponse.body.data, {
+        verificationRequired: true,
+        email,
+      });
+      assert.equal(signupResponse.body.data.accessToken, undefined);
+      assert.equal(signupResponse.headers['set-cookie'], undefined);
+
+      const { User } = await import('../src/models/User.js');
+      const { OneTimeToken } = await import('../src/models/OneTimeToken.js');
+      const user = await User.findOne({ email }).select('_id');
+      assert.ok(user);
+      const initialCodeCount = await OneTimeToken.countDocuments({
+        userId: user._id,
+        purpose: 'email_verification',
+      });
+
+      await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email, password })
+        .expect(403);
+
+      await request(app)
+        .post('/api/v1/auth/resend-verification')
+        .send({ email })
+        .expect(204);
+      await request(app)
+        .post('/api/v1/auth/resend-verification')
+        .send({ email: nextEmail() })
+        .expect(204);
+      assert.equal(
+        await OneTimeToken.countDocuments({ userId: user._id, purpose: 'email_verification' }),
+        initialCodeCount,
+        'resends during the cooldown must not issue another code',
+      );
+    } finally {
+      env.REQUIRE_EMAIL_VERIFICATION = previousRequirement;
+    }
   });
 
   it('rejects duplicate emails, weak passwords, and unknown fields', async () => {
@@ -203,6 +255,115 @@ describe('auth: refresh rotation', () => {
   });
 });
 
+describe('auth: enforced email verification', () => {
+  it('verifies a single-use email code and allows sign-in afterward', async () => {
+    const { env } = await import('../src/config/env.js');
+    const previousRequirement = env.REQUIRE_EMAIL_VERIFICATION;
+    env.REQUIRE_EMAIL_VERIFICATION = true;
+    const email = nextEmail();
+
+    try {
+      await request(app)
+        .post('/api/v1/auth/signup')
+        .send({ name: 'OTP Person', email, password, role: 'user' })
+        .expect(202);
+
+      const { User } = await import('../src/models/User.js');
+      const { createEmailVerificationCode } = await import('../src/services/token.service.js');
+      const user = await User.findOne({ email }).select('_id');
+      assert.ok(user);
+      const code = await createEmailVerificationCode({ userId: String(user._id), ip: null });
+      const wrongCode = `${code[0] === '0' ? '1' : '0'}${code.slice(1)}`;
+
+      await request(app)
+        .post('/api/v1/auth/verify-email')
+        .send({ email, code: 'not-a-code' })
+        .expect(422);
+
+      await request(app)
+        .post('/api/v1/auth/verify-email')
+        .send({ email, code: wrongCode })
+        .expect(400);
+
+      const verified = await request(app)
+        .post('/api/v1/auth/verify-email')
+        .send({ email, code })
+        .expect(200);
+      assert.equal(verified.body.data.user.emailVerified, true);
+      assert.ok(verified.body.data.accessToken);
+      await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${verified.body.data.accessToken}`)
+        .expect(200);
+
+      await request(app)
+        .post('/api/v1/auth/verify-email')
+        .send({ email, code })
+        .expect(400);
+      await request(app)
+        .post('/api/v1/auth/login')
+        .send({ email, password })
+        .expect(200);
+    } finally {
+      env.REQUIRE_EMAIL_VERIFICATION = previousRequirement;
+    }
+  });
+
+  it('locks a code after five incorrect attempts', async () => {
+    const { env } = await import('../src/config/env.js');
+    const previousRequirement = env.REQUIRE_EMAIL_VERIFICATION;
+    env.REQUIRE_EMAIL_VERIFICATION = true;
+    const email = nextEmail();
+
+    try {
+      await request(app)
+        .post('/api/v1/auth/signup')
+        .send({ name: 'OTP Person', email, password, role: 'user' })
+        .expect(202);
+
+      const { User } = await import('../src/models/User.js');
+      const { createEmailVerificationCode } = await import('../src/services/token.service.js');
+      const user = await User.findOne({ email }).select('_id');
+      assert.ok(user);
+      const code = await createEmailVerificationCode({ userId: String(user._id), ip: null });
+      const wrongCode = `${code[0] === '0' ? '1' : '0'}${code.slice(1)}`;
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await request(app)
+          .post('/api/v1/auth/verify-email')
+          .send({ email, code: wrongCode })
+          .expect(400);
+      }
+
+      await request(app)
+        .post('/api/v1/auth/verify-email')
+        .send({ email, code })
+        .expect(400);
+      const unverified = await User.findOne({ email }).lean();
+      assert.equal(unverified?.emailVerified, false);
+    } finally {
+      env.REQUIRE_EMAIL_VERIFICATION = previousRequirement;
+    }
+  });
+
+  it('blocks existing unverified access tokens and refresh sessions', async () => {
+    const { agent, token } = await signup();
+    const { env } = await import('../src/config/env.js');
+    const previousRequirement = env.REQUIRE_EMAIL_VERIFICATION;
+    env.REQUIRE_EMAIL_VERIFICATION = true;
+
+    try {
+      await agent
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(403);
+      await agent.post('/api/v1/auth/refresh').send({}).expect(403);
+    } finally {
+      env.REQUIRE_EMAIL_VERIFICATION = previousRequirement;
+    }
+  });
+});
+
 describe('users', () => {
   it('never exposes emails on public profiles', async () => {
     const { email, userId } = await signup();
@@ -282,5 +443,209 @@ describe('users', () => {
       .expect(422);
 
     assert.equal(response.body.error.code, 'VALIDATION_ERROR');
+  });
+});
+
+describe('professional applications', () => {
+  const application = {
+    roleTitle: 'Head of Product',
+    company: 'LYNQQ Labs',
+    sector: 'Product & AI',
+    experienceYears: '5–8 years',
+    hourlyRate: 300,
+    expertise: ['Product Strategy', 'Pricing & Packaging'],
+    availabilitySlots: ['Weekday Evenings'],
+    portfolioUrl: 'https://example.com/profile',
+    pitch: 'I have led product teams and coached founders through multiple launches.',
+  };
+
+  it('requires both verification documents before accepting submission', async () => {
+    const { agent, token } = await signup();
+    const response = await agent
+      .post('/api/v1/applications')
+      .set('Authorization', `Bearer ${token}`)
+      .field('application', JSON.stringify(application))
+      .expect(422);
+
+    assert.equal(response.body.error.code, 'VALIDATION_ERROR');
+    assert.match(response.body.error.message, /government ID and proof of role/i);
+    await agent
+      .get('/api/v1/applications/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(404);
+  });
+
+  it('reads the signed-in user’s persisted application and retains it if storage cleanup fails', async () => {
+    const { agent, token, userId } = await signup();
+    const { ProfessionalApplication } = await import('../src/models/ProfessionalApplication.js');
+    await ProfessionalApplication.create({
+      userId,
+      ...application,
+      headlineRole: 'Head of Product · LYNQQ Labs',
+      documents: [
+        {
+          id: 'gov_id',
+          label: 'Government-Issued ID',
+          required: true,
+          fileName: 'identity.pdf',
+          fileSize: '24 KB',
+          cloudinaryUrl: 'https://example.invalid/private-id',
+          cloudinaryPublicId: 'test/private-id',
+          cloudinaryResourceType: 'raw',
+          fileFormat: 'pdf',
+        },
+        {
+          id: 'role_proof',
+          label: 'Proof of Role or Experience',
+          required: true,
+          fileName: 'employment.pdf',
+          fileSize: '42 KB',
+          cloudinaryUrl: 'https://example.invalid/private-role-proof',
+          cloudinaryPublicId: 'test/private-role-proof',
+          cloudinaryResourceType: 'raw',
+          fileFormat: 'pdf',
+        },
+      ],
+    });
+
+    const auth = { Authorization: `Bearer ${token}` };
+    const response = await agent.get('/api/v1/applications/me').set(auth).expect(200);
+    assert.equal(response.body.data.application.roleTitle, application.roleTitle);
+    assert.equal(response.body.data.application.status, 'Pending Approval');
+    assert.equal(response.body.data.application.documents.length, 2);
+    assert.equal(
+      JSON.stringify(response.body).includes('example.invalid'),
+      false,
+      'private document URLs must not be exposed',
+    );
+
+    const withdraw = await agent.delete('/api/v1/applications/me').set(auth).expect(503);
+    assert.equal(withdraw.body.error.code, 'SERVICE_UNAVAILABLE');
+    await agent.get('/api/v1/applications/me').set(auth).expect(200);
+  });
+});
+
+describe('admin API', () => {
+  async function createAdminSession() {
+    const { User } = await import('../src/models/User.js');
+    const { signAccessToken } = await import('../src/services/token.service.js');
+    const admin = await User.create({
+      name: 'LYNQQ Admin',
+      email: nextEmail(),
+      provider: 'email',
+      role: 'admin',
+      emailVerified: true,
+    });
+    const token = await signAccessToken({
+      userId: String(admin._id),
+      role: 'admin',
+      tokenVersion: admin.tokenVersion,
+    });
+    return { token, userId: String(admin._id) };
+  }
+
+  it('protects the dashboard APIs from anonymous and regular user accounts', async () => {
+    await request(app).get('/api/v1/admin/overview').expect(401);
+    const { token } = await signup();
+    await request(app)
+      .get('/api/v1/admin/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+  });
+
+  it('rejects access tokens issued before an account role change', async () => {
+    const { token, userId } = await signup();
+    const { User } = await import('../src/models/User.js');
+    await User.updateOne({ _id: userId }, { $set: { role: 'admin' } });
+
+    await request(app)
+      .get('/api/v1/admin/overview')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+  });
+
+  it('returns paginated account details only to admins', async () => {
+    const { token } = await createAdminSession();
+    const auth = { Authorization: `Bearer ${token}` };
+
+    const overview = await request(app).get('/api/v1/admin/overview').set(auth).expect(200);
+    assert.ok(overview.body.data.userCount > 0);
+
+    const users = await request(app).get('/api/v1/admin/users?page=1&limit=10').set(auth).expect(200);
+    assert.equal(users.body.data.page, 1);
+    assert.equal(users.body.data.limit, 10);
+    assert.ok(users.body.data.items.some((user: { role: string }) => user.role === 'admin'));
+    assert.equal(JSON.stringify(users.body).includes('passwordHash'), false);
+  });
+
+  it('approves an application and promotes its applicant to mentor', async () => {
+    const { token, userId: reviewerId } = await createAdminSession();
+    const { userId: applicantId } = await signup();
+    const { ProfessionalApplication } = await import('../src/models/ProfessionalApplication.js');
+    const application = await ProfessionalApplication.create({
+      userId: applicantId,
+      roleTitle: 'Head of Product',
+      company: 'LYNQQ Labs',
+      headlineRole: 'Head of Product · LYNQQ Labs',
+      sector: 'Product & AI',
+      experienceYears: '5–8 years',
+      hourlyRate: 300,
+      expertise: ['Product Strategy'],
+      availabilitySlots: ['Weekday Evenings'],
+      portfolioUrl: '',
+      pitch: 'I have led product teams and coached founders through multiple launches.',
+      documents: [
+        {
+          id: 'gov_id',
+          label: 'Government-Issued ID',
+          required: true,
+          fileName: 'identity.pdf',
+          fileSize: '24 KB',
+          cloudinaryUrl: 'https://example.invalid/private-id',
+          cloudinaryPublicId: 'test/private-id',
+          cloudinaryResourceType: 'raw',
+          fileFormat: 'pdf',
+        },
+        {
+          id: 'role_proof',
+          label: 'Proof of Role or Experience',
+          required: true,
+          fileName: 'employment.pdf',
+          fileSize: '42 KB',
+          cloudinaryUrl: 'https://example.invalid/private-role-proof',
+          cloudinaryPublicId: 'test/private-role-proof',
+          cloudinaryResourceType: 'raw',
+          fileFormat: 'pdf',
+        },
+      ],
+    });
+
+    const auth = { Authorization: `Bearer ${token}` };
+    const list = await request(app).get('/api/v1/admin/applications').set(auth).expect(200);
+    const listed = list.body.data.items.find(
+      (item: { id: string }) => item.id === String(application._id),
+    );
+    assert.equal(listed.applicant.id, applicantId);
+    assert.equal(JSON.stringify(listed).includes('example.invalid'), false);
+
+    const reviewed = await request(app)
+      .patch(`/api/v1/admin/applications/${application._id}`)
+      .set(auth)
+      .send({ status: 'Approved' })
+      .expect(200);
+    assert.equal(reviewed.body.data.application.status, 'Approved');
+    assert.ok(reviewed.body.data.application.reviewedAt);
+
+    const { User } = await import('../src/models/User.js');
+    const applicant = await User.findById(applicantId).lean();
+    assert.equal(applicant?.role, 'mentor');
+    assert.equal(applicant?.tokenVersion, 1);
+    assert.notEqual(reviewerId, applicantId);
+
+    await request(app)
+      .patch(`/api/v1/admin/applications/${application._id}`)
+      .set(auth)
+      .send({ status: 'Rejected' })
+      .expect(409);
   });
 });

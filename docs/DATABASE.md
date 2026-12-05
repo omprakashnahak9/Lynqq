@@ -1,4 +1,4 @@
-# LINK — Database Documentation
+# LYNQQ — Database Documentation
 
 **Database:** MongoDB (managed)
 **Image Storage:** Cloudinary (uploads, transformations, CDN delivery)
@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-LINK uses **MongoDB** as its primary data store. Collections hold documents; relationships are expressed either by **embedding** (nested arrays/objects inside a document) or by **referencing** (storing foreign `_id`s). Image assets are stored in **Cloudinary** and only their URLs/metadata are persisted in MongoDB.
+LYNQQ uses **MongoDB** as its primary data store. Collections hold documents; relationships are expressed either by **embedding** (nested arrays/objects inside a document) or by **referencing** (storing foreign `_id`s). Image assets are stored in **Cloudinary** and only their URLs/metadata are persisted in MongoDB.
 
 ---
 
@@ -96,12 +96,15 @@ erDiagram
   "portfolioUrl": "string",
   "pitch": "string",
   "documents": [
-    { "id": "gov_id|role_proof|certifications", "label": "string", "required": "bool", "fileName": "string", "fileSize": "string", "cloudinaryUrl": "string" }
+    { "id": "gov_id|role_proof|certifications", "label": "string", "required": "bool", "fileName": "string", "fileSize": "string", "cloudinaryUrl": "private", "cloudinaryPublicId": "private", "cloudinaryResourceType": "image|raw", "fileFormat": "pdf|jpg|png|webp" }
   ],
   "status": "Pending Approval | Approved | Rejected",
-  "submittedAt": "date"
+  "submittedAt": "date",
+  "reviewedAt": "date|null",
+  "reviewedBy": "ref -> users._id|null"
 }
 ```
+Document storage fields are excluded from normal Mongoose queries and applicant API responses. The per-user application index enforces one submitted application at a time.
 
 ### `consultations`
 ```json
@@ -276,10 +279,10 @@ All user-uploaded images (avatars, application documents, insight media, mentor 
 Cloudinary URL transformations (resize, crop, format) are applied via URL parameters, e.g. `https://res.cloudinary.com/<cloud>/image/upload/w_200,h_200,c_fill/...`. No re-upload needed.
 
 ### Folders
-- `link/profile pictures`
-- `link/documents`
-- `link/insights`
-- `link/portraits`
+- `lynqq/profile pictures`
+- `lynqq/documents`
+- `lynqq/insights`
+- `lynqq/portraits`
 
 ---
 
@@ -302,4 +305,4 @@ Cloudinary URL transformations (resize, crop, format) are applied via URL parame
 
 ---
 
-*Database design for the LINK backend. Implementation pending.*
+*Database design for the LYNQQ backend. Implementation pending.*

@@ -4,44 +4,44 @@
 @theme {
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
-  --color-link-blue: #0070ff;
-  --color-link-ink: #0a131a;
+  --color-lynqq-blue: #0070ff;
+  --color-lynqq-ink: #0a131a;
 }
 
 :root {
   color-scheme: light;
-  --link-bg-base: #ffffff;
-  --link-fg: #0a131a;
-  --link-hero-top: #8ec0ff;
-  --link-hero-mid: #c8e1ff;
-  --link-hero-bottom: #8ec0ff;
-  --link-panel-bg: #f7f9fc;
-  --link-hero-gradient:
+  --lynqq-bg-base: #ffffff;
+  --lynqq-fg: #0a131a;
+  --lynqq-hero-top: #8ec0ff;
+  --lynqq-hero-mid: #c8e1ff;
+  --lynqq-hero-bottom: #8ec0ff;
+  --lynqq-panel-bg: #f7f9fc;
+  --lynqq-hero-gradient:
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.72) 0%, rgba(58, 128, 255, 0.34) 38%, rgba(255, 255, 255, 0) 76%),
     radial-gradient(95% 50% at 22% 4%, rgba(96, 165, 250, 0.58) 0%, rgba(147, 197, 253, 0.32) 42%, rgba(255, 255, 255, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(86, 152, 255, 0.45) 0%, rgba(155, 204, 255, 0.2) 45%, rgba(255, 255, 255, 0) 80%),
-    linear-gradient(180deg, var(--link-hero-top) 0%, var(--link-hero-mid) 24%, var(--link-bg-base) 46%, var(--link-bg-base) 74%, var(--link-hero-bottom) 95%, var(--link-hero-bottom) 100%);
-  --link-system-bar-color: var(--link-hero-top);
+    linear-gradient(180deg, var(--lynqq-hero-top) 0%, var(--lynqq-hero-mid) 24%, var(--lynqq-bg-base) 46%, var(--lynqq-bg-base) 74%, var(--lynqq-hero-bottom) 95%, var(--lynqq-hero-bottom) 100%);
+  --lynqq-system-bar-color: var(--lynqq-hero-top);
 }
 
 html.dark {
   color-scheme: dark;
-  --link-bg-base: #030408;
-  --link-fg: #ffffff;
-  --link-hero-top: #1648d8;
-  --link-hero-mid: #071952;
-  --link-hero-bottom: #1648d8;
-  --link-panel-bg: #07090e;
-  --link-hero-gradient:
+  --lynqq-bg-base: #030408;
+  --lynqq-fg: #ffffff;
+  --lynqq-hero-top: #1648d8;
+  --lynqq-hero-mid: #071952;
+  --lynqq-hero-bottom: #1648d8;
+  --lynqq-panel-bg: #07090e;
+  --lynqq-hero-gradient:
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.88) 0%, rgba(58, 128, 255, 0.48) 38%, rgba(10, 32, 108, 0) 76%),
     radial-gradient(95% 50% at 22% 4%, rgba(28, 88, 245, 0.92) 0%, rgba(14, 48, 168, 0.56) 42%, rgba(3, 4, 8, 0) 78%),
     radial-gradient(90% 34% at 45% 100%, rgba(18, 66, 205, 0.65) 0%, rgba(9, 32, 110, 0.28) 45%, rgba(3, 4, 8, 0) 80%),
-    linear-gradient(180deg, var(--link-hero-top) 0%, var(--link-hero-mid) 24%, var(--link-bg-base) 46%, var(--link-bg-base) 74%, var(--link-hero-bottom) 95%, var(--link-hero-bottom) 100%);
-  --link-system-bar-color: var(--link-hero-top);
+    linear-gradient(180deg, var(--lynqq-hero-top) 0%, var(--lynqq-hero-mid) 24%, var(--lynqq-bg-base) 46%, var(--lynqq-bg-base) 74%, var(--lynqq-hero-bottom) 95%, var(--lynqq-hero-bottom) 100%);
+  --lynqq-system-bar-color: var(--lynqq-hero-top);
 }
 
-html[data-link-surface="panel"] {
-  --link-system-bar-color: var(--link-panel-bg);
+html[data-lynqq-surface="panel"] {
+  --lynqq-system-bar-color: var(--lynqq-panel-bg);
 }
 
 @layer base {
@@ -59,12 +59,12 @@ html[data-link-surface="panel"] {
   html {
     min-height: 100%;
     font-family: var(--font-sans);
-    background-color: var(--link-bg-base);
-    background-image: var(--link-hero-gradient);
+    background-color: var(--lynqq-bg-base);
+    background-image: var(--lynqq-hero-gradient);
     background-attachment: fixed;
     background-repeat: no-repeat;
     background-size: 100% 100%;
-    color: var(--link-fg);
+    color: var(--lynqq-fg);
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
   }
@@ -87,8 +87,8 @@ html[data-link-surface="panel"] {
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    background-color: var(--link-bg-base);
-    background-image: var(--link-hero-gradient);
+    background-color: var(--lynqq-bg-base);
+    background-image: var(--lynqq-hero-gradient);
     background-repeat: no-repeat;
     background-size: 100% 100%;
   }
@@ -122,7 +122,7 @@ html[data-link-surface="panel"] {
 }
 
 /* Dark mode: Blue + Black atmospheric gradient anchored to viewport */
-@utility bg-link-hero-dark {
+@utility bg-lynqq-hero-dark {
   background-color: #030408;
   background-image:
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.88) 0%, rgba(58, 128, 255, 0.48) 38%, rgba(10, 32, 108, 0) 76%),
@@ -135,7 +135,7 @@ html[data-link-surface="panel"] {
 }
 
 /* Light mode: Exact same Blue gradient geometry with Black replaced by White */
-@utility bg-link-hero-light {
+@utility bg-lynqq-hero-light {
   background-color: #ffffff;
   background-image:
     radial-gradient(85% 46% at 88% 0%, rgba(126, 198, 255, 0.72) 0%, rgba(58, 128, 255, 0.34) 38%, rgba(255, 255, 255, 0) 76%),
@@ -147,7 +147,7 @@ html[data-link-surface="panel"] {
   background-size: 100% 100%;
 }
 
-@utility bg-link-cta-gradient {
+@utility bg-lynqq-cta-gradient {
   background-image: linear-gradient(95deg, #5b8cff 0%, #eef6ff 50%, #73ebff 100%);
 }
 

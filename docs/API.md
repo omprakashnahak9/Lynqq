@@ -1,12 +1,12 @@
-# LINK Backend API — Production Documentation
+# LYNQQ Backend API — Production Documentation
 
 **Version:** 1.0.0
-**Base URL (production):** `https://api.link.app`
-**Base URL (staging):** `https://staging-api.link.app`
+**Base URL (production):** `https://api.lynqq.space`
+**Base URL (staging):** `https://staging-api.lynqq.space`
 **Base URL (local):** `http://localhost:4000`
 **API prefix:** `/api/v1`
 
-> All endpoints are prefixed with `/api/v1`. Authentication uses a `Bearer` JWT in the `Authorization` header unless explicitly marked public. All request/response bodies are `application/json`. Timestamps are ISO-8601 UTC. IDs are UUID v4 strings. Money is a decimal number in the display currency (e.g. `240.00`).
+> All endpoints are prefixed with `/api/v1`. Authentication uses a `Bearer` JWT in the `Authorization` header unless explicitly marked public. Request/response bodies are `application/json` unless an endpoint says otherwise. Timestamps are ISO-8601 UTC. IDs are UUID v4 strings. Money is a decimal number in the display currency (e.g. `240.00`).
 
 ---
 
@@ -71,12 +71,14 @@
 - Login lockout: 10 failed attempts locks the account for 15 minutes (configurable).
 - Generic `Incorrect email or password.` for unknown emails and wrong passwords alike.
 - Password reset always returns `204`, even for unknown emails.
-- Email verification is available (`/auth/verify-email`); requiring it is controlled by `REQUIRE_EMAIL_VERIFICATION`.
+- Email verification uses single-use 6-digit codes (`/auth/verify-email`); codes expire after 10 minutes, allow at most five attempts, and can be resent after a 60-second cooldown.
 
 ### Roles
 - `user` — can browse experts, book consultations, message, like/bookmark insights.
 - `mentor` — everything a user can do, plus publish insights, manage bookings, view earnings/payouts, apply as professional.
 - `admin` — full access including application review and user management.
+
+Admin access uses the regular authenticated session and is restricted by role. Self-service signup does not allow the `admin` role.
 
 ### OAuth providers
 `google`, `apple`. Flow: client obtains `idToken` from provider, posts to `/api/v1/auth/oauth/:provider`.
@@ -140,7 +142,7 @@
 | `RATE_LIMITED` | 429 | Too many requests |
 | `ACCOUNT_LOCKED` | 423 | Too many failed logins; try again later |
 | `EMAIL_NOT_VERIFIED` | 403 | Email verification required before login |
-| `INVALID_TOKEN` | 400 | One-time link invalid, expired, or already used |
+| `INVALID_TOKEN` | 400 | One-time token or verification code invalid, expired, exhausted, or already used |
 | `SERVICE_UNAVAILABLE` | 503 | Optional integration (e.g. Cloudinary) not configured |
 | `UPLOAD_FAILED` | 502 | Storage provider rejected the upload |
 | `INTERNAL_ERROR` | 500 | Unexpected server error |
@@ -181,10 +183,10 @@ Readiness probe (DB + cache connectivity).
 
 ### Auth
 
-All `/auth/*` responses use the `{ "data": ... }` envelope. Refresh tokens are delivered as an `httpOnly` cookie named `link_rt`; they are never returned in the JSON body.
+All `/auth/*` responses use the `{ "data": ... }` envelope. Refresh tokens are delivered as an `httpOnly` cookie named `lynqq_rt`; they are never returned in the JSON body.
 
 #### `POST /api/v1/auth/signup`
-Create a new account and start a session.
+Create a new account.
 
 **Body**
 ```json
@@ -193,6 +195,14 @@ Create a new account and start a session.
 `role`: `user` | `mentor` (self-service admin signup is rejected).
 
 Password rules: 8–128 characters, at least one letter and one number.
+
+**Response 201** when `REQUIRE_EMAIL_VERIFICATION=false`: returns a session as shown below.
+
+**Response 202** when verification is required. A 6-digit code is sent to the email address:
+```json
+{ "data": { "verificationRequired": true, "email": "alex@example.com" } }
+```
+No access token or refresh cookie is issued until the user verifies the email and signs in.
 
 **Response 201**
 ```json
@@ -221,9 +231,9 @@ Password rules: 8–128 characters, at least one letter and one number.
   }
 }
 ```
-`Set-Cookie: link_rt=...; HttpOnly; Path=/api/v1/auth; SameSite=Lax; Max-Age=2592000`.
+`Set-Cookie: lynqq_rt=...; HttpOnly; Path=/api/v1/auth; SameSite=Lax; Max-Age=2592000`.
 
-**Errors:** `422 VALIDATION_ERROR`, `409 CONFLICT` (email already registered).
+**Errors:** `422 VALIDATION_ERROR`, `409 CONFLICT` (email already registered), `503 SERVICE_UNAVAILABLE` if the account was created but the code could not be delivered. In that case, sign in and request a new code after the resend cooldown.
 
 #### `POST /api/v1/auth/login`
 **Body** `{ "email", "password" }` → same response shape as signup.
@@ -234,7 +244,7 @@ Password rules: 8–128 characters, at least one letter and one number.
 `provider`: `google` | `apple`. **Body** `{ "idToken": "..." }` → same response shape. (Reserved; not enabled in this build.)
 
 #### `POST /api/v1/auth/refresh`
-Reads the `link_rt` cookie (or an optional `{ "refreshToken": "..." }` body field for non-browser clients), rotates it, and returns a fresh access token.
+Reads the `lynqq_rt` cookie (or an optional `{ "refreshToken": "..." }` body field for non-browser clients), rotates it, and returns a fresh access token.
 
 **Response 200**
 ```json
@@ -255,10 +265,10 @@ Auth required. Returns the current `AuthUser` as `{ "data": { "user": { ... } } 
 **Body** `{ "token", "password" }`. Consumes the one-time token, updates the password, revokes all sessions, and returns **204**.
 
 #### `POST /api/v1/auth/verify-email`
-**Body** `{ "token" }`. Marks the email verified and returns `{ "data": { "user": { ... } } }`.
+**Body** `{ "email": "alex@example.com", "code": "123456" }`. Marks the email verified and returns `{ "data": { "user": { ... } } }`. The code is single-use, expires after 10 minutes, and allows at most five attempts.
 
 #### `POST /api/v1/auth/resend-verification`
-Auth required. Sends a new 24-hour verification link. **204**. Rate limited.
+**Body** `{ "email": "alex@example.com" }`. Sends a new code when an unverified email account exists and the 60-second cooldown has elapsed. Returns **204** for both known and unknown addresses. Rate limited.
 
 ---
 
@@ -293,7 +303,7 @@ Auth required. Update own profile and onboarding answers.
 #### `POST /api/v1/users/me/avatar`
 Auth required. `multipart/form-data` with one `avatar` file (JPEG, PNG, or WebP; 5 MB max).
 
-Uploads to Cloudinary in the `link/profile pictures` folder as `user_<userId>` (512×512 face-cropped, auto quality/format). Replaces the user's previous photo, stores the secure URL in `avatarUrl`, and returns `{ "data": { "user": { ... } } }`.
+Uploads to Cloudinary in the `lynqq/profile pictures` folder as `user_<userId>` (512×512 face-cropped, auto quality/format). Replaces the user's previous photo, stores the secure URL in `avatarUrl`, and returns `{ "data": { "user": { ... } } }`.
 
 **Errors:** `400` missing file, `413` over 5 MB, `422` unsupported type, `503 SERVICE_UNAVAILABLE` when Cloudinary credentials are not configured, `429` rate limited (20/hour in production).
 
@@ -337,23 +347,23 @@ Paginated reviews.
 ### Professional Applications
 
 #### `POST /api/v1/applications`
-Auth required. Submit application to become a mentor.
+Auth required. Submit the completed six-step application as `multipart/form-data`. The `application` field is a JSON string containing `roleTitle`, `company`, `sector`, `experienceYears`, `hourlyRate`, `expertise[]`, `availabilitySlots[]`, `portfolioUrl`, and `pitch`. Attach files in the `gov_id` and `role_proof` fields; `certifications` is optional. Each file must be a PDF, JPEG, PNG, or WebP no larger than 10 MB. Documents are stored as authenticated Cloudinary assets; configure Cloudinary to enable submissions.
 
-**Body:** `ProfessionalApplication` (`roleTitle`, `company`, `headlineRole`, `sector`, `experienceYears`, `hourlyRate`, `expertise[]`, `availabilitySlots[]`, `portfolioUrl`, `pitch`, `documents[]`).
+The server derives `headlineRole`, document labels/metadata, status, and submission time. Applications are persisted per user; a second application conflicts until the existing one is withdrawn.
 
-**Response 201** `{ "data": { "application": { ..., "status": "Pending Approval", "submittedAt": "..." } } }`.
+**Response 201** `{ "data": { "application": { ..., "status": "Pending Approval", "submittedAt": "...", "documents": [{ "id": "gov_id", "label": "Government-Issued ID", "required": true, "fileName": "...", "fileSize": "..." }] } } }`. Private storage URLs are never returned to the applicant.
 
 #### `GET /api/v1/applications/me`
-Auth required. Own application or 404.
+Auth required. Returns the applicant's persisted application or 404.
 
 #### `DELETE /api/v1/applications/me`
-Auth required. Withdraw. **Response 204.**
+Auth required. Withdraw and remove the applicant's application record. **Response 204.**
 
-#### `GET /api/v1/applications` (admin)
-**Query:** `status` filter. Paginated.
+#### `GET /api/v1/applications` (admin; planned)
+Not implemented yet. The future endpoint will support a `status` filter and pagination.
 
-#### `PATCH /api/v1/applications/:id` (admin)
-**Body** `{ "status": "Approved" | "Rejected" }`.
+#### `PATCH /api/v1/applications/:id` (admin; planned)
+Not implemented yet. The future endpoint will accept `{ "status": "Approved" | "Rejected" }`.
 
 ---
 
@@ -508,7 +518,25 @@ Auth required. **Response 204.**
 ### Admin
 
 #### `GET /api/v1/admin/users`
-Admin only. Paginated users.
+Admin only. Returns paginated user details without credentials.
+
+**Query:** `page` (default 1), `limit` (default 50, maximum 100).
+
+#### `GET /api/v1/admin/overview`
+Admin only. Returns total users, total applications, and application counts by status.
+
+#### `GET /api/v1/admin/applications`
+Admin only. Returns paginated professional applications with applicant details and document metadata.
+
+**Query:** `page`, `limit`, optional `status` (`Pending Approval`, `Approved`, or `Rejected`).
+
+#### `GET /api/v1/admin/applications/:id/documents/:documentId`
+Admin only. Returns a signed, attachment download URL for a private application document. The URL expires after five minutes.
+
+#### `PATCH /api/v1/admin/applications/:id`
+Admin only. Review a pending application.
+
+**Body:** `{ "status": "Approved" | "Rejected" }`. An approved applicant's account is promoted to the `mentor` role. Reviewed applications cannot be changed through this endpoint.
 
 #### `GET /api/v1/admin/experts/pending`
 Admin only. Pending expert applications.
@@ -614,7 +642,7 @@ ClientThread: { clientId: string; clientName: string; clientInitials: string; cl
 
 ## Webhooks
 
-Outbound webhooks (HMAC-signed via `X-LINK-Signature`) for integrations:
+Outbound webhooks (HMAC-signed via `X-LYNQQ-Signature`) for integrations:
 
 | Event | Payload |
 |---|---|
@@ -667,4 +695,4 @@ Webhook endpoints are configured per partner in the admin console. Retries: 3 at
 
 ---
 
-*Maintained alongside the LINK frontend. Endpoints marked as planned are not yet implemented.*
+*Maintained alongside the LYNQQ frontend. Endpoints marked as planned are not yet implemented.*

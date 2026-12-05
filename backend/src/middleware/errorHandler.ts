@@ -51,7 +51,7 @@ export function errorHandler(
   } else if ((error as { name?: string })?.name === 'MulterError') {
     normalized =
       (error as { code?: string }).code === 'LIMIT_FILE_SIZE'
-        ? new AppError(413, 'VALIDATION_ERROR', 'Profile photos must be 5 MB or smaller.')
+        ? new AppError(413, 'VALIDATION_ERROR', 'Uploaded files exceed the allowed size limit.')
         : AppError.badRequest('Invalid file upload.');
   } else {
     normalized = new AppError(500, 'INTERNAL_ERROR', 'Something went wrong on our side.');

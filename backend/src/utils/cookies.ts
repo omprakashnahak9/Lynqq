@@ -1,7 +1,7 @@
 import type { CookieOptions, Request, Response } from 'express';
 import { env } from '../config/env.js';
 
-export const REFRESH_COOKIE_NAME = 'link_rt';
+export const REFRESH_COOKIE_NAME = 'lynqq_rt';
 export const REFRESH_COOKIE_PATH = '/api/v1/auth';
 
 function baseCookieOptions(): CookieOptions {

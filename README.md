@@ -1,4 +1,4 @@
-# LINK — Expert Mentorship Network
+# LYNQQ — Expert Mentorship Network
 
 A PWA connecting users with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.
 
@@ -30,7 +30,7 @@ Opens on http://localhost:4000.
 
 - Frontend: copy `frontend/.env.example` to `frontend/.env.local`; set `VITE_API_BASE_URL` only when the API is on a different origin.
 - Backend: copy `backend/.env.example` to `backend/.env`; set `DATABASE_URL` and a 32+ byte `ACCESS_TOKEN_SECRET`.
-- Profile photos: set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` from your Cloudinary dashboard. Without them the app still runs; photo uploads return a clear "not configured" error.
+- Profile photos and professional application documents: set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` from your Cloudinary dashboard. Without them the app still runs, but those uploads return a clear "not configured" error.
 
 Using MongoDB Atlas: put the `mongodb+srv://…` URI in `DATABASE_URL`, include the database name (`…/link?retryWrites=true…`), and allow your IP under Atlas **Network Access**. If the API fails to start with `querySrv ECONNREFUSED` on Windows, set `DNS_SERVERS=1.1.1.1,1.0.0.1` in `backend/.env` — some VPN/DNS setups make Node report `127.0.0.1` as its resolver.
 
@@ -58,6 +58,35 @@ Base path: `/api/v1`. Access tokens (15 min) are returned in the body and kept i
 | POST | `/api/v1/auth/resend-verification` |
 
 Full details: `docs/API.md` and `docs/DOCUMENTATION.md`.
+
+## Production email verification
+
+The backend sends single-use, 6-digit verification codes through SMTP. Codes expire after 10 minutes, allow at most five attempts, and have a 60-second resend cooldown. For Resend, verify a domain you control and configure SPF, DKIM, and DMARC in its dashboard. Set the SMTP connection in the backend deployment secrets:
+
+```env
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=resend
+SMTP_PASS=<Resend API key>
+MAIL_FROM="LYNQQ <auth@lynqq.space>"
+REQUIRE_EMAIL_VERIFICATION=true
+```
+
+Keep the API key only in backend deployment secrets; never commit it or put it in frontend environment variables. Production startup rejects required email verification without SMTP credentials. In this mode, signup returns a verification-pending response without a login session. Users enter the emailed code, then sign in. The resend endpoint returns the same response for known and unknown addresses.
+
+## Admin dashboard
+
+Open `/admin` and sign in with an administrator account. This route has no signup option and uses the existing account login; accounts without the admin role are signed back out.
+
+To grant admin access to an existing, email-verified account, run the following from a trusted operator environment with the backend's production `DATABASE_URL` configured:
+
+```bash
+cd backend
+npm run admin:promote -- admin@example.com --confirm
+```
+
+This updates the existing account's role and invalidates its active sessions. Never expose the production database credentials or use this command as part of public signup.
 
 ## Verify
 

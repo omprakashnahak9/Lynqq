@@ -23,6 +23,7 @@ export interface IUser {
   onboardingCompleted: boolean;
   emailVerified: boolean;
   emailVerifiedAt: Date | null;
+  emailVerificationLastSentAt: Date | null;
   failedLoginAttempts: number;
   lockedUntil: Date | null;
   lastLoginAt: Date | null;
@@ -99,6 +100,7 @@ const userSchema = new Schema<IUser>(
     onboardingCompleted: { type: Boolean, default: false },
     emailVerified: { type: Boolean, default: false },
     emailVerifiedAt: { type: Date, default: null },
+    emailVerificationLastSentAt: { type: Date, default: null, select: false },
     failedLoginAttempts: { type: Number, default: 0, min: 0 },
     lockedUntil: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },

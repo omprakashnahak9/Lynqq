@@ -4,9 +4,11 @@ import { logger } from '../config/logger.js';
 import { User, toPublicUser, type PublicUser, type UserRole } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { uploadAvatar as uploadAvatarToCloudinary } from './cloudinary.service.js';
-import { sendPasswordResetEmail, sendVerificationEmail } from './mail.service.js';
+import { sendPasswordResetEmail, sendVerificationCodeEmail } from './mail.service.js';
 import {
+  consumeEmailVerificationCode,
   consumeOneTimeToken,
+  createEmailVerificationCode,
   createOneTimeToken,
   issueRefreshToken,
   revokeAllRefreshTokens,
@@ -17,18 +19,65 @@ import {
 } from './token.service.js';
 
 const RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
-const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+const EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
 const GENERIC_LOGIN_ERROR = 'Incorrect email or password.';
 
 // Constant-cost compare when the account does not exist, so response timing
 // does not reveal whether an email is registered.
-const DUMMY_HASH = bcrypt.hashSync('link-timing-equalizer-value', env.BCRYPT_COST);
+const DUMMY_HASH = bcrypt.hashSync('lynqq-timing-equalizer-value', env.BCRYPT_COST);
 
 export interface AuthSession {
   user: PublicUser;
   accessToken: string;
   refreshToken: string;
   refreshExpiresAt: Date;
+}
+
+export interface SignupVerificationRequired {
+  verificationRequired: true;
+  email: string;
+}
+
+async function sendVerificationCode(
+  userId: string,
+  email: string,
+  ip: string | null,
+): Promise<boolean> {
+  const now = new Date();
+  const eligibleUser = await User.findOneAndUpdate(
+    {
+      _id: userId,
+      provider: 'email',
+      emailVerified: false,
+      $or: [
+        { emailVerificationLastSentAt: null },
+        {
+          emailVerificationLastSentAt: {
+            $lte: new Date(now.getTime() - EMAIL_VERIFICATION_RESEND_COOLDOWN_MS),
+          },
+        },
+      ],
+    },
+    { $set: { emailVerificationLastSentAt: now } },
+    { new: true },
+  )
+    .select('_id')
+    .lean();
+
+  if (!eligibleUser) return false;
+
+  const code = await createEmailVerificationCode({ userId, ip });
+  try {
+    await sendVerificationCodeEmail(email, code);
+  } catch (error) {
+    logger.error(
+      { err: error, userId },
+      'Verification code email delivery failed; user can request another code',
+    );
+    return false;
+  }
+
+  return true;
 }
 
 async function issueSessionForUser(
@@ -62,7 +111,7 @@ async function issueSessionForUser(
 export async function signup(
   input: { name: string; email: string; password: string; role: 'user' | 'mentor' },
   meta: RefreshMeta,
-): Promise<AuthSession> {
+): Promise<AuthSession | SignupVerificationRequired> {
   const email = input.email.trim().toLowerCase();
   const existing = await User.exists({ email });
   if (existing) {
@@ -88,15 +137,15 @@ export async function signup(
     throw error;
   }
 
-  // Verification is fire-and-forget: email outages must not block signup.
-  void createOneTimeToken({
-    userId: String(user._id),
-    purpose: 'email_verification',
-    ttlMs: VERIFY_TOKEN_TTL_MS,
-    ip: meta.ip,
-  })
-    .then((token) => sendVerificationEmail(user.email, token))
-    .catch((error) => logger.error({ err: error, userId: String(user._id) }, 'Verification email failed'));
+  if (env.REQUIRE_EMAIL_VERIFICATION) {
+    const codeSent = await sendVerificationCode(String(user._id), user.email, meta.ip);
+    if (!codeSent) {
+      throw AppError.serviceUnavailable(
+        'Your account was created, but the verification code could not be sent. Wait a minute, then sign in and request another code.',
+      );
+    }
+    return { verificationRequired: true, email: user.email };
+  }
 
   const publicUser = toPublicUser(user);
   return issueSessionForUser(publicUser.id, meta, {
@@ -186,6 +235,15 @@ export async function refreshSession(
     throw AppError.unauthorized('Account no longer exists.');
   }
 
+  if (env.REQUIRE_EMAIL_VERIFICATION && !user.emailVerified) {
+    await revokeAllRefreshTokens(rotated.userId);
+    throw new AppError(
+      403,
+      'EMAIL_NOT_VERIFIED',
+      'Please verify your email address before continuing.',
+    );
+  }
+
   const publicUser = toPublicUser(user);
   const accessToken = await signAccessToken({
     userId: publicUser.id,
@@ -226,7 +284,11 @@ export async function requestPasswordReset(email: string, ip: string | null): Pr
     ip,
   });
 
-  await sendPasswordResetEmail(user.email, token);
+  try {
+    await sendPasswordResetEmail(user.email, token);
+  } catch {
+    // Keep password-reset responses indistinguishable for known and unknown emails.
+  }
 }
 
 export async function resetPassword(token: string, newPassword: string): Promise<void> {
@@ -250,39 +312,42 @@ export async function resetPassword(token: string, newPassword: string): Promise
   await revokeAllRefreshTokens(userId);
 }
 
-export async function verifyEmail(token: string): Promise<PublicUser> {
-  const userId = await consumeOneTimeToken(token, 'email_verification');
+export async function verifyEmail(
+  email: string,
+  code: string,
+  meta: RefreshMeta,
+): Promise<AuthSession> {
+  const user = await User.findOne({ email: email.trim().toLowerCase() }).select(
+    '_id provider emailVerified',
+  );
+  if (!user || user.provider !== 'email' || user.emailVerified) {
+    throw AppError.invalidToken('The verification code is invalid or expired.');
+  }
 
-  const user = await User.findByIdAndUpdate(
-    userId,
+  await consumeEmailVerificationCode(String(user._id), code);
+  const verifiedUser = await User.findOneAndUpdate(
+    { _id: user._id, emailVerified: false },
     { $set: { emailVerified: true, emailVerifiedAt: new Date() } },
     { new: true },
   );
 
-  if (!user) {
-    throw AppError.invalidToken();
+  if (!verifiedUser) {
+    throw AppError.invalidToken('The verification code is invalid or expired.');
   }
 
-  return toPublicUser(user);
+  // Verifying proves ownership of the email address, so sign the user in
+  // immediately instead of bouncing them back to the login form.
+  const publicUser = toPublicUser(verifiedUser);
+  return issueSessionForUser(publicUser.id, meta, {
+    tokenVersion: verifiedUser.tokenVersion,
+    user: publicUser,
+  });
 }
 
-export async function resendVerificationEmail(userId: string, ip: string | null): Promise<void> {
-  const user = await User.findById(userId);
-  if (!user) {
-    throw AppError.unauthorized('Account no longer exists.');
-  }
-  if (user.emailVerified) {
-    throw AppError.conflict('This email address is already verified.');
-  }
-
-  const token = await createOneTimeToken({
-    userId: String(user._id),
-    purpose: 'email_verification',
-    ttlMs: VERIFY_TOKEN_TTL_MS,
-    ip,
-  });
-
-  await sendVerificationEmail(user.email, token);
+export async function resendVerificationEmail(email: string, ip: string | null): Promise<void> {
+  const user = await User.findOne({ email: email.trim().toLowerCase() }).select('_id email');
+  if (!user || user.provider !== 'email' || user.emailVerified) return;
+  await sendVerificationCode(String(user._id), user.email, ip);
 }
 
 const ONBOARDING_KEYS = ['persona', 'industries', 'topics', 'language', 'location'] as const;

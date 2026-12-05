@@ -1,4 +1,4 @@
-# LINK Backend
+# LYNQQ Backend
 
 Express + TypeScript REST API backed by MongoDB Atlas. Deploy independently from the frontend.
 

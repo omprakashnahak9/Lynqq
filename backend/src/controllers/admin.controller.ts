@@ -1,0 +1,42 @@
+import type { Request, Response } from 'express';
+import * as adminService from '../services/admin.service.js';
+import { sendData } from '../utils/http.js';
+import {
+  adminApplicationsQuerySchema,
+  adminUsersQuerySchema,
+  applicationDocumentParamsSchema,
+  applicationIdParamsSchema,
+  applicationReviewSchema,
+} from '../validators/admin.validators.js';
+
+export async function overview(_req: Request, res: Response): Promise<void> {
+  sendData(res, await adminService.getOverview());
+}
+
+export async function users(req: Request, res: Response): Promise<void> {
+  sendData(res, await adminService.listUsers(adminUsersQuerySchema.parse(req.query)));
+}
+
+export async function applications(req: Request, res: Response): Promise<void> {
+  sendData(
+    res,
+    await adminService.listApplications(adminApplicationsQuerySchema.parse(req.query)),
+  );
+}
+
+export async function reviewApplication(req: Request, res: Response): Promise<void> {
+  const { status } = applicationReviewSchema.parse(req.body);
+  const { id } = applicationIdParamsSchema.parse(req.params);
+  const application = await adminService.reviewApplication(
+    id,
+    req.auth!.userId,
+    status,
+  );
+  sendData(res, { application });
+}
+
+export async function applicationDocument(req: Request, res: Response): Promise<void> {
+  const { id, documentId } = applicationDocumentParamsSchema.parse(req.params);
+  const download = await adminService.getApplicationDocument(id, documentId);
+  sendData(res, download);
+}

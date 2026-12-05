@@ -15,8 +15,8 @@ import {
   Upload,
 } from 'lucide-react';
 import type {ThemeMode} from '../App';
-import type {Sector} from '../data/linkCatalog';
-import {LinkLogo} from './LinkLogo';
+import type {Sector} from '../data/lynqqCatalog';
+import {LynqqLogo} from './LynqqLogo';
 
 export type DocumentSlotId = 'gov_id' | 'role_proof' | 'certifications';
 
@@ -40,7 +40,7 @@ export interface ProfessionalApplication {
   portfolioUrl: string;
   pitch: string;
   documents: UploadedApplicationDocument[];
-  status: 'Pending Approval';
+  status: 'Pending Approval' | 'Approved' | 'Rejected';
   submittedAt: string;
 }
 
@@ -51,8 +51,12 @@ interface ApplyProfessionalScreenProps {
   userName: string;
   defaultRole: string;
   existingApplication: ProfessionalApplication | null;
-  onSubmit: (application: ProfessionalApplication) => void;
-  onWithdraw: () => void;
+  onSubmit: (
+    application: ProfessionalApplication,
+    documentFiles: Partial<Record<DocumentSlotId, File>>,
+  ) => Promise<void>;
+  onWithdraw: () => Promise<void>;
+  applicationError?: string | null;
   onClose: () => void;
 }
 
@@ -150,6 +154,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
   existingApplication,
   onSubmit,
   onWithdraw,
+  applicationError,
   onClose,
 }) => {
   const isDark = theme === 'dark';
@@ -187,8 +192,10 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
     return initial;
   });
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const fileInputRefs = useRef<Partial<Record<DocumentSlotId, HTMLInputElement | null>>>({});
+  const documentFiles = useRef<Partial<Record<DocumentSlotId, File>>>({});
 
   // Sync view when reopened
   useEffect(() => {
@@ -215,6 +222,10 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       setStep(1);
     }
   }, [isOpen, existingApplication, defaultRole]);
+
+  useEffect(() => {
+    if (isOpen && applicationError) setErrorMsg(applicationError);
+  }, [applicationError, isOpen]);
 
   // Close on Escape
   useEffect(() => {
@@ -288,6 +299,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       event.target.value = '';
       return;
     }
+    documentFiles.current[req.id] = file;
     setDocumentsMap((prev) => ({
       ...prev,
       [req.id]: {
@@ -303,6 +315,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
 
   const handleRemoveDocument = (slotId: DocumentSlotId) => {
     setErrorMsg('');
+    delete documentFiles.current[slotId];
     setDocumentsMap((prev) => {
       const copy = {...prev};
       delete copy[slotId];
@@ -373,7 +386,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
     }
   };
 
-  const handleSubmitApplication = () => {
+  const handleSubmitApplication = async () => {
     setErrorMsg('');
     const application: ProfessionalApplication = {
       roleTitle: roleTitle.trim(),
@@ -390,14 +403,30 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       status: 'Pending Approval',
       submittedAt: 'Just now',
     };
-    onSubmit(application);
-    setStep(STATUS_STEP);
+    setIsSaving(true);
+    try {
+      await onSubmit(application, { ...documentFiles.current });
+      setStep(STATUS_STEP);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not submit your application.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleWithdrawAndEdit = () => {
-    onWithdraw();
+  const handleWithdrawAndEdit = async () => {
     setErrorMsg('');
-    setStep(2);
+    setIsSaving(true);
+    try {
+      await onWithdraw();
+      documentFiles.current = {};
+      setDocumentsMap({});
+      setStep(2);
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not withdraw your application.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const inputSurfaceClass = isDark
@@ -415,7 +444,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       : 'bg-white border border-[#0A131A]/30 text-[#0A131A] hover:bg-slate-50 hover:border-[#0A131A]/65 shadow-xs';
   };
 
-  const primaryCtaClass = `w-full min-h-[48px] sm:min-h-[52px] rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer ${
+  const primaryCtaClass = `w-full min-h-[48px] sm:min-h-[52px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer ${
     isDark
       ? 'shadow-[0_6px_26px_rgba(115,235,255,0.25)]'
       : 'border border-[#0A131A]/45 shadow-[0_6px_20px_rgba(10,19,26,0.12)]'
@@ -440,7 +469,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       aria-modal="true"
       aria-label="Apply as a Professional"
       className={`safe-top fixed inset-0 z-[60] w-full flex flex-col overflow-hidden transition-colors duration-200 ${
-        isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+        isDark ? 'bg-lynqq-hero-dark text-white' : 'bg-lynqq-hero-light text-[#0A131A]'
       }`}
     >
       {/* Top Bar */}
@@ -512,7 +541,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                   key={idx}
                   className={`h-1 rounded-full transition-all duration-200 ${
                     filled
-                      ? 'bg-link-cta-gradient'
+                      ? 'bg-lynqq-cta-gradient'
                       : isDark
                         ? 'bg-white/15'
                         : 'bg-[#0A131A]/15'
@@ -531,7 +560,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
           {step === 1 && (
             <div className="w-full flex flex-col items-center text-center">
               <div className="mb-6">
-                <LinkLogo
+                <LynqqLogo
                   className={`h-7 sm:h-8 w-auto ${
                     isDark ? 'text-white' : 'text-[#0A131A]'
                   }`}
@@ -548,7 +577,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                   aria-hidden="true"
                 />
                 <div
-                  className={`w-12 h-12 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center ${
+                  className={`w-12 h-12 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center ${
                     isDark ? 'shadow-[0_6px_22px_rgba(115,235,255,0.28)]' : 'border border-[#0A131A]/35'
                   }`}
                 >
@@ -569,7 +598,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                   isDark ? 'text-white/75' : 'text-[#0A131A]/75'
                 }`}
               >
-                Apply to host 1-on-1 consultations, publish high-signal insights, and receive payouts in Rs via LINK Wallet.
+                Apply to host 1-on-1 consultations, publish high-signal insights, and receive payouts in Rs via LYNQQ Wallet.
               </p>
 
               <div
@@ -980,7 +1009,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                     isDark ? 'text-white/70' : 'text-[#0A131A]/70'
                   }`}
                 >
-                  Share your public profile and describe how you help members on LINK.
+                  Share your public profile and describe how you help members on LYNQQ.
                 </p>
               </div>
 
@@ -1104,7 +1133,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                           <div
                             className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 mt-0.5 ${
                               uploaded
-                                ? 'bg-link-cta-gradient text-[#0A131A]'
+                                ? 'bg-lynqq-cta-gradient text-[#0A131A]'
                                 : isDark
                                   ? 'bg-white/[0.08] text-white/75'
                                   : 'bg-slate-100 text-[#0A131A]/70'
@@ -1209,7 +1238,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Documents are encrypted and used only for LINK identity verification.</span>
+                <span>Documents are stored as private files and used only for LYNQQ identity verification.</span>
               </p>
             </div>
           )}
@@ -1444,6 +1473,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       <footer className="w-full max-w-[460px] mx-auto px-5 sm:px-6 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] shrink-0 space-y-2">
         <button
           type="button"
+          disabled={isSaving}
           onClick={
             step === 6
               ? handleSubmitApplication
@@ -1453,12 +1483,13 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
           }
           className={primaryCtaClass}
         >
-          {ctaLabel}
+          {isSaving ? (step === STATUS_STEP ? 'Withdrawing...' : 'Submitting...') : ctaLabel}
         </button>
 
         {step === STATUS_STEP && (
           <button
             type="button"
+            disabled={isSaving}
             onClick={handleWithdrawAndEdit}
             className={`w-full min-h-[44px] rounded-full text-xs font-semibold transition-colors cursor-pointer ${
               isDark

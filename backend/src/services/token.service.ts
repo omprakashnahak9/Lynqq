@@ -1,4 +1,11 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { env } from '../config/env.js';
 import { RefreshToken } from '../models/RefreshToken.js';
@@ -6,9 +13,12 @@ import { OneTimeToken, type OneTimeTokenPurpose } from '../models/OneTimeToken.j
 import type { UserRole } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 
-const ACCESS_TOKEN_ISSUER = 'link-api';
-const ACCESS_TOKEN_AUDIENCE = 'link-app';
+const ACCESS_TOKEN_ISSUER = 'lynqq-api';
+const ACCESS_TOKEN_AUDIENCE = 'lynqq-app';
+const EMAIL_VERIFICATION_PURPOSE = 'email_verification';
+const EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS = 5;
 const secretKey = new TextEncoder().encode(env.accessTokenSecret);
+export const EMAIL_VERIFICATION_CODE_TTL_MS = 10 * 60 * 1000;
 
 export interface AccessTokenClaims {
   userId: string;
@@ -24,6 +34,12 @@ export interface RefreshMeta {
 
 export function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex');
+}
+
+function hashEmailVerificationCode(userId: string, code: string, salt: string): string {
+  return createHmac('sha256', env.accessTokenSecret)
+    .update(`${EMAIL_VERIFICATION_PURPOSE}:${userId}:${salt}:${code}`)
+    .digest('hex');
 }
 
 export async function signAccessToken(params: {
@@ -206,6 +222,80 @@ export async function createOneTimeToken(params: {
   });
 
   return token;
+}
+
+export async function createEmailVerificationCode(params: {
+  userId: string;
+  ip: string | null;
+}): Promise<string> {
+  const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+  const codeSalt = randomBytes(16).toString('hex');
+  const now = new Date();
+
+  await OneTimeToken.updateMany(
+    { userId: params.userId, purpose: EMAIL_VERIFICATION_PURPOSE, usedAt: null },
+    { $set: { usedAt: now } },
+  );
+  await OneTimeToken.create({
+    userId: params.userId,
+    tokenHash: hashEmailVerificationCode(params.userId, code, codeSalt),
+    codeSalt,
+    purpose: EMAIL_VERIFICATION_PURPOSE,
+    expiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_CODE_TTL_MS),
+    usedAt: null,
+    attempts: 0,
+    requestedByIp: params.ip,
+  });
+
+  return code;
+}
+
+export async function consumeEmailVerificationCode(
+  userId: string,
+  code: string,
+): Promise<void> {
+  const now = new Date();
+  const record = await OneTimeToken.findOne(
+    {
+      userId,
+      purpose: EMAIL_VERIFICATION_PURPOSE,
+      usedAt: null,
+      expiresAt: { $gt: now },
+      attempts: { $lt: EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS },
+    },
+  ).sort({ createdAt: -1 });
+
+  if (!record) {
+    throw AppError.invalidToken('The verification code is invalid or expired.');
+  }
+
+  const expectedHash = hashEmailVerificationCode(userId, code, record.codeSalt ?? '');
+  const expectedBuffer = Buffer.from(expectedHash, 'hex');
+  const actualBuffer = Buffer.from(record.tokenHash, 'hex');
+  const codeMatches =
+    expectedBuffer.length === actualBuffer.length &&
+    timingSafeEqual(expectedBuffer, actualBuffer);
+  if (!codeMatches) {
+    await OneTimeToken.updateOne(
+      { _id: record._id, usedAt: null, attempts: { $lt: EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS } },
+      { $inc: { attempts: 1 } },
+    );
+    throw AppError.invalidToken('The verification code is invalid or expired.');
+  }
+
+  const consumed = await OneTimeToken.findOneAndUpdate(
+    {
+      _id: record._id,
+      usedAt: null,
+      expiresAt: { $gt: now },
+      attempts: { $lt: EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS },
+    },
+    { $set: { usedAt: now } },
+    { new: true },
+  );
+  if (!consumed) {
+    throw AppError.invalidToken('The verification code is invalid or expired.');
+  }
 }
 
 export async function consumeOneTimeToken(

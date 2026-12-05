@@ -11,18 +11,19 @@ import {
   PostSignupOnboarding,
   type OnboardingProfile,
 } from './components/PostSignupOnboarding';
-import {LinkWorkspace} from './components/LinkWorkspace';
+import {LynqqWorkspace} from './components/LynqqWorkspace';
 import {MentorWorkspace} from './components/MentorWorkspace';
+import {AdminDashboard} from './components/AdminDashboard';
 import {OfflineIndicator} from './components/OfflineIndicator';
 import {isRunningAsInstalledPWA} from './hooks/usePWAInstall';
 import {AuthProvider, useAuth} from './auth/AuthContext';
 
 export type ThemeMode = 'dark' | 'light';
-type AppScreen = 'landing' | 'welcome' | 'auth' | 'onboarding' | 'workspace';
+type AppScreen = 'landing' | 'welcome' | 'auth' | 'onboarding' | 'workspace' | 'admin';
 
 function syncSystemBarMeta(theme: ThemeMode) {
   const root = document.documentElement;
-  const barColor = getComputedStyle(root).getPropertyValue('--link-system-bar-color').trim();
+  const barColor = getComputedStyle(root).getPropertyValue('--lynqq-system-bar-color').trim();
   const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (themeMeta && barColor) {
     themeMeta.setAttribute('content', barColor);
@@ -35,9 +36,10 @@ function syncSystemBarMeta(theme: ThemeMode) {
 
 function resolveInitialScreen(): AppScreen {
   if (typeof window !== 'undefined') {
+    if (window.location.pathname.replace(/\/+$/, '') === '/admin') return 'admin';
     const params = new URLSearchParams(window.location.search);
-    // Reset and verification links open the auth screen. The provider strips
-    // these params after mount so they never linger in browser history.
+    // Auth links open the auth screen; the provider strips their tokens after
+    // mount so they never linger in browser history.
     if (params.has('resetToken') || params.has('verifyEmail')) return 'auth';
   }
   return isRunningAsInstalledPWA() ? 'welcome' : 'landing';
@@ -60,6 +62,8 @@ function AppShell() {
     logout,
     forgotPassword,
     resetPassword,
+    resendVerificationEmail,
+    verifyEmail,
     updateProfile,
     uploadAvatar,
   } = useAuth();
@@ -79,7 +83,9 @@ function AppShell() {
   const [onboardingProfile, setOnboardingProfile] = useState<OnboardingProfile | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem('link-theme');
+      const saved =
+        window.localStorage.getItem('lynqq-theme') ??
+        window.localStorage.getItem('link-theme');
       if (saved === 'light' || saved === 'dark') return saved;
     }
     return 'dark';
@@ -91,10 +97,15 @@ function AppShell() {
   useEffect(() => {
     if (status === 'loading' || bootstrapped.current) return;
     bootstrapped.current = true;
-    if (status === 'authenticated' && isPWA) {
-      setScreen('workspace');
+    if (status === 'authenticated' && isPWA && screen !== 'admin') {
+      if (user?.role === 'admin') {
+        window.history.replaceState({}, '', '/admin');
+        setScreen('admin');
+      } else {
+        setScreen(user?.onboardingCompleted ? 'workspace' : 'onboarding');
+      }
     }
-  }, [status, isPWA]);
+  }, [status, isPWA, screen, user?.role, user?.onboardingCompleted]);
 
   // Restore personalization from the server after login/refresh.
   useEffect(() => {
@@ -114,14 +125,14 @@ function AppShell() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', theme === 'dark');
-    window.localStorage.setItem('link-theme', theme);
+    window.localStorage.setItem('lynqq-theme', theme);
     if (screen === 'landing') {
       root.style.setProperty(
-        '--link-system-bar-color',
+        '--lynqq-system-bar-color',
         theme === 'dark' ? '#030408' : '#F4F7FC'
       );
     } else {
-      root.style.removeProperty('--link-system-bar-color');
+      root.style.removeProperty('--lynqq-system-bar-color');
     }
     syncSystemBarMeta(theme);
 
@@ -130,7 +141,7 @@ function AppShell() {
     });
     observer.observe(root, {
       attributes: true,
-      attributeFilter: ['class', 'data-link-surface'],
+      attributeFilter: ['class', 'data-lynqq-surface'],
     });
 
     return () => observer.disconnect();
@@ -146,6 +157,39 @@ function AppShell() {
     setScreen('auth');
   };
 
+  const handleAdminSignOut = () => {
+    void logout();
+    setOnboardingProfile(null);
+    setScreen('admin');
+  };
+
+  const openAdminDashboard = () => {
+    if (window.location.pathname.replace(/\/+$/, '') !== '/admin') {
+      window.history.pushState({}, '', '/admin');
+    }
+    setScreen('admin');
+  };
+
+  // Authenticated users who have not finished onboarding must be sent back to
+  // it, even if they arrive through the landing page or an installed launch.
+  const continueAfterAuth = (anonymousScreen: AppScreen) => {
+    if (user?.role === 'admin') {
+      openAdminDashboard();
+      return;
+    }
+    if (user) {
+      setScreen(user.onboardingCompleted ? 'workspace' : 'onboarding');
+      return;
+    }
+    setScreen(anonymousScreen);
+  };
+
+  useEffect(() => {
+    const handlePopState = () => setScreen(resolveInitialScreen());
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   if (status === 'loading' && screen !== 'landing') {
     return (
       <div
@@ -154,7 +198,7 @@ function AppShell() {
         }`}
       >
         <div className="flex flex-col items-center gap-3">
-          <span className="font-display text-2xl font-bold tracking-tight">LINK</span>
+          <span className="font-display text-2xl font-bold tracking-tight">LYNQQ</span>
           <span
             className={`text-xs ${theme === 'dark' ? 'text-white/60' : 'text-[#0A131A]/60'}`}
           >
@@ -171,31 +215,53 @@ function AppShell() {
         <LandingPage
           theme={theme}
           onToggleTheme={toggleTheme}
-          onLogin={() => setScreen(user ? 'workspace' : 'welcome')}
-          onInstalled={() => setScreen(user ? 'workspace' : 'welcome')}
+          onLogin={() => continueAfterAuth('welcome')}
+          onInstalled={() => continueAfterAuth('welcome')}
         />
       )}
 
       {screen === 'welcome' && (
         <WelcomeOnboarding
-          onContinue={() => setScreen(user ? 'workspace' : 'auth')}
+          onContinue={() => continueAfterAuth('auth')}
           onBackToLanding={!isPWA ? () => setScreen('landing') : undefined}
           theme={theme}
           onToggleTheme={toggleTheme}
         />
       )}
 
-      {screen === 'auth' && (
+      {(screen === 'auth' || (screen === 'admin' && !user)) && (
         <AuthScreen
           theme={theme}
+          adminOnly={screen === 'admin'}
           onToggleTheme={toggleTheme}
-          onBack={() => setScreen('welcome')}
+          onBack={() => {
+            if (screen === 'admin') {
+              window.history.replaceState({}, '', '/');
+              setScreen('landing');
+            } else {
+              setScreen('welcome');
+            }
+          }}
           onLogin={login}
           onSignup={signup}
+          onResendVerificationEmail={resendVerificationEmail}
+          onVerifyEmail={verifyEmail}
           onForgotPassword={forgotPassword}
           onResetPassword={resetPassword}
-          onAuthenticated={(_authUser, isNewAccount) => {
-            setScreen(isNewAccount ? 'onboarding' : 'workspace');
+          onAuthenticated={async (authenticatedUser, isNewAccount) => {
+            if (screen === 'admin' && authenticatedUser.role !== 'admin') {
+              await logout();
+              throw new Error('This account does not have administrator access.');
+            }
+            if (authenticatedUser.role === 'admin') {
+              openAdminDashboard();
+              return;
+            }
+            setScreen(
+              isNewAccount || !authenticatedUser.onboardingCompleted
+                ? 'onboarding'
+                : 'workspace',
+            );
           }}
         />
       )}
@@ -250,7 +316,7 @@ function AppShell() {
             onToggleTheme={toggleTheme}
           />
         ) : (
-          <LinkWorkspace
+          <LynqqWorkspace
             user={user}
             onboardingProfile={onboardingProfile}
             onBackToWelcome={() => setScreen('welcome')}
@@ -259,6 +325,28 @@ function AppShell() {
             onToggleTheme={toggleTheme}
           />
         ))}
+
+      {screen === 'admin' && user?.role === 'admin' && (
+        <AdminDashboard theme={theme} onSignOut={handleAdminSignOut} />
+      )}
+
+      {screen === 'admin' && user && user.role !== 'admin' && (
+        <main className="flex min-h-[100dvh] items-center justify-center px-6 text-center">
+          <div className="max-w-md">
+            <h1 className="font-display text-3xl font-bold">Admin access required</h1>
+            <p className="mt-3 text-sm text-current/65">
+              This dashboard is available only to accounts with the admin role.
+            </p>
+            <button
+              type="button"
+              onClick={handleAdminSignOut}
+              className="mt-6 min-h-11 rounded-full bg-lynqq-cta-gradient px-5 text-sm font-semibold text-[#0A131A]"
+            >
+              Sign out and use another account
+            </button>
+          </div>
+        </main>
+      )}
 
       <OfflineIndicator />
     </>

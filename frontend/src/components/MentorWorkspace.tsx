@@ -39,11 +39,11 @@ import {
   INITIAL_POSTS,
   InsightPost,
   Sector,
-} from '../data/linkCatalog';
+} from '../data/lynqqCatalog';
 import type {ThemeMode} from '../App';
 import type {AuthUser} from './AuthScreen';
 import {ExpertPortrait} from './ExpertPortrait';
-import {LinkLogo} from './LinkLogo';
+import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 import {WithdrawScreen} from './WithdrawScreen';
 import {EarningsScreen} from './EarningsScreen';
@@ -308,12 +308,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (hasPanelOverlay) {
-      root.dataset.linkSurface = 'panel';
+      root.dataset.lynqqSurface = 'panel';
     } else {
-      delete root.dataset.linkSurface;
+      delete root.dataset.lynqqSurface;
     }
     return () => {
-      delete root.dataset.linkSurface;
+      delete root.dataset.lynqqSurface;
     };
   }, [hasPanelOverlay]);
 
@@ -706,7 +706,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   return (
     <div
       className={`min-h-[100dvh] bg-fixed flex flex-col transition-colors duration-200 ${
-        isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+        isDark ? 'bg-lynqq-hero-dark text-white' : 'bg-lynqq-hero-light text-[#0A131A]'
       }`}
     >
       {/* Top Bar */}
@@ -717,12 +717,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             <button
               type="button"
               onClick={onBackToWelcome}
-              aria-label="Return to LINK welcome screen"
+              aria-label="Return to LYNQQ welcome screen"
               className="flex items-center whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] rounded-lg px-1 py-1"
             >
-              <LinkLogo className="h-5 sm:h-6 w-auto text-[#0A131A] dark:text-white" decorative />
+              <LynqqLogo className="h-5 sm:h-6 w-auto text-[#0A131A] dark:text-white" decorative />
             </button>
-            <span className="px-2.5 py-0.5 rounded-full bg-link-cta-gradient text-[#0A131A] text-[10px] font-bold tracking-wider uppercase border border-[#0A131A]/20 dark:border-transparent">
+            <span className="px-2.5 py-0.5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-[10px] font-bold tracking-wider uppercase border border-[#0A131A]/20 dark:border-transparent">
               Mentor
             </span>
           </div>
@@ -771,7 +771,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setShowComposer(true)}
-              className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent px-4 py-2 min-h-[38px] text-xs font-semibold text-[#0A131A] hover:brightness-105 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent px-4 py-2 min-h-[38px] text-xs font-semibold text-[#0A131A] hover:brightness-105 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Publish</span>
@@ -849,7 +849,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-10 h-10 rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                          <span className="w-10 h-10 rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
                             {req.clientInitials}
                           </span>
                           <div className="min-w-0">
@@ -887,7 +887,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() => handleUpdateRequestStatus(req.id, 'Confirmed')}
-                          className="flex-1 min-h-[38px] rounded-full bg-link-cta-gradient border border-[#0A131A]/30 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer"
+                          className="flex-1 min-h-[38px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/30 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer"
                         >
                           Accept
                         </button>
@@ -1110,7 +1110,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   onClick={() => setRequestsSubTab('bookings')}
                   className={`min-h-[38px] px-4 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                     requestsSubTab === 'bookings'
-                      ? 'bg-link-cta-gradient text-[#0A131A] shadow-xs'
+                      ? 'bg-lynqq-cta-gradient text-[#0A131A] shadow-xs'
                       : 'text-[#0A131A]/70 dark:text-white/70 hover:text-[#0A131A] dark:hover:text-white'
                   }`}
                 >
@@ -1121,7 +1121,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   onClick={() => setRequestsSubTab('messages')}
                   className={`min-h-[38px] px-4 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                     requestsSubTab === 'messages'
-                      ? 'bg-link-cta-gradient text-[#0A131A] shadow-xs'
+                      ? 'bg-lynqq-cta-gradient text-[#0A131A] shadow-xs'
                       : 'text-[#0A131A]/70 dark:text-white/70 hover:text-[#0A131A] dark:hover:text-white'
                   }`}
                 >
@@ -1171,7 +1171,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                       <div>
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-11 h-11 rounded-2xl bg-link-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                            <span className="w-11 h-11 rounded-2xl bg-lynqq-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
                               {req.clientInitials}
                             </span>
                             <div className="min-w-0">
@@ -1206,7 +1206,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdateRequestStatus(req.id, 'Confirmed')}
-                              className="flex-1 min-h-[42px] rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer"
+                              className="flex-1 min-h-[42px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer"
                             >
                               Accept Booking
                             </button>
@@ -1274,7 +1274,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                         }}
                         className="w-full min-h-[68px] px-3 py-3 rounded-2xl flex items-center gap-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
                       >
-                        <span className="w-11 h-11 rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                        <span className="w-11 h-11 rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
                           {thread.clientInitials}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -1380,7 +1380,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     className="w-[37%] flex flex-col justify-between items-end p-5 sm:p-6 text-right cursor-pointer"
                   >
                     <span className="font-display text-xs sm:text-sm font-extrabold italic tracking-tight text-[#0A131A] whitespace-nowrap">
-                      LINK Wallet
+                      LYNQQ Wallet
                     </span>
                     <span className="font-display text-xs sm:text-sm font-semibold text-[#0A131A]/85 tracking-tight max-w-full truncate">
                       {mentorName}
@@ -1562,7 +1562,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   onClick={() => setShowAvailabilityModal(true)}
                   className="min-h-[44px] pl-1.5 pr-5 py-1.5 rounded-full bg-white dark:bg-[#0E162B] border border-[#0A131A]/20 dark:border-white/18 shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center gap-2.5 text-xs font-semibold text-[#0A131A] dark:text-white hover:scale-[1.02] active:scale-[0.98] transition-transform whitespace-nowrap cursor-pointer"
                 >
-                  <span className="w-8 h-8 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
+                  <span className="w-8 h-8 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
                     <Calendar className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
                   </span>
                   <span>Availability · Rs {hourlyRate}/hr</span>
@@ -1683,7 +1683,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                             }}
                             className={`w-full min-h-[38px] px-3 rounded-xl text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-link-cta-gradient text-[#0A131A]'
+                                ? 'bg-lynqq-cta-gradient text-[#0A131A]'
                                 : 'text-[#0A131A] dark:text-white/85 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
                             }`}
                           >
@@ -1820,7 +1820,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 type="button"
                 onClick={() => setShowComposer(true)}
                 aria-label="Publish insight or demo video"
-                className={`w-11 h-11 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center hover:brightness-105 active:scale-95 transition-all cursor-pointer ${
+                className={`w-11 h-11 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center hover:brightness-105 active:scale-95 transition-all cursor-pointer ${
                   isDark
                     ? 'shadow-[0_4px_18px_rgba(115,235,255,0.34)]'
                     : 'border border-[#0A131A]/35 shadow-[0_4px_14px_rgba(10,19,26,0.16)]'
@@ -1893,7 +1893,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   onClick={() => setComposeType(mode)}
                   className={`min-h-[42px] rounded-2xl border text-xs font-semibold transition-colors cursor-pointer ${
                     composeType === mode
-                      ? 'bg-link-cta-gradient border-[#0A131A]/25 text-[#0A131A]'
+                      ? 'bg-lynqq-cta-gradient border-[#0A131A]/25 text-[#0A131A]'
                       : 'border-[#0A131A]/20 dark:border-slate-700 text-[#0A131A] dark:text-white'
                   }`}
                 >
@@ -1979,7 +1979,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-6 rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                className="min-h-[44px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
               >
                 Publish
               </button>
@@ -2061,7 +2061,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setShowAvailabilityModal(false)}
-              className="w-full min-h-[46px] rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+              className="w-full min-h-[46px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
             >
               Save Availability
             </button>
@@ -2186,7 +2186,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-6 rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                className="min-h-[44px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
               >
                 Save Profile
               </button>
@@ -2272,7 +2272,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     type="button"
                     onClick={() => setIsDemoPlaying((prev) => !prev)}
                     aria-label={isDemoPlaying ? 'Pause demo video' : 'Play demo video'}
-                    className="w-12 h-12 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
+                    className="w-12 h-12 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
                   >
                     {isDemoPlaying ? (
                       <Pause className="w-5 h-5 fill-current" aria-hidden="true" />
@@ -2395,7 +2395,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   }}
                   className={`min-h-[40px] rounded-2xl border text-xs font-semibold transition-colors cursor-pointer ${
                     newMethodKind === item.key
-                      ? 'bg-link-cta-gradient border-[#0A131A]/25 text-[#0A131A]'
+                      ? 'bg-lynqq-cta-gradient border-[#0A131A]/25 text-[#0A131A]'
                       : 'border-[#0A131A]/20 dark:border-slate-700 text-[#0A131A] dark:text-white'
                   }`}
                 >
@@ -2590,7 +2590,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-6 rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                className="min-h-[44px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
               >
                 Save Method
               </button>
@@ -2617,7 +2617,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             >
               <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-10 h-10 rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                  <span className="w-10 h-10 rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
                     {activeThread.clientInitials}
                   </span>
                   <div className="min-w-0">
@@ -2638,7 +2638,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => handleUpdateRequestStatus(linkedReq.id, 'Confirmed')}
-                      className="min-h-[38px] px-3.5 rounded-full bg-link-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer whitespace-nowrap"
+                      className="min-h-[38px] px-3.5 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer whitespace-nowrap"
                     >
                       Accept Request
                     </button>
@@ -2709,7 +2709,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 <button
                   type="submit"
                   aria-label="Send reply"
-                  className="min-h-[44px] min-w-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] flex items-center justify-center hover:brightness-105 cursor-pointer shrink-0"
+                  className="min-h-[44px] min-w-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] flex items-center justify-center hover:brightness-105 cursor-pointer shrink-0"
                 >
                   <Send className="w-4 h-4" />
                 </button>

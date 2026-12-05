@@ -57,7 +57,7 @@ const envSchema = z
     SMTP_SECURE: booleanString(false),
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
-    MAIL_FROM: z.string().default('LINK <no-reply@link.app>'),
+    MAIL_FROM: z.string().default('LYNQQ <auth@lynqq.space>'),
 
     // Cloudinary stores profile photos. Without these three values the avatar
     // endpoint responds 503 and the rest of the app keeps working.
@@ -81,6 +81,19 @@ const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ['COOKIE_SECURE'],
         message: 'COOKIE_SECURE must be true in production',
+      });
+    }
+
+    if (
+      value.NODE_ENV === 'production' &&
+      value.REQUIRE_EMAIL_VERIFICATION &&
+      (!value.SMTP_HOST || !value.SMTP_USER || !value.SMTP_PASS)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['SMTP_HOST'],
+        message:
+          'SMTP_HOST, SMTP_USER, and SMTP_PASS are required when production email verification is enabled',
       });
     }
 

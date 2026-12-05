@@ -39,7 +39,7 @@ export const SphereWireframe: React.FC<SphereWireframeProps> = ({
         </radialGradient>
       </defs>
 
-      {/* Soft ambient center glow behind LINK */}
+      {/* Soft ambient center glow behind LYNQQ */}
       <ellipse
         cx={cx}
         cy={cy}

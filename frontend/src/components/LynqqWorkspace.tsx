@@ -39,17 +39,18 @@ import {
   INITIAL_THREADS,
   InsightPost,
   Sector,
-} from '../data/linkCatalog';
+} from '../data/lynqqCatalog';
 import type {ThemeMode} from '../App';
 import type {AuthUser} from './AuthScreen';
 import type {OnboardingProfile} from './PostSignupOnboarding';
 import {ExpertPortrait, PostShowcasePreview} from './ExpertPortrait';
-import {LinkLogo} from './LinkLogo';
+import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 import {
   ApplyProfessionalScreen,
   type ProfessionalApplication,
 } from './ApplyProfessionalScreen';
+import { ApiError, api } from '../lib/api';
 
 type TabKey = 'feed' | 'experts' | 'messages' | 'profile';
 type ProfileContentFilter = 'all' | 'insights' | 'videos';
@@ -109,7 +110,7 @@ const DEMO_CONSULTING_VIDEOS: DemoConsultingVideo[] = [
 
 const SECTORS: Array<'All' | Sector> = ['All', 'Product & AI', 'Venture', 'Design', 'Growth'];
 
-interface LinkWorkspaceProps {
+interface LynqqWorkspaceProps {
   user: AuthUser | null;
   onboardingProfile?: OnboardingProfile | null;
   onBackToWelcome: () => void;
@@ -118,7 +119,7 @@ interface LinkWorkspaceProps {
   onToggleTheme: () => void;
 }
 
-export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
+export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   user,
   onboardingProfile,
   onBackToWelcome,
@@ -162,7 +163,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
   );
   const [profileBio, setProfileBio] = useState(
     () =>
-      `Connecting with verified founders, product advisors, and investors on LINK${
+      `Connecting with verified founders, product advisors, and investors on LYNQQ${
         onboardingProfile?.topics?.length
           ? ` around ${onboardingProfile.topics.slice(0, 2).join(' & ')}`
           : ''
@@ -179,6 +180,9 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
   const [showApplyProfessionalModal, setShowApplyProfessionalModal] = useState(false);
   const [professionalApplication, setProfessionalApplication] =
     useState<ProfessionalApplication | null>(null);
+  const [professionalApplicationError, setProfessionalApplicationError] = useState<string | null>(
+    null,
+  );
   const [activeProfileInsight, setActiveProfileInsight] = useState<InsightPost | null>(null);
   const [activeDemoVideo, setActiveDemoVideo] = useState<DemoConsultingVideo | null>(null);
   const [isDemoPlaying, setIsDemoPlaying] = useState(true);
@@ -233,6 +237,41 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showApplyProfessionalModal]);
+
+  useEffect(() => {
+    let active = true;
+    if (!user?.id) {
+      setProfessionalApplication(null);
+      setProfessionalApplicationError(null);
+      return () => {
+        active = false;
+      };
+    }
+
+    api
+      .get<{ application: ProfessionalApplication }>('/applications/me')
+      .then(({ application }) => {
+        if (active) {
+          setProfessionalApplication(application);
+          setProfessionalApplicationError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 404) {
+          setProfessionalApplication(null);
+          setProfessionalApplicationError(null);
+          return;
+        }
+        setProfessionalApplicationError(
+          error instanceof Error ? error.message : 'Could not load your application.',
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   const expertMap = useMemo(() => {
     const map = new Map<string, Expert>();
@@ -415,7 +454,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
   return (
     <div
       className={`min-h-[100dvh] bg-fixed flex flex-col transition-colors duration-200 ${
-        isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+        isDark ? 'bg-lynqq-hero-dark text-white' : 'bg-lynqq-hero-light text-[#0A131A]'
       }`}
     >
       {/* Slim Top Bar */}
@@ -425,11 +464,11 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
           <button
             type="button"
             onClick={onBackToWelcome}
-            aria-label="Return to LINK welcome screen"
+            aria-label="Return to LYNQQ welcome screen"
             className="flex items-center whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] rounded-lg px-1 py-1"
             title="Return to Welcome screen"
           >
-            <LinkLogo className="h-5 sm:h-6 w-auto text-[#0A131A] dark:text-white" decorative />
+            <LynqqLogo className="h-5 sm:h-6 w-auto text-[#0A131A] dark:text-white" decorative />
           </button>
 
           {/* Zone 2: Desktop Nav */}
@@ -899,7 +938,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() => openBooking(expert)}
-                        className="flex-1 min-h-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 transition-all cursor-pointer"
+                        className="flex-1 min-h-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 transition-all cursor-pointer"
                       >
                         Book 1-on-1
                       </button>
@@ -1011,7 +1050,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
             <div className="relative rounded-[28px] border border-[#0A131A]/20 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-6 shadow-[0_8px_26px_rgba(10,19,26,0.08)] dark:shadow-none space-y-5">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-20 h-20 rounded-3xl overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/15 bg-link-cta-gradient flex items-center justify-center shadow-sm">
+                  <div className="w-20 h-20 rounded-3xl overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/15 bg-lynqq-cta-gradient flex items-center justify-center shadow-sm">
                     {profilePhoto ? (
                       <img
                         src={profilePhoto}
@@ -1080,7 +1119,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowApplyProfessionalModal(true)}
-                  className="flex-1 min-h-[44px] px-4 rounded-full bg-link-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 cursor-pointer"
+                  className="flex-1 min-h-[44px] px-4 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-105 cursor-pointer"
                 >
                   <Briefcase className="w-4 h-4" aria-hidden="true" />
                   <span>{professionalApplication ? 'Application Pending' : 'Apply as Professional'}</span>
@@ -1146,7 +1185,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                   onClick={() => setProfileSection(tab.key)}
                   className={`flex-1 min-h-[38px] px-3 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                     profileSection === tab.key
-                      ? 'bg-link-cta-gradient text-[#0A131A] shadow-xs'
+                      ? 'bg-lynqq-cta-gradient text-[#0A131A] shadow-xs'
                       : 'text-[#0A131A]/70 dark:text-white/70 hover:text-[#0A131A] dark:hover:text-white'
                   }`}
                 >
@@ -1179,7 +1218,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowBookPicker(true)}
-                      className="min-h-[40px] px-5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
+                      className="min-h-[40px] px-5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
                     >
                       Find a Mentor
                     </button>
@@ -1260,7 +1299,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveTab('feed')}
-                      className="min-h-[40px] px-5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
+                      className="min-h-[40px] px-5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
                     >
                       Explore Insights
                     </button>
@@ -1331,7 +1370,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setActiveTab('experts')}
-                      className="min-h-[40px] px-5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
+                      className="min-h-[40px] px-5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
                     >
                       Browse Mentors
                     </button>
@@ -1366,7 +1405,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() => openBooking(expert)}
-                          className="min-h-[38px] px-3.5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold shrink-0 cursor-pointer"
+                          className="min-h-[38px] px-3.5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold shrink-0 cursor-pointer"
                         >
                           Book 1:1
                         </button>
@@ -1470,7 +1509,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
         return (
           <div
             className={`safe-top fixed inset-0 z-50 overflow-y-auto bg-fixed transition-colors duration-200 ${
-              isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+              isDark ? 'bg-lynqq-hero-dark text-white' : 'bg-lynqq-hero-light text-[#0A131A]'
             }`}
             role="dialog"
             aria-modal="true"
@@ -1545,7 +1584,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                     onClick={() => openBooking(selectedExpert)}
                     className="min-h-[44px] pl-1.5 pr-5 py-1.5 rounded-full bg-white dark:bg-[#0E162B] border border-[#0A131A]/20 dark:border-white/18 shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center gap-2.5 text-xs font-semibold text-[#0A131A] dark:text-white hover:scale-[1.02] active:scale-[0.98] transition-transform whitespace-nowrap cursor-pointer"
                   >
-                    <span className="w-8 h-8 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
+                    <span className="w-8 h-8 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
                       <Calendar className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
                     </span>
                     <span>Book 1-on-1</span>
@@ -1671,7 +1710,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                               }}
                               className={`w-full min-h-[38px] px-3 rounded-xl text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                                 isSelected
-                                  ? 'bg-link-cta-gradient text-[#0A131A]'
+                                  ? 'bg-lynqq-cta-gradient text-[#0A131A]'
                                   : 'text-[#0A131A] dark:text-white/85 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
                               }`}
                             >
@@ -1867,7 +1906,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
               </button>
               <button
                 type="submit"
-                className="flex-1 min-h-[48px] rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                className="flex-1 min-h-[48px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
               >
                 Confirm Consultation
               </button>
@@ -1932,7 +1971,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                       </p>
                     </div>
                   </div>
-                  <span className="px-3 py-1.5 rounded-full bg-link-cta-gradient text-[#0A131A] text-xs font-semibold tabular-nums shrink-0">
+                  <span className="px-3 py-1.5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold tabular-nums shrink-0">
                     Rs {Math.round(expert.ratePerHour / 2)}+
                   </span>
                 </button>
@@ -1972,7 +2011,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
             </div>
 
             <div className="flex items-center gap-3.5">
-              <div className="w-16 h-16 rounded-2xl overflow-hidden border border-[#0A131A]/15 dark:border-white/15 bg-link-cta-gradient flex items-center justify-center shrink-0">
+              <div className="w-16 h-16 rounded-2xl overflow-hidden border border-[#0A131A]/15 dark:border-white/15 bg-lynqq-cta-gradient flex items-center justify-center shrink-0">
                 {profilePhoto ? (
                   <img src={profilePhoto} alt={profileName} className="w-full h-full object-cover" />
                 ) : (
@@ -2084,7 +2123,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-6 rounded-full bg-link-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                className="min-h-[44px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
               >
                 Save Profile
               </button>
@@ -2136,7 +2175,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                         setActiveProfileInsight(null);
                         setSelectedExpert(author);
                       }}
-                      className="flex-1 min-h-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/30 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                      className="flex-1 min-h-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/30 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
                     >
                       View {author.firstName}&apos;s Profile
                     </button>
@@ -2200,7 +2239,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                         type="button"
                         onClick={() => setIsDemoPlaying((prev) => !prev)}
                         aria-label={isDemoPlaying ? 'Pause demo video' : 'Play demo video'}
-                        className="w-12 h-12 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
+                        className="w-12 h-12 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
                       >
                         {isDemoPlaying ? (
                           <Pause className="w-5 h-5 fill-current" aria-hidden="true" />
@@ -2248,7 +2287,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                         setActiveDemoVideo(null);
                         openBooking(author);
                       }}
-                      className="flex-1 min-h-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/30 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                      className="flex-1 min-h-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/30 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
                     >
                       Book 1-on-1 with {author.firstName}
                     </button>
@@ -2302,7 +2341,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                       setShowChatOverlay(false);
                       openBooking(partner);
                     }}
-                    className="min-h-[38px] px-3.5 rounded-full bg-link-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer whitespace-nowrap"
+                    className="min-h-[38px] px-3.5 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer whitespace-nowrap"
                   >
                     Book 1:1
                   </button>
@@ -2361,7 +2400,7 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
                 <button
                   type="submit"
                   aria-label="Send message"
-                  className="min-h-[44px] min-w-[44px] rounded-full bg-link-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] flex items-center justify-center hover:brightness-105 cursor-pointer shrink-0"
+                  className="min-h-[44px] min-w-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] flex items-center justify-center hover:brightness-105 cursor-pointer shrink-0"
                 >
                   <Send className="w-4 h-4" />
                 </button>
@@ -2377,8 +2416,38 @@ export const LinkWorkspace: React.FC<LinkWorkspaceProps> = ({
         userName={profileName}
         defaultRole={profileRole}
         existingApplication={professionalApplication}
-        onSubmit={(application) => setProfessionalApplication(application)}
-        onWithdraw={() => setProfessionalApplication(null)}
+        applicationError={professionalApplicationError}
+        onSubmit={async (application, documentFiles) => {
+          setProfessionalApplicationError(null);
+          const form = new FormData();
+          form.append(
+            'application',
+            JSON.stringify({
+              roleTitle: application.roleTitle,
+              company: application.company,
+              sector: application.sector,
+              experienceYears: application.experienceYears,
+              hourlyRate: application.hourlyRate,
+              expertise: application.expertise,
+              availabilitySlots: application.availabilitySlots,
+              portfolioUrl: application.portfolioUrl,
+              pitch: application.pitch,
+            }),
+          );
+          for (const slot of ['gov_id', 'role_proof', 'certifications'] as const) {
+            const file = documentFiles[slot];
+            if (file) form.append(slot, file);
+          }
+          const result = await api.post<{ application: ProfessionalApplication }>(
+            '/applications',
+            form,
+          );
+          setProfessionalApplication(result.application);
+        }}
+        onWithdraw={async () => {
+          await api.delete('/applications/me');
+          setProfessionalApplication(null);
+        }}
         onClose={() => setShowApplyProfessionalModal(false)}
       />
     </div>

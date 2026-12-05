@@ -1,4 +1,5 @@
 export type AccountRole = 'user' | 'mentor';
+export type UserRole = AccountRole | 'admin';
 export type AuthProviderName = 'email' | 'google' | 'apple';
 
 export interface AuthUser {
@@ -6,7 +7,7 @@ export interface AuthUser {
   name: string;
   email: string;
   provider: AuthProviderName;
-  role: AccountRole;
+  role: UserRole;
   title?: string;
   company?: string;
   bio?: string | null;
@@ -25,9 +26,13 @@ export interface SessionPayload {
   accessToken: string;
 }
 
-const AUTH_NOTICE_KEY = 'link-auth-notice';
+export interface SignupVerificationRequired {
+  verificationRequired: true;
+  email: string;
+}
 
-/** Shows a one-time message on the next auth screen (e.g. email verified). */
+const AUTH_NOTICE_KEY = 'lynqq-auth-notice';
+
 export function setAuthNotice(message: string): void {
   try {
     window.sessionStorage.setItem(AUTH_NOTICE_KEY, message);
@@ -36,7 +41,6 @@ export function setAuthNotice(message: string): void {
   }
 }
 
-/** Reads and clears the pending one-time auth message. */
 export function takeAuthNotice(): string {
   try {
     const message = window.sessionStorage.getItem(AUTH_NOTICE_KEY) ?? '';

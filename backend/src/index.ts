@@ -2,15 +2,17 @@ import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
+import { ProfessionalApplication } from './models/ProfessionalApplication.js';
 
 async function bootstrap(): Promise<void> {
   await connectDatabase();
+  await ProfessionalApplication.createIndexes();
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {
     logger.info(
       { port: env.PORT, env: env.NODE_ENV, origins: env.allowedOrigins },
-      'LINK API listening',
+      'LYNQQ API listening',
     );
   });
 
@@ -50,6 +52,6 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((error) => {
-  logger.fatal({ err: error }, 'Failed to start LINK API');
+  logger.fatal({ err: error }, 'Failed to start LYNQQ API');
   process.exit(1);
 });

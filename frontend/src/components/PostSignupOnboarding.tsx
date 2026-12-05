@@ -1,9 +1,8 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   ArrowLeft,
   Camera,
   Check,
-  ChevronDown,
   MapPin,
   Moon,
   Sun,
@@ -14,13 +13,15 @@ import {
   allCities,
   getCities,
   getCountries,
+  getCountryFlag,
   getStates,
   type LocationCities,
   type LocationCountry,
   type LocationState,
 } from '../lib/locations';
-import {LinkLogo} from './LinkLogo';
+import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
+import {OverlaySelect} from './OverlaySelect';
 
 export interface OnboardingProfile {
   role: string;
@@ -171,6 +172,16 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
     };
   }, []);
 
+  const countryOptions = useMemo(
+    () =>
+      locationCountries.map((country) => ({
+        value: country.code,
+        label: country.name,
+        flag: getCountryFlag(country.code),
+      })),
+    [locationCountries],
+  );
+
   const countryStates = locationCountry
     ? locationStates.filter((state) => state.country === locationCountry)
     : [];
@@ -294,7 +305,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
       : 'bg-white border border-[#0A131A]/40 text-[#0A131A] hover:bg-slate-50 hover:border-[#0A131A]/75 shadow-xs';
   };
 
-  const primaryCtaClass = `w-full min-h-[48px] sm:min-h-[52px] rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer ${
+  const primaryCtaClass = `w-full min-h-[48px] sm:min-h-[52px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer ${
     isDark
       ? 'shadow-[0_6px_26px_rgba(115,235,255,0.25)]'
       : 'border border-[#0A131A]/45 shadow-[0_6px_20px_rgba(10,19,26,0.12)]'
@@ -306,13 +317,13 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
       : step === 5
         ? 'Finish Setup'
         : step === 6
-          ? 'Explore LINK'
+          ? 'Explore LYNQQ'
           : 'Continue';
 
   return (
     <div
       className={`h-[100dvh] w-full flex flex-col overflow-hidden transition-colors duration-200 ${
-        isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+        isDark ? 'bg-lynqq-hero-dark text-white' : 'bg-lynqq-hero-light text-[#0A131A]'
       }`}
     >
       {/* Top Bar */}
@@ -375,7 +386,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                 key={idx}
                 className={`h-1 rounded-full transition-all duration-200 ${
                   filled
-                    ? 'bg-link-cta-gradient'
+                    ? 'bg-lynqq-cta-gradient'
                     : isDark
                       ? 'bg-white/15'
                       : 'bg-[#0A131A]/15'
@@ -389,11 +400,11 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
       {/* Main Centered Content Stage (internally scrollable on ultra-short viewports so CTA stays pinned) */}
       <main className="flex-1 min-h-0 overflow-y-auto px-5 sm:px-6 py-2 sm:py-4 w-full max-w-[460px] mx-auto flex flex-col">
         <div className="my-auto w-full flex flex-col items-center">
-        {/* SCREEN 1 — Welcome to LINK */}
+        {/* SCREEN 1 — Welcome to LYNQQ */}
         {step === 1 && (
           <div className="w-full flex flex-col items-center text-center">
             <div className="flex items-center justify-center mb-8">
-              <LinkLogo
+              <LynqqLogo
                 className={`h-8 sm:h-9 w-auto ${
                   isDark ? 'text-white' : 'text-[#0A131A]'
                 }`}
@@ -405,7 +416,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                 isDark ? 'text-white' : 'text-[#0A131A]'
               }`}
             >
-              Welcome to LINK.
+              Welcome to LYNQQ.
             </h1>
 
             <p
@@ -442,7 +453,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                   isDark ? 'text-white/75' : 'text-[#0A131A]/75'
                 }`}
               >
-                This helps us personalize your LINK experience.
+                This helps us personalize your LYNQQ experience.
               </p>
             </div>
 
@@ -597,7 +608,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                   isDark ? 'text-white/75' : 'text-[#0A131A]/75'
                 }`}
               >
-                Customize your experience on LINK.
+                Customize your experience on LYNQQ.
               </p>
             </div>
 
@@ -738,79 +749,41 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    <div className="relative">
-                      <select
-                        id="onboarding-location-country"
-                        value={locationCountry}
-                        onChange={(e) => handleCountryChange(e.target.value)}
-                        className={`w-full min-h-[46px] sm:min-h-[50px] pl-5 pr-10 rounded-full text-sm appearance-none focus:outline-none transition-colors cursor-pointer ${inputSurfaceClass}`}
-                      >
-                        <option value="">Select country</option>
-                        {locationCountries.map((country) => (
-                          <option key={country.code} value={country.code}>
-                            {country.name}
-                          </option>
-                        ))}
-                      </select>
-                      <ChevronDown
-                        className={`w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none ${
-                          isDark ? 'text-white/45' : 'text-[#0A131A]/50'
-                        }`}
-                        aria-hidden="true"
-                      />
-                    </div>
+                    <OverlaySelect
+                      id="onboarding-location-country"
+                      options={countryOptions}
+                      value={locationCountry}
+                      onChange={handleCountryChange}
+                      isDark={isDark}
+                      placeholder="Select country"
+                    />
 
                     {locationCountry && (
-                      <div className="relative">
-                        <select
-                          id="onboarding-location-state"
-                          value={locationStateCode}
-                          onChange={(e) => handleStateChange(e.target.value)}
-                          disabled={countryStates.length === 0}
-                          className={`w-full min-h-[46px] sm:min-h-[50px] pl-5 pr-10 rounded-full text-sm appearance-none focus:outline-none transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 ${inputSurfaceClass}`}
-                        >
-                          <option value="">
-                            {countryStates.length === 0
-                              ? 'No states listed'
-                              : 'Select state / region'}
-                          </option>
-                          {countryStates.map((state) => (
-                            <option key={state.id} value={state.code}>
-                              {state.name}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          className={`w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none ${
-                            isDark ? 'text-white/45' : 'text-[#0A131A]/50'
-                          }`}
-                          aria-hidden="true"
-                        />
-                      </div>
+                      <OverlaySelect
+                        id="onboarding-location-state"
+                        options={countryStates.map((state) => ({
+                          value: state.code,
+                          label: state.name,
+                        }))}
+                        value={locationStateCode}
+                        onChange={handleStateChange}
+                        isDark={isDark}
+                        disabled={countryStates.length === 0}
+                        placeholder={
+                          countryStates.length === 0 ? 'No states listed' : 'Select state / region'
+                        }
+                      />
                     )}
 
                     {locationCountry && (countryStates.length === 0 || locationStateCode) && (
-                      <div className="relative">
-                        <select
-                          id="onboarding-location-city"
-                          value={locationCity}
-                          onChange={(e) => handleCityChange(e.target.value)}
-                          className={`w-full min-h-[46px] sm:min-h-[50px] pl-5 pr-10 rounded-full text-sm appearance-none focus:outline-none transition-colors cursor-pointer ${inputSurfaceClass}`}
-                        >
-                          <option value="">Select city</option>
-                          {cityOptions.map((city) => (
-                            <option key={city} value={city}>
-                              {city}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          className={`w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none ${
-                            isDark ? 'text-white/45' : 'text-[#0A131A]/50'
-                          }`}
-                          aria-hidden="true"
-                        />
-                      </div>
+                      <OverlaySelect
+                        id="onboarding-location-city"
+                        options={cityOptions.map((city) => ({value: city, label: city}))}
+                        value={locationCity}
+                        onChange={handleCityChange}
+                        isDark={isDark}
+                        placeholder="Select city"
+                      />
                     )}
                   </div>
                 )}
@@ -859,7 +832,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
         {step === 6 && (
           <div className="w-full flex flex-col items-center text-center max-w-[380px] mx-auto">
             <div className="flex items-center justify-center mb-8">
-              <LinkLogo
+              <LynqqLogo
                 className={`h-6 sm:h-7 w-auto ${
                   isDark ? 'text-white' : 'text-[#0A131A]'
                 }`}
@@ -874,7 +847,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                 aria-hidden="true"
               />
               <div
-                className={`w-14 h-14 rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center ${
+                className={`w-14 h-14 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center ${
                   isDark
                     ? 'shadow-[0_6px_26px_rgba(115,235,255,0.3)]'
                     : 'border border-[#0A131A]/40 shadow-[0_6px_18px_rgba(10,19,26,0.12)]'
@@ -897,7 +870,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                 isDark ? 'text-white/90' : 'text-[#0A131A]/90'
               }`}
             >
-              Your LINK experience is ready.
+              Your LYNQQ experience is ready.
             </p>
 
             <p

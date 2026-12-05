@@ -1,15 +1,15 @@
-# LINK — Expert Mentorship Network
+# LYNQQ — Expert Mentorship Network
 ## Complete Project Documentation
 
 **Version:** 1.0.0
 **Last updated:** 2026-11-24
-**Repository:** https://github.com/omprakashnahak9/LINK.git
+**Repository:** https://github.com/omprakashnahak9/LYNQQ.git
 
 ---
 
 ## 1. Project Overview
 
-LINK is an expert mentorship network PWA that connects users with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.
+LYNQQ is an expert mentorship network PWA that connects users with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.
 
 ### 1.1 Key Features
 
@@ -45,7 +45,7 @@ LINK is an expert mentorship network PWA that connects users with verified profe
 ### 1.3 Repository Structure
 
 ```
-Link-Two/
+lynqq/
 ├── frontend/          # React + Vite PWA (deploy independently)
 │   ├── package.json
 │   ├── vite.config.ts
@@ -125,7 +125,7 @@ flowchart TD
     A -->|new account| O[PostSignupOnboarding]
     A -->|existing| WS{role?}
     O --> WS
-    WS -->|user| LW[LinkWorkspace]
+    WS -->|user| LW[LynqqWorkspace]
     WS -->|mentor| MW[MentorWorkspace]
     LW --> Apply[ApplyProfessionalScreen]
     MW --> Earn[EarningsScreen]
@@ -224,7 +224,7 @@ The SPA keeps the access token in memory only. On load it calls `/auth/refresh`;
 
 ## 3. API Reference
 
-Base URL: `https://api.link.app` (prod) / `http://localhost:4000` (local). All endpoints prefixed with `/api/v1`.
+Base URL: `https://api.lynqq.space` (prod) / `http://localhost:4000` (local). All endpoints prefixed with `/api/v1`.
 
 ### 3.1 Conventions
 
@@ -250,11 +250,11 @@ Base URL: `https://api.link.app` (prod) / `http://localhost:4000` (local). All e
 | POST | `/api/v1/auth/oauth/:provider` | OAuth (google/apple) — reserved | Public |
 | POST | `/api/v1/auth/forgot-password` | Send reset link (always 204) | Public |
 | POST | `/api/v1/auth/reset-password` | Consume reset token, set new password | Public |
-| POST | `/api/v1/auth/verify-email` | Verify email with one-time token | Public |
+| POST | `/api/v1/auth/verify-email` | Verify email with a single-use 6-digit code | Public, rate-limited |
 | POST | `/api/v1/auth/refresh` | Rotate refresh cookie, issue access token | Cookie |
 | POST | `/api/v1/auth/logout` | Revoke refresh token, clear cookie | Cookie |
 | GET | `/api/v1/auth/me` | Current user | Yes |
-| POST | `/api/v1/auth/resend-verification` | Resend verification email | Yes |
+| POST | `/api/v1/auth/resend-verification` | Resend verification code | Public, rate-limited |
 | PATCH | `/api/v1/users/me` | Update profile + onboarding answers | Yes |
 | POST | `/api/v1/users/me/avatar` | Upload profile photo to Cloudinary | Yes |
 
@@ -379,7 +379,7 @@ Auth hardening: bcrypt cost 12, 10-attempt account lockout, generic login errors
 
 ## 4. Data Models
 
-See `frontend/src/data/linkCatalog.ts` and component interfaces for canonical shapes. Key entities:
+See `frontend/src/data/lynqqCatalog.ts` and component interfaces for canonical shapes. Key entities:
 
 - **Expert:** id, name, firstName, initials, role, company, sector, verified, isNew, availableNow, ratePerHour, sessionsCompleted, rating, bio, expertise[], availableSlots[]
 - **AuthUser:** id?, name, email, provider (email/google/apple), role (user/mentor), title?, company?, bio?, avatarUrl?, persona?, industries[]?, topics[]?, language?, location?, onboardingCompleted?, emailVerified?
@@ -394,13 +394,13 @@ See `frontend/src/data/linkCatalog.ts` and component interfaces for canonical sh
 - **EarningsEntryItem:** id, category, categoryLabel, description, amount, date
 - **PayoutTransaction:** id, type (session/withdrawal), title, subtitle, amount, date, status (Settled/Processing/Completed)
 
-Full TypeScript interfaces are in the frontend source files (`AuthScreen.tsx`, `ApplyProfessionalScreen.tsx`, `WithdrawScreen.tsx`, `EarningsScreen.tsx`, `MentorWorkspace.tsx`, `linkCatalog.ts`).
+Full TypeScript interfaces are in the frontend source files (`AuthScreen.tsx`, `ApplyProfessionalScreen.tsx`, `WithdrawScreen.tsx`, `EarningsScreen.tsx`, `MentorWorkspace.tsx`, `lynqqCatalog.ts`).
 
 ---
 
 ## 5. Webhooks
 
-Outbound webhooks (HMAC-signed via `X-LINK-Signature`) for partner integrations:
+Outbound webhooks (HMAC-signed via `X-LYNQQ-Signature`) for partner integrations:
 
 | Event | Payload |
 |---|---|
@@ -429,7 +429,7 @@ Retries: 3 attempts with exponential backoff.
 - **Rate limiting:** global, auth, login, signup, email (draft-7 headers).
 - **CORS:** explicit origin allowlist with credentials; 32 KB JSON body cap.
 - **Logging:** Pino with redaction of tokens, cookies, and passwords; `X-Request-Id` on every response.
-- **Uploads:** profile photos only — JPEG/PNG/WebP, 5 MB max, MIME-checked and rate-limited, streamed to Cloudinary's `link/profile pictures` folder with a per-user public id (old photos overwritten, never orphaned).
+- **Uploads:** profile photos only — JPEG/PNG/WebP, 5 MB max, MIME-checked and rate-limited, streamed to Cloudinary's `lynqq/profile pictures` folder with a per-user public id (old photos overwritten, never orphaned).
 - **Secrets:** environment only; `.env` gitignored.
 
 ---
@@ -441,7 +441,7 @@ Retries: 3 attempts with exponential backoff.
 - Root directory: `frontend/`
 - Build command: `npm run build`
 - Output: `frontend/dist/`
-- Env: `VITE_API_BASE_URL=https://api.link.app` (leave empty when using a same-origin proxy)
+- Env: `VITE_API_BASE_URL=https://api.lynqq.space` (leave empty when using a same-origin proxy)
 
 ### Backend
 - Platform: Railway / Render / Fly.io
@@ -499,4 +499,4 @@ Accounts previously seeded into the Atlas `link` database still exist (`user@lin
 
 ---
 
-*LINK — Expert Mentorship Network. Authentication backend (Express + TypeScript + MongoDB) and frontend integration implemented; remaining domain modules documented in `docs/API.md` are planned.*
+*LYNQQ — Expert Mentorship Network. Authentication backend (Express + TypeScript + MongoDB) and frontend integration implemented; remaining domain modules documented in `docs/API.md` are planned.*

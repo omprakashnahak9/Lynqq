@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError, api, onSessionRefreshed, refreshSession, setAccessToken } from '../lib/api';
-import type { AuthUser, SessionPayload } from '../lib/auth';
+import type { AuthUser, SessionPayload, SignupVerificationRequired } from '../lib/auth';
 import { setAuthNotice } from '../lib/auth';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
@@ -26,7 +26,9 @@ interface AuthContextValue {
     email: string;
     password: string;
     role: 'user' | 'mentor';
-  }) => Promise<AuthUser>;
+  }) => Promise<AuthUser | SignupVerificationRequired>;
+  resendVerificationEmail: (email: string) => Promise<void>;
+  verifyEmail: (email: string, code: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
   resetPassword: (token: string, password: string) => Promise<void>;
@@ -71,26 +73,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const bootstrap = async () => {
       const params = new URLSearchParams(window.location.search);
-      const verifyToken = params.get('verifyEmail');
       const resetToken = params.get('resetToken');
+      const legacyVerificationLink = params.has('verifyEmail');
 
-      // Do not keep one-off tokens in the URL or browser history.
-      if (verifyToken) cleanAuthParams(['verifyEmail']);
       if (resetToken) {
         // The AuthScreen picks this up before it is removed.
-        window.sessionStorage.setItem('link-reset-token', resetToken);
+        window.sessionStorage.setItem('lynqq-reset-token', resetToken);
         cleanAuthParams(['resetToken']);
       }
-
-      if (verifyToken) {
-        try {
-          await api.post('/auth/verify-email', { token: verifyToken }, { retry: false });
-          setAuthNotice('Email verified. You can now log in.');
-        } catch {
-          // A stale link should not block the app from loading.
-          setAuthNotice('That verification link is invalid or has expired.');
-        }
-      }
+      if (legacyVerificationLink) cleanAuthParams(['verifyEmail']);
 
       const session = await refreshSession();
       if (cancelled) return;
@@ -99,6 +90,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(session.user);
         setStatus('authenticated');
       } else {
+        if (legacyVerificationLink) {
+          setAuthNotice('Email verification now uses a code. Sign in to request one.');
+        }
         setStatus('anonymous');
       }
     };
@@ -120,7 +114,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signup = useCallback(
     async (input: { name: string; email: string; password: string; role: 'user' | 'mentor' }) => {
-      const session = await api.post<SessionPayload>('/auth/signup', input);
+      const session = await api.post<SessionPayload | SignupVerificationRequired>(
+        '/auth/signup',
+        input,
+      );
+      if ('verificationRequired' in session) return session;
       const next = applySession(session);
       setUser(next);
       setStatus('authenticated');
@@ -128,6 +126,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [],
   );
+
+  const resendVerificationEmail = useCallback(async (email: string) => {
+    await api.post('/auth/resend-verification', { email }, { retry: false });
+  }, []);
+
+  const verifyEmail = useCallback(async (email: string, code: string) => {
+    const session = await api.post<SessionPayload>(
+      '/auth/verify-email',
+      { email, code },
+      { retry: false },
+    );
+    const next = applySession(session);
+    setUser(next);
+    setStatus('authenticated');
+    return next;
+  }, []);
 
   const logout = useCallback(async () => {
     try {
@@ -148,7 +162,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resetPassword = useCallback(async (token: string, password: string) => {
     await api.post('/auth/reset-password', { token, password }, { retry: false });
-    window.sessionStorage.removeItem('link-reset-token');
+    window.sessionStorage.removeItem('lynqq-reset-token');
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -176,6 +190,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       status,
       login,
       signup,
+      resendVerificationEmail,
+      verifyEmail,
       logout,
       forgotPassword,
       resetPassword,
@@ -188,6 +204,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       status,
       login,
       signup,
+      resendVerificationEmail,
+      verifyEmail,
       logout,
       forgotPassword,
       resetPassword,

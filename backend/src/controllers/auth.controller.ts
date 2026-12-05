@@ -13,7 +13,12 @@ function requestMeta(req: Request): RefreshMeta {
 }
 
 export async function signup(req: Request, res: Response): Promise<void> {
-  const session = await authService.signup(req.body, requestMeta(req));
+  const result = await authService.signup(req.body, requestMeta(req));
+  if ('verificationRequired' in result) {
+    sendData(res, result, 202);
+    return;
+  }
+  const session = result;
   setRefreshCookie(res, session.refreshToken, session.refreshExpiresAt);
   sendData(res, { user: session.user, accessToken: session.accessToken }, 201);
 }
@@ -63,12 +68,13 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
 }
 
 export async function verifyEmail(req: Request, res: Response): Promise<void> {
-  const user = await authService.verifyEmail(req.body.token);
-  sendData(res, { user });
+  const session = await authService.verifyEmail(req.body.email, req.body.code, requestMeta(req));
+  setRefreshCookie(res, session.refreshToken, session.refreshExpiresAt);
+  sendData(res, { user: session.user, accessToken: session.accessToken });
 }
 
 export async function resendVerification(req: Request, res: Response): Promise<void> {
-  await authService.resendVerificationEmail(req.auth!.userId, req.ip ?? null);
+  await authService.resendVerificationEmail(req.body.email, req.ip ?? null);
   sendNoContent(res);
 }
 

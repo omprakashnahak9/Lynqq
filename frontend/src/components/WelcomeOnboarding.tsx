@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {ArrowLeft, ArrowRight, Moon, Sun} from 'lucide-react';
 import {SphereWireframe} from './SphereWireframe';
 import {AvatarTrio} from './AvatarTrio';
-import {LinkLogo} from './LinkLogo';
+import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 
 interface WelcomeOnboardingProps {
@@ -63,8 +63,8 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
     <div
       className={`h-[100dvh] w-full flex flex-col justify-between overflow-hidden select-none transition-colors duration-200 ${
         isDark
-          ? 'bg-link-hero-dark text-white'
-          : 'bg-link-hero-light text-[#0A131A]'
+          ? 'bg-lynqq-hero-dark text-white'
+          : 'bg-lynqq-hero-light text-[#0A131A]'
       }`}
     >
       {/* Minimal Top Bar: Website-only Back button + PWA Install + Light/Dark Mode Toggle */}
@@ -114,7 +114,7 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
         </div>
       </header>
 
-      {/* Center Full-Width Waves + LINK Wordmark */}
+      {/* Center Full-Width Waves + LYNQQ Wordmark */}
       <main className="flex-1 min-h-0 flex flex-col items-center justify-center">
         <div className="relative w-full flex items-center justify-center">
           {/* Edge-to-Edge Left-to-Right Waves */}
@@ -123,9 +123,9 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
             className="w-full h-[min(36dvh,290px)] sm:h-[min(40dvh,340px)]"
           />
 
-          {/* Centered Dot Matrix LINK Logo */}
+          {/* Centered Dot Matrix LYNQQ Logo */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none px-6">
-            <LinkLogo
+            <LynqqLogo
               className={`h-[clamp(2.25rem,6vw,3.5rem)] w-auto ${
                 isDark
                   ? 'text-white drop-shadow-[0_2px_18px_rgba(6,24,78,0.5)]'
@@ -227,8 +227,8 @@ export const WelcomeOnboarding: React.FC<WelcomeOnboardingProps> = ({
           <button
             type="button"
             onClick={handleNext}
-            aria-label={slideIndex < SLIDES.length - 1 ? 'Next slide' : 'Enter LINK'}
-            className={`relative z-10 w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-link-cta-gradient text-[#0A131A] flex items-center justify-center hover:brightness-105 active:scale-95 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
+            aria-label={slideIndex < SLIDES.length - 1 ? 'Next slide' : 'Enter LYNQQ'}
+            className={`relative z-10 w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center hover:brightness-105 active:scale-95 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 ${
               isDark
                 ? 'shadow-[0_6px_26px_rgba(115,235,255,0.32)] focus-visible:outline-white'
                 : 'border border-[#0A131A]/45 shadow-[0_6px_20px_rgba(10,19,26,0.14)] focus-visible:outline-[#0A131A]'

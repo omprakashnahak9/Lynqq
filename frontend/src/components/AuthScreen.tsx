@@ -2,9 +2,9 @@ import React, {useEffect, useState} from 'react';
 import {ArrowLeft, Eye, EyeOff, Moon, Sun, X} from 'lucide-react';
 import type {ThemeMode} from '../App';
 import {ApiError} from '../lib/api';
-import type {AccountRole, AuthUser} from '../lib/auth';
 import {takeAuthNotice} from '../lib/auth';
-import {LinkLogo} from './LinkLogo';
+import type {AccountRole, AuthUser, SignupVerificationRequired} from '../lib/auth';
+import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 
 export type {AccountRole, AuthUser} from '../lib/auth';
@@ -64,29 +64,41 @@ function describeError(error: unknown): string {
 
 interface AuthScreenProps {
   theme: ThemeMode;
+  adminOnly?: boolean;
   onToggleTheme: () => void;
   onBack: () => void;
-  onAuthenticated: (user: AuthUser, isNewAccount: boolean) => void;
+  onAuthenticated: (user: AuthUser, isNewAccount: boolean) => void | Promise<void>;
   onLogin: (email: string, password: string) => Promise<AuthUser>;
   onSignup: (input: {
     name: string;
     email: string;
     password: string;
     role: AccountRole;
-  }) => Promise<AuthUser>;
+  }) => Promise<AuthUser | SignupVerificationRequired>;
+  onResendVerificationEmail: (email: string) => Promise<void>;
+  onVerifyEmail: (email: string, code: string) => Promise<AuthUser>;
   onForgotPassword: (email: string) => Promise<void>;
   onResetPassword: (token: string, password: string) => Promise<void>;
 }
 
-type AuthView = 'login' | 'signup-email' | 'signup-password' | 'forgot' | 'reset';
+type AuthView =
+  | 'login'
+  | 'signup-email'
+  | 'signup-password'
+  | 'forgot'
+  | 'reset'
+  | 'verification-pending';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   theme,
+  adminOnly = false,
   onToggleTheme,
   onBack,
   onAuthenticated,
   onLogin,
   onSignup,
+  onResendVerificationEmail,
+  onVerifyEmail,
   onForgotPassword,
   onResetPassword,
 }) => {
@@ -99,16 +111,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [notice, setNotice] = useState('');
+  const [verificationCode, setVerificationCode] = useState('');
   const [resetSent, setResetSent] = useState(false);
   const [resetToken, setResetToken] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
 
   // Password-reset links land on the app with a one-off token. The provider
   // stores it in sessionStorage and strips it from the URL.
   useEffect(() => {
     try {
-      const token = window.sessionStorage.getItem('link-reset-token');
+      const token = window.sessionStorage.getItem('lynqq-reset-token');
       if (token) {
         setResetToken(token);
         setView('reset');
@@ -117,13 +132,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       // Storage can be unavailable in hardened browsers; the link simply
       // will not prefill and the user can request a new one.
     }
-
-    // Email-verification links leave a one-time result message.
     const noticeMessage = takeAuthNotice();
     if (noticeMessage) setNotice(noticeMessage);
   }, []);
 
   const switchView = (next: AuthView) => {
+    if (adminOnly && (next === 'signup-email' || next === 'signup-password')) return;
     setErrorMsg('');
     setResetSent(false);
     setView(next);
@@ -179,7 +193,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       try {
         await onResetPassword(resetToken, password);
         try {
-          window.sessionStorage.removeItem('link-reset-token');
+          window.sessionStorage.removeItem('lynqq-reset-token');
         } catch {
           // Ignore storage failures; the token is single-use server-side.
         }
@@ -202,6 +216,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
 
     if (view === 'signup-email') {
+      if (adminOnly) {
+        setView('login');
+        return;
+      }
       setView('signup-password');
       return;
     }
@@ -217,7 +235,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       if (view === 'login') {
         const authUser = await onLogin(normalizedEmail, password);
-        onAuthenticated(authUser, false);
+        await onAuthenticated(authUser, false);
+        return;
+      }
+
+      if (adminOnly) {
+        setErrorMsg('Administrator accounts must be provisioned by an authorized operator.');
         return;
       }
 
@@ -232,9 +255,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         password,
         role: resolveRoleFromEmail(normalizedEmail),
       });
+      if ('verificationRequired' in authUser) {
+        setEmail(authUser.email);
+        setPassword('');
+        setVerificationCode('');
+        setView('verification-pending');
+        setNotice('');
+        return;
+      }
       onAuthenticated(authUser, true);
     } catch (error) {
-      setErrorMsg(describeError(error));
+      if (view === 'login' && error instanceof ApiError && error.code === 'EMAIL_NOT_VERIFIED') {
+        setPassword('');
+        setVerificationCode('');
+        setNotice('Requesting a verification code. Any existing code remains valid until it expires.');
+        setView('verification-pending');
+        setResendingVerification(true);
+        try {
+          await onResendVerificationEmail(normalizedEmail);
+        } catch (resendError) {
+          setErrorMsg(describeError(resendError));
+        } finally {
+          setResendingVerification(false);
+        }
+      } else {
+        setErrorMsg(describeError(error));
+      }
     } finally {
       setSubmitting(false);
     }
@@ -244,6 +290,41 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setErrorMsg('');
     setEmail(account.email);
     setPassword(account.password);
+  };
+
+  const handleResendVerification = async () => {
+    if (resendingVerification) return;
+    setErrorMsg('');
+    setNotice('');
+    setResendingVerification(true);
+    try {
+      await onResendVerificationEmail(email);
+      setNotice('If this account needs verification and the resend cooldown has passed, a code will be sent.');
+    } catch (error) {
+      setErrorMsg(describeError(error));
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
+  const handleVerifyEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (verifyingEmail || verificationCode.length !== 6) return;
+    setErrorMsg('');
+    setNotice('');
+    setVerifyingEmail(true);
+    try {
+      const authUser = await onVerifyEmail(email, verificationCode);
+      setPassword('');
+      setVerificationCode('');
+      // Verification now creates a session; continue into onboarding unless
+      // the account already finished it.
+      await onAuthenticated(authUser, !authUser.onboardingCompleted);
+    } catch (error) {
+      setErrorMsg(describeError(error));
+    } finally {
+      setVerifyingEmail(false);
+    }
   };
 
   const inputSurfaceClass = isDark
@@ -257,7 +338,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   return (
     <div
       className={`min-h-[100dvh] w-full flex flex-col justify-between overflow-y-auto transition-colors duration-200 ${
-        isDark ? 'bg-link-hero-dark text-white' : 'bg-link-hero-light text-[#0A131A]'
+        isDark ? 'bg-lynqq-hero-dark text-white' : 'bg-lynqq-hero-light text-[#0A131A]'
       }`}
     >
       {/* Top Utility Row */}
@@ -307,7 +388,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       <main className="flex-1 flex flex-col items-center justify-center px-6 py-4 w-full max-w-[420px] mx-auto">
         {/* Brand Lockup */}
         <div className="flex items-center justify-center mb-7 sm:mb-9">
-          <LinkLogo
+          <LynqqLogo
             className={`h-7 sm:h-8 w-auto ${
               isDark ? 'text-white' : 'text-[#0A131A]'
             }`}
@@ -321,27 +402,33 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               isDark ? 'text-white' : 'text-[#0A131A]'
             }`}
           >
-            {view === 'login' && 'Hi There!'}
+            {view === 'login' && (adminOnly ? 'Admin sign in' : 'Hi There!')}
             {(view === 'signup-email' || view === 'signup-password') && 'Create an Account'}
             {view === 'forgot' && 'Reset Password'}
             {view === 'reset' && 'Choose a New Password'}
+            {view === 'verification-pending' && 'Check your email'}
           </h1>
           <p
             className={`mt-1.5 text-xs sm:text-sm leading-relaxed max-w-[280px] mx-auto ${
               isDark ? 'text-white/75' : 'text-[#0A131A]/75'
             }`}
           >
-            {view === 'login' && 'Please enter required details.'}
+            {view === 'login' &&
+              (adminOnly
+                ? 'Sign in with your authorized administrator account.'
+                : 'Please enter required details.')}
             {view === 'signup-email' &&
               'To create an account, enter your email, then set a password.'}
             {view === 'signup-password' && 'Set your display name and choose a password.'}
             {view === 'forgot' && 'Enter your email address to receive a password reset link.'}
             {view === 'reset' && 'Enter and confirm your new password.'}
+            {view === 'verification-pending' &&
+              `Enter the 6-digit code sent to ${email}. It expires in 10 minutes.`}
           </p>
         </div>
 
         {/* Social Auth Buttons (Log In & Initial Sign Up) */}
-        {(view === 'login' || view === 'signup-email') && (
+        {!adminOnly && (view === 'login' || view === 'signup-email') && (
           <>
             <div className="w-full grid grid-cols-2 gap-3">
               <button
@@ -394,6 +481,66 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         )}
 
         {/* Form */}
+        {view === 'verification-pending' ? (
+          <section className="w-full space-y-3.5" aria-label="Email verification">
+            {errorMsg && (
+              <p role="alert" className={`text-xs font-medium text-center ${isDark ? 'text-rose-300' : 'text-rose-600'}`}>
+                {errorMsg}
+              </p>
+            )}
+            {notice && (
+              <p role="status" className={`text-xs font-medium text-center px-3 py-2 rounded-2xl ${isDark ? 'bg-white/10 text-[#73EBFF]' : 'bg-[#0070FF]/10 text-[#0070FF]'}`}>
+                {notice}
+              </p>
+            )}
+            <form onSubmit={handleVerifyEmail} className="space-y-3.5">
+              <label htmlFor="auth-verification-code" className="sr-only">
+                6-digit verification code
+              </label>
+              <input
+                id="auth-verification-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                required
+                value={verificationCode}
+                onChange={(event) =>
+                  setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                }
+                placeholder="000000"
+                className={`w-full min-h-[52px] px-5 rounded-full text-lg tracking-[0.4em] text-center focus:outline-none transition-colors ${inputSurfaceClass}`}
+              />
+              <button
+                type="submit"
+                disabled={verifyingEmail || verificationCode.length !== 6}
+                className="w-full min-h-[52px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-sm font-semibold disabled:opacity-60"
+              >
+                {verifyingEmail ? 'Verifying…' : 'Verify email'}
+              </button>
+            </form>
+            <button
+              type="button"
+              onClick={() => void handleResendVerification()}
+              disabled={resendingVerification}
+              className="w-full min-h-[52px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-sm font-semibold disabled:opacity-60"
+            >
+              {resendingVerification ? 'Sending…' : 'Resend code'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg('');
+                setNotice('');
+                setView('login');
+              }}
+              className={`w-full min-h-11 text-sm font-semibold hover:underline ${isDark ? 'text-white/80' : 'text-slate-600'}`}
+            >
+              Back to sign in
+            </button>
+          </section>
+        ) : (
         <form onSubmit={handleSubmit} className="w-full space-y-3.5" noValidate>
           {view === 'signup-password' && (
             <div>
@@ -527,7 +674,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <button
               type="submit"
               disabled={submitting}
-              className={`w-full min-h-[52px] rounded-full bg-link-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
+              className={`w-full min-h-[52px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
                 isDark
                   ? 'shadow-[0_6px_26px_rgba(115,235,255,0.25)]'
                   : 'border border-[#0A131A]/45 shadow-[0_6px_20px_rgba(10,19,26,0.12)]'
@@ -541,9 +688,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </button>
           </div>
         </form>
+        )}
 
         {/* Demo Account Credentials for User & Mentor (local development only) */}
-        {import.meta.env.DEV && view === 'login' && (
+        {!adminOnly && import.meta.env.DEV && view === 'login' && (
           <div className="w-full mt-4 grid grid-cols-2 gap-2.5">
             {[DEMO_ACCOUNTS.user, DEMO_ACCOUNTS.mentor].map((acc) => {
               const isSelected = email.trim().toLowerCase() === acc.email;
@@ -576,7 +724,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         {/* Bottom Switcher */}
         <div className="mt-5 text-center text-xs sm:text-sm">
-          {view === 'login' && (
+          {!adminOnly && view === 'login' && (
             <p className={isDark ? 'text-white/70' : 'text-slate-600'}>
               Create an account?{' '}
               <button
@@ -591,7 +739,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </p>
           )}
 
-          {(view === 'signup-email' || view === 'signup-password') && (
+          {!adminOnly && (view === 'signup-email' || view === 'signup-password') && (
             <p className={isDark ? 'text-white/70' : 'text-slate-600'}>
               {view === 'signup-password' ? (
                 <>
@@ -704,13 +852,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
             <p className={`mt-3 text-sm leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
               {legalDoc === 'terms'
-                ? 'LINK connects members with verified professionals, founders, and advisors for knowledge sharing, direct messaging, and 1-on-1 consultations.'
-                : 'Your profile details, direct messages, and consultation bookings are kept private and used solely to facilitate mentorship connections on LINK.'}
+                ? 'LYNQQ connects members with verified professionals, founders, and advisors for knowledge sharing, direct messaging, and 1-on-1 consultations.'
+                : 'Your profile details, direct messages, and consultation bookings are kept private and used solely to facilitate mentorship connections on LYNQQ.'}
             </p>
             <button
               type="button"
               onClick={() => setLegalDoc(null)}
-              className="mt-5 w-full min-h-[46px] rounded-full bg-link-cta-gradient text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+              className="mt-5 w-full min-h-[46px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
             >
               Close
             </button>

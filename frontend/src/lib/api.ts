@@ -112,7 +112,7 @@ async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
         code: 'TIMEOUT',
       });
     }
-    throw new ApiError('Cannot reach LINK servers. Check your connection and try again.', {
+    throw new ApiError('Cannot reach LYNQQ servers. Check your connection and try again.', {
       code: 'NETWORK_ERROR',
     });
   }

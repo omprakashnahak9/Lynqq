@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
+import * as applicationController from '../controllers/application.controller.js';
 import * as authController from '../controllers/auth.controller.js';
+import { applicationUpload } from '../middleware/applicationUpload.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { uploadLimiter } from '../middleware/rateLimiters.js';
 import { avatarUpload } from '../middleware/upload.js';
@@ -11,11 +13,35 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { AppError } from '../utils/AppError.js';
 import { sendData } from '../utils/http.js';
 import { updateProfileSchema } from '../validators/user.validators.js';
+import { multipartApplicationSchema } from '../validators/application.validators.js';
+import { adminRouter } from './admin.routes.js';
 import { authRouter } from './auth.routes.js';
 
 export const apiRouter = Router();
 
 apiRouter.use('/auth', authRouter);
+apiRouter.use('/admin', adminRouter);
+
+apiRouter.post(
+  '/applications',
+  authenticate,
+  verifyOrigin,
+  uploadLimiter,
+  applicationUpload.fields([
+    { name: 'gov_id', maxCount: 1 },
+    { name: 'role_proof', maxCount: 1 },
+    { name: 'certifications', maxCount: 1 },
+  ]),
+  validate({ body: multipartApplicationSchema }),
+  asyncHandler(applicationController.submit),
+);
+apiRouter.get('/applications/me', authenticate, asyncHandler(applicationController.getMine));
+apiRouter.delete(
+  '/applications/me',
+  authenticate,
+  verifyOrigin,
+  asyncHandler(applicationController.withdraw),
+);
 
 apiRouter.get('/users/me', authenticate, asyncHandler(authController.me));
 apiRouter.patch(

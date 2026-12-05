@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { AppError } from '../utils/AppError.js';
 
 let transporter: Transporter | null = null;
 
@@ -29,13 +30,13 @@ interface MailPayload {
 async function deliver(payload: MailPayload): Promise<void> {
   const client = getTransporter();
   if (!client) {
-    // Local development without SMTP: keep the link visible so the flow works.
+    // Non-production environments can exercise auth email flows without SMTP.
     if (!env.isProduction) {
       logger.info({ to: payload.to, subject: payload.subject, body: payload.text }, 'Email (dev)');
       return;
     }
     logger.warn({ to: payload.to, subject: payload.subject }, 'SMTP not configured; email dropped');
-    return;
+    throw AppError.serviceUnavailable('Email delivery is temporarily unavailable. Please try again later.');
   }
 
   try {
@@ -47,8 +48,8 @@ async function deliver(payload: MailPayload): Promise<void> {
       html: payload.html,
     });
   } catch (error) {
-    // Email failure must never leak into an auth response.
     logger.error({ err: error, to: payload.to, subject: payload.subject }, 'Failed to send email');
+    throw AppError.serviceUnavailable('Email delivery is temporarily unavailable. Please try again later.');
   }
 }
 
@@ -56,18 +57,17 @@ export async function sendPasswordResetEmail(to: string, token: string): Promise
   const link = `${env.FRONTEND_URL}/?resetToken=${encodeURIComponent(token)}`;
   await deliver({
     to,
-    subject: 'Reset your LINK password',
-    text: `Someone requested a password reset for your LINK account.\n\nReset it here (valid for 30 minutes):\n${link}\n\nIf this wasn't you, you can safely ignore this email.`,
-    html: `<p>Someone requested a password reset for your LINK account.</p><p><a href="${link}">Reset your password</a> (valid for 30 minutes).</p><p>If this wasn't you, you can safely ignore this email.</p>`,
+    subject: 'Reset your LYNQQ password',
+    text: `Someone requested a password reset for your LYNQQ account.\n\nReset it here (valid for 30 minutes):\n${link}\n\nIf this wasn't you, you can safely ignore this email.`,
+    html: `<p>Someone requested a password reset for your LYNQQ account.</p><p><a href="${link}">Reset your password</a> (valid for 30 minutes).</p><p>If this wasn't you, you can safely ignore this email.</p>`,
   });
 }
 
-export async function sendVerificationEmail(to: string, token: string): Promise<void> {
-  const link = `${env.FRONTEND_URL}/?verifyEmail=${encodeURIComponent(token)}`;
+export async function sendVerificationCodeEmail(to: string, code: string): Promise<void> {
   await deliver({
     to,
-    subject: 'Verify your LINK email',
-    text: `Welcome to LINK.\n\nConfirm your email address (valid for 24 hours):\n${link}`,
-    html: `<p>Welcome to LINK.</p><p><a href="${link}">Confirm your email address</a> (valid for 24 hours).</p>`,
+    subject: 'Your LYNQQ verification code',
+    text: `Welcome to LYNQQ.\n\nYour email verification code is ${code}.\nIt expires in 10 minutes. Do not share this code with anyone.`,
+    html: `<p>Welcome to LYNQQ.</p><p>Your email verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share this code with anyone.</p>`,
   });
 }

@@ -24,8 +24,8 @@ export default defineConfig(async ({mode}) => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'LINK — Expert Mentorship Network',
-          short_name: 'LINK',
+          name: 'LYNQQ — Expert Mentorship Network',
+          short_name: 'LYNQQ',
           description: 'Connect with verified professionals, founders, advisors, and industry experts for insights, messaging, and 1-on-1 consultations.',
           theme_color: '#8ec0ff',
           background_color: '#030408',
