@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Clock,
   CreditCard,
+  ExternalLink,
   FileText,
   Heart,
   Home,
@@ -26,7 +27,6 @@ import {
   Search,
   Send,
   SquarePen,
-  Star,
   Sun,
   User,
   Users,
@@ -48,6 +48,9 @@ import {PWAInstallButton} from './PWAInstallButton';
 import {WithdrawScreen} from './WithdrawScreen';
 import {EarningsScreen} from './EarningsScreen';
 import {AccountsScreen} from './AccountsScreen';
+import {useAuth} from '../auth/AuthContext';
+import {ApiError, api} from '../lib/api';
+import type {ProfessionalApplication} from './ApplyProfessionalScreen';
 
 type MentorTabKey = 'feed' | 'requests' | 'earnings' | 'profile';
 type RequestsSubTab = 'bookings' | 'messages';
@@ -345,22 +348,22 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [newSector, setNewSector] = useState<Sector>('Product & AI');
   const [newDuration, setNewDuration] = useState('08:30');
 
-  // Mentor profile & availability state
-  const [mentorName, setMentorName] = useState(() => user?.name || 'Elena Rostova');
-  const [mentorRole, setMentorRole] = useState(
-    () => `${user?.title || 'Product Advisor'} · ${user?.company || 'Stripe'}`,
-  );
-  const [mentorBio, setMentorBio] = useState(
-    'Advising Seed to Series B founders on B2B product-market fit, pricing architecture, and AI workflow integration.',
-  );
-  const [mentorPhoto, setMentorPhoto] = useState<string | null>(null);
-  const [hourlyRate, setHourlyRate] = useState<number>(240);
+  // Mentor profile & availability state — seeded from the signed-in account and
+  // the approved professional application so the profile shows real data.
+  const { updateProfile, uploadAvatar } = useAuth();
+  const [mentorName, setMentorName] = useState(() => user?.name || '');
+  const [mentorTitle, setMentorTitle] = useState(() => user?.title || '');
+  const [mentorCompany, setMentorCompany] = useState(() => user?.company || '');
+  const [mentorBio, setMentorBio] = useState(() => user?.bio || '');
+  const [mentorPhoto, setMentorPhoto] = useState<string | null>(() => user?.avatarUrl || null);
+  const [mentorApplication, setMentorApplication] = useState<ProfessionalApplication | null>(null);
+  const [mentorApplicationError, setMentorApplicationError] = useState('');
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
+  const [profileSaveError, setProfileSaveError] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [hourlyRate, setHourlyRate] = useState<number>(0);
   const [availableNow, setAvailableNow] = useState<boolean>(true);
-  const [activeSlots, setActiveSlots] = useState<string[]>([
-    'Tomorrow · 10:00 AM',
-    'Thu · 2:30 PM',
-    'Fri · 11:00 AM',
-  ]);
+  const [activeSlots, setActiveSlots] = useState<string[]>([]);
 
   const [profileContentFilter, setProfileContentFilter] = useState<MentorContentFilter>('all');
   const [contentDropdownOpen, setContentDropdownOpen] = useState(false);
@@ -370,6 +373,73 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [activeDemoVideo, setActiveDemoVideo] = useState<MentorDemoVideo | null>(null);
   const [isDemoPlaying, setIsDemoPlaying] = useState(true);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Mirror the signed-in account into the editable profile form. Only re-run on
+  // account changes so in-progress edits are never clobbered.
+  useEffect(() => {
+    setMentorName(user?.name ?? '');
+    setMentorTitle(user?.title ?? '');
+    setMentorCompany(user?.company ?? '');
+    setMentorBio(user?.bio ?? '');
+    setMentorPhoto(user?.avatarUrl ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  // Load the persisted application that turned this account into a mentor.
+  useEffect(() => {
+    let active = true;
+    if (!user?.id) {
+      setMentorApplication(null);
+      setMentorApplicationError('');
+      return () => {
+        active = false;
+      };
+    }
+
+    api
+      .get<{ application: ProfessionalApplication }>('/applications/me')
+      .then(({ application }) => {
+        if (!active) return;
+        setMentorApplication(application);
+        setMentorApplicationError('');
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 404) {
+          setMentorApplication(null);
+          setMentorApplicationError('');
+          return;
+        }
+        setMentorApplicationError(
+          error instanceof Error ? error.message : 'Could not load your mentor profile.',
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  // Fill any blank profile fields from the approved application.
+  useEffect(() => {
+    if (!mentorApplication) return;
+    setHourlyRate(mentorApplication.hourlyRate);
+    setMentorTitle((current) => current || mentorApplication.roleTitle);
+    setMentorCompany((current) => current || mentorApplication.company);
+    setMentorBio((current) => current || mentorApplication.pitch);
+  }, [mentorApplication]);
+
+  const mentorRole = useMemo(() => {
+    if (mentorTitle && mentorCompany) return `${mentorTitle} · ${mentorCompany}`;
+    return mentorTitle || mentorCompany || 'Mentor on LYNQQ';
+  }, [mentorTitle, mentorCompany]);
+
+  const mentorInitials = useMemo(() => {
+    const parts = mentorName.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'M';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }, [mentorName]);
 
   const expertMap = useMemo(() => {
     const map = new Map(INITIAL_EXPERTS.map((e) => [e.id, e]));
@@ -382,6 +452,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   );
   const confirmedCount = useMemo(
     () => requests.filter((r) => r.status === 'Confirmed').length,
+    [requests],
+  );
+  const sessionCount = useMemo(
+    () =>
+      requests.filter((r) => r.status === 'Confirmed' || r.status === 'Completed').length,
     [requests],
   );
 
@@ -701,6 +776,37 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     setActiveSlots((prev) =>
       prev.includes(slot) ? prev.filter((s) => s !== slot) : [...prev, slot],
     );
+  };
+
+  const handleSaveMentorProfile = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setProfileSaveError('');
+    if (mentorName.trim().length < 2) {
+      setProfileSaveError('Name must be at least 2 characters.');
+      return;
+    }
+
+    setIsSavingProfile(true);
+    try {
+      if (pendingAvatarFile) {
+        const updated = await uploadAvatar(pendingAvatarFile);
+        setMentorPhoto(updated.avatarUrl ?? null);
+        setPendingAvatarFile(null);
+      }
+      await updateProfile({
+        name: mentorName.trim(),
+        title: mentorTitle.trim() || null,
+        company: mentorCompany.trim() || null,
+        bio: mentorBio.trim() || null,
+      });
+      setShowEditProfile(false);
+    } catch (error) {
+      setProfileSaveError(
+        error instanceof Error ? error.message : 'Could not save your profile.',
+      );
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   return (
@@ -1528,7 +1634,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <ExpertPortrait variant="elena" className="w-full h-full object-cover" />
+                  <div className="w-full h-full bg-lynqq-cta-gradient flex items-center justify-center">
+                    <span className="font-display text-5xl font-bold text-[#0A131A]">
+                      {mentorInitials}
+                    </span>
+                  </div>
                 )}
 
                 <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full bg-[#0A131A]/65 backdrop-blur-md text-white text-[11px] font-semibold inline-flex items-center gap-1">
@@ -1538,7 +1648,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setShowEditProfile(true)}
+                  onClick={() => {
+                    setProfileSaveError('');
+                    setShowEditProfile(true);
+                  }}
                   aria-label="Edit mentor profile"
                   title="Edit mentor profile"
                   className="absolute top-3.5 right-3.5 w-10 h-10 rounded-full bg-white/85 dark:bg-[#0A1020]/75 backdrop-blur-md border border-[#0A131A]/20 dark:border-white/20 text-[#0A131A] dark:text-white flex items-center justify-center hover:scale-105 transition-transform cursor-pointer shadow-xs"
@@ -1565,9 +1678,79 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   <span className="w-8 h-8 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
                     <Calendar className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
                   </span>
-                  <span>Availability · Rs {hourlyRate}/hr</span>
+                  <span>
+                    Availability · {hourlyRate > 0 ? `Rs ${hourlyRate}/hr` : 'Set your rate'}
+                  </span>
                 </button>
               </div>
+            </div>
+
+            {/* Advisory identity from the approved application */}
+            <div className="rounded-3xl border border-[#0A131A]/25 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-5 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none space-y-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {mentorApplication?.sector && (
+                  <span className="inline-flex items-center rounded-full bg-[#0070FF]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#0070FF] dark:text-[#73EBFF]">
+                    {mentorApplication.sector}
+                  </span>
+                )}
+                {mentorApplication?.experienceYears && (
+                  <span className="inline-flex items-center rounded-full bg-[#0A131A]/[0.06] dark:bg-white/[0.08] px-2.5 py-0.5 text-[11px] font-semibold text-[#0A131A] dark:text-white">
+                    {mentorApplication.experienceYears}
+                  </span>
+                )}
+                {mentorApplication?.status === 'Approved' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    <BadgeCheck className="h-3 w-3" aria-hidden="true" />
+                    Approved mentor
+                  </span>
+                )}
+              </div>
+
+              <p className="text-sm font-semibold text-[#0A131A] dark:text-white">
+                {mentorRole}
+              </p>
+
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {mentorBio || 'Add a short advisory bio from Edit profile.'}
+              </p>
+
+              {mentorApplication && mentorApplication.expertise.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {mentorApplication.expertise.map((item) => (
+                    <span
+                      key={item}
+                      className="rounded-full border border-[#0A131A]/15 dark:border-white/[0.12] px-2.5 py-1 text-[11px] font-medium text-[#0A131A]/80 dark:text-white/80"
+                    >
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {mentorApplication && mentorApplication.availabilitySlots.length > 0 && (
+                <p className="inline-flex items-start gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Available: {mentorApplication.availabilitySlots.join(' · ')}</span>
+                </p>
+              )}
+
+              {mentorApplication?.portfolioUrl && (
+                <a
+                  href={mentorApplication.portfolioUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0070FF] dark:text-[#66B2FF] hover:underline"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  View portfolio
+                </a>
+              )}
+
+              {mentorApplicationError && (
+                <p className="text-xs font-medium text-rose-600 dark:text-rose-300">
+                  {mentorApplicationError}
+                </p>
+              )}
             </div>
 
             {/* 3-Column Mentor Metrics Row */}
@@ -1578,15 +1761,14 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 className="px-2 py-1 hover:opacity-80 transition-opacity cursor-pointer"
               >
                 <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
-                  {148 + confirmedCount}
+                  {sessionCount}
                 </p>
                 <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Sessions</p>
               </button>
 
               <div className="px-2 py-1">
-                <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums inline-flex items-center justify-center gap-1">
-                  4.9
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
+                  {mentorApplication ? 'New' : '—'}
                 </p>
                 <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Rating</p>
               </div>
@@ -1597,7 +1779,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 className="px-2 py-1 hover:opacity-80 transition-opacity cursor-pointer"
               >
                 <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
-                  Rs {hourlyRate}
+                  {hourlyRate > 0 ? `Rs ${hourlyRate}` : '—'}
                 </p>
                 <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Hourly Rate</p>
               </button>
@@ -2078,10 +2260,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
           aria-labelledby="edit-mentor-title"
         >
           <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setShowEditProfile(false);
-            }}
+            onSubmit={handleSaveMentorProfile}
             className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-slate-800 p-6 shadow-xl space-y-4"
           >
             <div className="flex items-center justify-between">
@@ -2103,7 +2282,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 {mentorPhoto ? (
                   <img src={mentorPhoto} alt={mentorName} className="w-full h-full object-cover" />
                 ) : (
-                  <ExpertPortrait variant="elena" />
+                  <div className="w-full h-full bg-lynqq-cta-gradient flex items-center justify-center">
+                    <span className="font-display text-lg font-bold text-[#0A131A]">
+                      {mentorInitials}
+                    </span>
+                  </div>
                 )}
               </div>
               <div className="flex flex-wrap gap-2">
@@ -2115,6 +2298,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
+                    setPendingAvatarFile(file);
                     const reader = new FileReader();
                     reader.onload = () => {
                       if (typeof reader.result === 'string') {
@@ -2149,17 +2333,33 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               />
             </div>
 
-            <div>
-              <label htmlFor="mentor-role-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Position &amp; Company
-              </label>
-              <input
-                id="mentor-role-input"
-                type="text"
-                value={mentorRole}
-                onChange={(e) => setMentorRole(e.target.value)}
-                className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="mentor-title-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Position
+                </label>
+                <input
+                  id="mentor-title-input"
+                  type="text"
+                  value={mentorTitle}
+                  onChange={(e) => setMentorTitle(e.target.value)}
+                  placeholder="Product Advisor"
+                  className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                />
+              </div>
+              <div>
+                <label htmlFor="mentor-company-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Company
+                </label>
+                <input
+                  id="mentor-company-input"
+                  type="text"
+                  value={mentorCompany}
+                  onChange={(e) => setMentorCompany(e.target.value)}
+                  placeholder="Stripe"
+                  className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                />
+              </div>
             </div>
 
             <div>
@@ -2175,6 +2375,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               />
             </div>
 
+            {profileSaveError && (
+              <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-300">
+                {profileSaveError}
+              </p>
+            )}
+
             <div className="flex items-center justify-between gap-2.5 pt-1 pb-safe sm:pb-0">
               <button
                 type="button"
@@ -2186,9 +2392,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               </button>
               <button
                 type="submit"
-                className="min-h-[44px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                disabled={isSavingProfile}
+                className="min-h-[44px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Save Profile
+                {isSavingProfile ? 'Saving…' : 'Save Profile'}
               </button>
             </div>
           </form>
