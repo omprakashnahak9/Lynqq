@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError, api, onSessionRefreshed, refreshSession, setAccessToken } from '../lib/api';
-import type { AuthUser, SessionPayload, SignupVerificationRequired } from '../lib/auth';
+import type {
+  AuthUser,
+  ResendVerificationResult,
+  SessionPayload,
+  SignupVerificationRequired,
+} from '../lib/auth';
 import { setAuthNotice } from '../lib/auth';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
@@ -27,7 +32,7 @@ interface AuthContextValue {
     password: string;
     role: 'user' | 'mentor';
   }) => Promise<AuthUser | SignupVerificationRequired>;
-  resendVerificationEmail: (email: string) => Promise<void>;
+  resendVerificationEmail: (email: string) => Promise<ResendVerificationResult>;
   verifyEmail: (email: string, code: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
@@ -128,7 +133,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const resendVerificationEmail = useCallback(async (email: string) => {
-    await api.post('/auth/resend-verification', { email }, { retry: false });
+    return api.post<ResendVerificationResult>('/auth/resend-verification', { email }, { retry: false });
   }, []);
 
   const verifyEmail = useCallback(async (email: string, code: string) => {

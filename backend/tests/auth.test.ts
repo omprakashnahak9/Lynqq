@@ -127,14 +127,17 @@ describe('auth: signup', () => {
         .send({ email, password })
         .expect(403);
 
-      await request(app)
+      const cooldownResponse = await request(app)
         .post('/api/v1/auth/resend-verification')
         .send({ email })
-        .expect(204);
+        .expect(200);
+      assert.equal(cooldownResponse.body.data.status, 'cooldown');
+      assert.ok(cooldownResponse.body.data.retryAfterSeconds > 0);
       await request(app)
         .post('/api/v1/auth/resend-verification')
         .send({ email: nextEmail() })
-        .expect(204);
+        .expect(200)
+        .expect((res) => assert.equal(res.body.data.status, 'sent'));
       assert.equal(
         await OneTimeToken.countDocuments({ userId: user._id, purpose: 'email_verification' }),
         initialCodeCount,

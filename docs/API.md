@@ -268,7 +268,7 @@ Auth required. Returns the current `AuthUser` as `{ "data": { "user": { ... } } 
 **Body** `{ "email": "alex@example.com", "code": "123456" }`. Marks the email verified and returns `{ "data": { "user": { ... } } }`. The code is single-use, expires after 10 minutes, and allows at most five attempts.
 
 #### `POST /api/v1/auth/resend-verification`
-**Body** `{ "email": "alex@example.com" }`. Sends a new code when an unverified email account exists and the 60-second cooldown has elapsed. Returns **204** for both known and unknown addresses. Rate limited.
+**Body** `{ "email": "alex@example.com" }`. Sends a new code when an unverified email account exists and the 60-second cooldown has elapsed. Returns `{ "data": { "status": "sent" } }` or, while the cooldown is still active, `{ "data": { "status": "cooldown", "retryAfterSeconds": 42 } }`. Unknown addresses always return `{ "status": "sent" }` so the endpoint cannot be used to enumerate accounts. Rate limited; responds **503** only when delivery genuinely fails.
 
 ---
 

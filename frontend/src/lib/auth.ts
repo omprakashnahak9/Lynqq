@@ -31,6 +31,11 @@ export interface SignupVerificationRequired {
   email: string;
 }
 
+/** Mirrors the backend result for requesting a fresh verification code. */
+export type ResendVerificationResult =
+  | { status: 'sent' }
+  | { status: 'cooldown'; retryAfterSeconds: number };
+
 const AUTH_NOTICE_KEY = 'lynqq-auth-notice';
 
 export function setAuthNotice(message: string): void {

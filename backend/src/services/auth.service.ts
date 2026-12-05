@@ -38,11 +38,16 @@ export interface SignupVerificationRequired {
   email: string;
 }
 
+export type VerificationSendOutcome =
+  | { status: 'sent' }
+  | { status: 'cooldown'; retryAfterSeconds: number }
+  | { status: 'failed' };
+
 async function sendVerificationCode(
   userId: string,
   email: string,
   ip: string | null,
-): Promise<boolean> {
+): Promise<VerificationSendOutcome> {
   const now = new Date();
   const eligibleUser = await User.findOneAndUpdate(
     {
@@ -64,7 +69,26 @@ async function sendVerificationCode(
     .select('_id')
     .lean();
 
-  if (!eligibleUser) return false;
+  if (!eligibleUser) {
+    // Distinguish "still cooling down" from any other reason so callers can
+    // show an accurate retry message instead of pretending a code was sent.
+    const current = await User.findById(userId)
+      .select('provider emailVerified emailVerificationLastSentAt')
+      .lean();
+    if (
+      current &&
+      current.provider === 'email' &&
+      !current.emailVerified &&
+      current.emailVerificationLastSentAt
+    ) {
+      const elapsed = now.getTime() - current.emailVerificationLastSentAt.getTime();
+      return {
+        status: 'cooldown',
+        retryAfterSeconds: Math.max(1, Math.ceil((EMAIL_VERIFICATION_RESEND_COOLDOWN_MS - elapsed) / 1000)),
+      };
+    }
+    return { status: 'failed' };
+  }
 
   const code = await createEmailVerificationCode({ userId, ip });
   try {
@@ -74,11 +98,18 @@ async function sendVerificationCode(
       { err: error, userId },
       'Verification code email delivery failed; user can request another code',
     );
-    return false;
+    // Release the cooldown so a transient delivery failure does not lock the
+    // user out of requesting another code for a full minute.
+    await User.updateOne(
+      { _id: userId, emailVerificationLastSentAt: now },
+      { $set: { emailVerificationLastSentAt: null } },
+    );
+    return { status: 'failed' };
   }
 
-  return true;
+  return { status: 'sent' };
 }
+
 
 async function issueSessionForUser(
   userId: string,
@@ -138,8 +169,8 @@ export async function signup(
   }
 
   if (env.REQUIRE_EMAIL_VERIFICATION) {
-    const codeSent = await sendVerificationCode(String(user._id), user.email, meta.ip);
-    if (!codeSent) {
+    const outcome = await sendVerificationCode(String(user._id), user.email, meta.ip);
+    if (outcome.status !== 'sent') {
       throw AppError.serviceUnavailable(
         'Your account was created, but the verification code could not be sent. Wait a minute, then sign in and request another code.',
       );
@@ -344,10 +375,33 @@ export async function verifyEmail(
   });
 }
 
-export async function resendVerificationEmail(email: string, ip: string | null): Promise<void> {
-  const user = await User.findOne({ email: email.trim().toLowerCase() }).select('_id email');
-  if (!user || user.provider !== 'email' || user.emailVerified) return;
-  await sendVerificationCode(String(user._id), user.email, ip);
+export type ResendVerificationResult =
+  | { status: 'sent' }
+  | { status: 'cooldown'; retryAfterSeconds: number };
+
+export async function resendVerificationEmail(
+  email: string,
+  ip: string | null,
+): Promise<ResendVerificationResult> {
+  // Filter on the fields we need directly; selecting only "_id email" used to
+  // hide `provider`, which made this guard reject every real account.
+  const user = await User.findOne({
+    email: email.trim().toLowerCase(),
+    provider: 'email',
+    emailVerified: false,
+  }).select('_id email');
+
+  // Unknown or already-verified accounts keep the same generic response so the
+  // endpoint cannot be used to enumerate registered email addresses.
+  if (!user) return { status: 'sent' };
+
+  const outcome = await sendVerificationCode(String(user._id), user.email, ip);
+  if (outcome.status === 'sent') return outcome;
+  if (outcome.status === 'cooldown') return outcome;
+
+  throw AppError.serviceUnavailable(
+    'Email delivery is temporarily unavailable. Please try again in a moment.',
+  );
 }
 
 const ONBOARDING_KEYS = ['persona', 'industries', 'topics', 'language', 'location'] as const;

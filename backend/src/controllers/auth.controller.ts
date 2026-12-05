@@ -74,8 +74,8 @@ export async function verifyEmail(req: Request, res: Response): Promise<void> {
 }
 
 export async function resendVerification(req: Request, res: Response): Promise<void> {
-  await authService.resendVerificationEmail(req.body.email, req.ip ?? null);
-  sendNoContent(res);
+  const result = await authService.resendVerificationEmail(req.body.email, req.ip ?? null);
+  sendData(res, result);
 }
 
 export async function updateMe(req: Request, res: Response): Promise<void> {

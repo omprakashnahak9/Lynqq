@@ -3,7 +3,12 @@ import {ArrowLeft, Eye, EyeOff, Moon, Sun, X} from 'lucide-react';
 import type {ThemeMode} from '../App';
 import {ApiError} from '../lib/api';
 import {takeAuthNotice} from '../lib/auth';
-import type {AccountRole, AuthUser, SignupVerificationRequired} from '../lib/auth';
+import type {
+  AccountRole,
+  AuthUser,
+  ResendVerificationResult,
+  SignupVerificationRequired,
+} from '../lib/auth';
 import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 
@@ -75,7 +80,7 @@ interface AuthScreenProps {
     password: string;
     role: AccountRole;
   }) => Promise<AuthUser | SignupVerificationRequired>;
-  onResendVerificationEmail: (email: string) => Promise<void>;
+  onResendVerificationEmail: (email: string) => Promise<ResendVerificationResult>;
   onVerifyEmail: (email: string, code: string) => Promise<AuthUser>;
   onForgotPassword: (email: string) => Promise<void>;
   onResetPassword: (token: string, password: string) => Promise<void>;
@@ -298,8 +303,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setNotice('');
     setResendingVerification(true);
     try {
-      await onResendVerificationEmail(email);
-      setNotice('If this account needs verification and the resend cooldown has passed, a code will be sent.');
+      const result = await onResendVerificationEmail(email);
+      if (result.status === 'cooldown') {
+        setNotice(
+          result.retryAfterSeconds === 1
+            ? 'Please wait 1 second before requesting another code.'
+            : `Please wait ${result.retryAfterSeconds} seconds before requesting another code.`,
+        );
+      } else {
+        setNotice('A new verification code has been sent. Check your inbox and spam folder.');
+      }
     } catch (error) {
       setErrorMsg(describeError(error));
     } finally {
@@ -526,7 +539,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               disabled={resendingVerification}
               className="w-full min-h-[52px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] font-display text-sm font-semibold disabled:opacity-60"
             >
-              {resendingVerification ? 'Sending…' : 'Resend code'}
+              {resendingVerification ? 'Sending…' : 'Send again'}
             </button>
             <button
               type="button"
