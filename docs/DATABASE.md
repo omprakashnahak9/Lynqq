@@ -55,6 +55,26 @@ erDiagram
 }
 ```
 
+### `pending_signups`
+Holds a signup until its email code is confirmed. A `users` document is only created when verification succeeds, so abandoned signups never leave an unverified account. Documents expire automatically via a TTL index.
+```json
+{
+  "_id": "uuid",
+  "name": "string",
+  "email": "string (unique)",
+  "passwordHash": "string",
+  "role": "user | mentor",
+  "codeHash": "string",
+  "codeSalt": "string",
+  "attempts": "number",
+  "codeExpiresAt": "date (10 minutes)",
+  "lastSentAt": "date (resend cooldown)",
+  "expiresAt": "date (24-hour TTL index)",
+  "createdAt": "date",
+  "updatedAt": "date"
+}
+```
+
 ### `experts`
 ```json
 {

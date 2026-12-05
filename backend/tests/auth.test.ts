@@ -114,13 +114,11 @@ describe('auth: signup', () => {
       assert.equal(signupResponse.headers['set-cookie'], undefined);
 
       const { User } = await import('../src/models/User.js');
-      const { OneTimeToken } = await import('../src/models/OneTimeToken.js');
-      const user = await User.findOne({ email }).select('_id');
-      assert.ok(user);
-      const initialCodeCount = await OneTimeToken.countDocuments({
-        userId: user._id,
-        purpose: 'email_verification',
-      });
+      const { PendingSignup } = await import('../src/models/PendingSignup.js');
+      assert.equal(await User.exists({ email }), null, 'no account exists before verification');
+      const pending = await PendingSignup.findOne({ email }).lean();
+      assert.ok(pending, 'signup should be held as a pending record');
+      const initialCodeHash = pending.codeHash;
 
       await request(app)
         .post('/api/v1/auth/login')
@@ -138,11 +136,25 @@ describe('auth: signup', () => {
         .send({ email: nextEmail() })
         .expect(200)
         .expect((res) => assert.equal(res.body.data.status, 'sent'));
+
+      const afterCooldown = await PendingSignup.findById(pending._id).lean();
       assert.equal(
-        await OneTimeToken.countDocuments({ userId: user._id, purpose: 'email_verification' }),
-        initialCodeCount,
+        afterCooldown?.codeHash,
+        initialCodeHash,
         'resends during the cooldown must not issue another code',
       );
+
+      await PendingSignup.updateOne(
+        { _id: pending._id },
+        { $set: { lastSentAt: new Date(Date.now() - 61_000) } },
+      );
+      const sentResponse = await request(app)
+        .post('/api/v1/auth/resend-verification')
+        .send({ email })
+        .expect(200);
+      assert.equal(sentResponse.body.data.status, 'sent');
+      const afterResend = await PendingSignup.findById(pending._id).lean();
+      assert.notEqual(afterResend?.codeHash, initialCodeHash, 'resend issues a new code');
     } finally {
       env.REQUIRE_EMAIL_VERIFICATION = previousRequirement;
     }
@@ -272,10 +284,12 @@ describe('auth: enforced email verification', () => {
         .expect(202);
 
       const { User } = await import('../src/models/User.js');
-      const { createEmailVerificationCode } = await import('../src/services/token.service.js');
-      const user = await User.findOne({ email }).select('_id');
-      assert.ok(user);
-      const code = await createEmailVerificationCode({ userId: String(user._id), ip: null });
+      const { PendingSignup } = await import('../src/models/PendingSignup.js');
+      const { issuePendingVerificationCode } = await import('../src/services/auth.service.js');
+      assert.equal(await User.exists({ email }), null);
+      const pending = await PendingSignup.findOne({ email }).lean();
+      assert.ok(pending);
+      const code = await issuePendingVerificationCode(String(pending._id));
       const wrongCode = `${code[0] === '0' ? '1' : '0'}${code.slice(1)}`;
 
       await request(app)
@@ -298,6 +312,11 @@ describe('auth: enforced email verification', () => {
         .get('/api/v1/auth/me')
         .set('Authorization', `Bearer ${verified.body.data.accessToken}`)
         .expect(200);
+
+      const createdUser = await User.findOne({ email }).lean();
+      assert.ok(createdUser, 'the account is created only after verification');
+      assert.equal(createdUser.emailVerified, true);
+      assert.equal(await PendingSignup.exists({ email }), null);
 
       await request(app)
         .post('/api/v1/auth/verify-email')
@@ -325,10 +344,11 @@ describe('auth: enforced email verification', () => {
         .expect(202);
 
       const { User } = await import('../src/models/User.js');
-      const { createEmailVerificationCode } = await import('../src/services/token.service.js');
-      const user = await User.findOne({ email }).select('_id');
-      assert.ok(user);
-      const code = await createEmailVerificationCode({ userId: String(user._id), ip: null });
+      const { PendingSignup } = await import('../src/models/PendingSignup.js');
+      const { issuePendingVerificationCode } = await import('../src/services/auth.service.js');
+      const pending = await PendingSignup.findOne({ email }).lean();
+      assert.ok(pending);
+      const code = await issuePendingVerificationCode(String(pending._id));
       const wrongCode = `${code[0] === '0' ? '1' : '0'}${code.slice(1)}`;
 
       for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -342,8 +362,10 @@ describe('auth: enforced email verification', () => {
         .post('/api/v1/auth/verify-email')
         .send({ email, code })
         .expect(400);
-      const unverified = await User.findOne({ email }).lean();
-      assert.equal(unverified?.emailVerified, false);
+      assert.equal(await User.exists({ email }), null, 'no account is created by a bad code');
+      const lockedPending = await PendingSignup.findOne({ email }).lean();
+      assert.ok(lockedPending);
+      assert.ok(lockedPending.attempts >= 5);
     } finally {
       env.REQUIRE_EMAIL_VERIFICATION = previousRequirement;
     }

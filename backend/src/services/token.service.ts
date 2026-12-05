@@ -16,7 +16,7 @@ import { AppError } from '../utils/AppError.js';
 const ACCESS_TOKEN_ISSUER = 'lynqq-api';
 const ACCESS_TOKEN_AUDIENCE = 'lynqq-app';
 const EMAIL_VERIFICATION_PURPOSE = 'email_verification';
-const EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS = 5;
+export const EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS = 5;
 const secretKey = new TextEncoder().encode(env.accessTokenSecret);
 export const EMAIL_VERIFICATION_CODE_TTL_MS = 10 * 60 * 1000;
 
@@ -36,9 +36,13 @@ export function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex');
 }
 
-function hashEmailVerificationCode(userId: string, code: string, salt: string): string {
+export function generateEmailVerificationCode(): string {
+  return randomInt(0, 1_000_000).toString().padStart(6, '0');
+}
+
+export function hashEmailVerificationCode(subjectId: string, code: string, salt: string): string {
   return createHmac('sha256', env.accessTokenSecret)
-    .update(`${EMAIL_VERIFICATION_PURPOSE}:${userId}:${salt}:${code}`)
+    .update(`${EMAIL_VERIFICATION_PURPOSE}:${subjectId}:${salt}:${code}`)
     .digest('hex');
 }
 
@@ -228,7 +232,7 @@ export async function createEmailVerificationCode(params: {
   userId: string;
   ip: string | null;
 }): Promise<string> {
-  const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+  const code = generateEmailVerificationCode();
   const codeSalt = randomBytes(16).toString('hex');
   const now = new Date();
 

@@ -202,7 +202,7 @@ Password rules: 8–128 characters, at least one letter and one number.
 ```json
 { "data": { "verificationRequired": true, "email": "alex@example.com" } }
 ```
-No access token or refresh cookie is issued until the user verifies the email and signs in.
+No access token or refresh cookie is issued until the user verifies the email. The account itself is **not** created at signup: the details are held in a `PendingSignup` record (24-hour TTL) and a `User` is only inserted when the code is verified. Abandoning the flow leaves no unverified account behind.
 
 **Response 201**
 ```json
@@ -233,7 +233,7 @@ No access token or refresh cookie is issued until the user verifies the email an
 ```
 `Set-Cookie: lynqq_rt=...; HttpOnly; Path=/api/v1/auth; SameSite=Lax; Max-Age=2592000`.
 
-**Errors:** `422 VALIDATION_ERROR`, `409 CONFLICT` (email already registered), `503 SERVICE_UNAVAILABLE` if the account was created but the code could not be delivered. In that case, sign in and request a new code after the resend cooldown.
+**Errors:** `422 VALIDATION_ERROR`, `409 CONFLICT` (email already registered), `503 SERVICE_UNAVAILABLE` if the pending signup could not be saved or the code could not be delivered. Nothing is written to the users collection in that case, so the user can simply sign up again.
 
 #### `POST /api/v1/auth/login`
 **Body** `{ "email", "password" }` → same response shape as signup.
@@ -265,10 +265,10 @@ Auth required. Returns the current `AuthUser` as `{ "data": { "user": { ... } } 
 **Body** `{ "token", "password" }`. Consumes the one-time token, updates the password, revokes all sessions, and returns **204**.
 
 #### `POST /api/v1/auth/verify-email`
-**Body** `{ "email": "alex@example.com", "code": "123456" }`. Marks the email verified and returns `{ "data": { "user": { ... } } }`. The code is single-use, expires after 10 minutes, and allows at most five attempts.
+**Body** `{ "email": "alex@example.com", "code": "123456" }`. Creates the account from the pending signup (or verifies a legacy unverified account) and returns `{ "data": { "user": { ... }, "accessToken": "..." } }`. The code is single-use, expires after 10 minutes, and allows at most five attempts.
 
 #### `POST /api/v1/auth/resend-verification`
-**Body** `{ "email": "alex@example.com" }`. Sends a new code when an unverified email account exists and the 60-second cooldown has elapsed. Returns `{ "data": { "status": "sent" } }` or, while the cooldown is still active, `{ "data": { "status": "cooldown", "retryAfterSeconds": 42 } }`. Unknown addresses always return `{ "status": "sent" }` so the endpoint cannot be used to enumerate accounts. Rate limited; responds **503** only when delivery genuinely fails.
+**Body** `{ "email": "alex@example.com" }`. Sends a new code when a pending signup exists and the 60-second cooldown has elapsed. Returns `{ "data": { "status": "sent" } }` or, while the cooldown is still active, `{ "data": { "status": "cooldown", "retryAfterSeconds": 42 } }`. Unknown addresses always return `{ "status": "sent" }` so the endpoint cannot be used to enumerate accounts. Rate limited; responds **503** only when delivery genuinely fails.
 
 ---
 

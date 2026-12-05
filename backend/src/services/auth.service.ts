@@ -1,15 +1,21 @@
 import bcrypt from 'bcryptjs';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { PendingSignup } from '../models/PendingSignup.js';
 import { User, toPublicUser, type PublicUser, type UserRole } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { uploadAvatar as uploadAvatarToCloudinary } from './cloudinary.service.js';
 import { sendPasswordResetEmail, sendVerificationCodeEmail } from './mail.service.js';
 import {
+  EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS,
+  EMAIL_VERIFICATION_CODE_TTL_MS,
   consumeEmailVerificationCode,
   consumeOneTimeToken,
   createEmailVerificationCode,
   createOneTimeToken,
+  generateEmailVerificationCode,
+  hashEmailVerificationCode,
   issueRefreshToken,
   revokeAllRefreshTokens,
   revokeRefreshToken,
@@ -20,7 +26,11 @@ import {
 
 const RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
 const EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
+// A pending signup outlives an individual code so that a user can request a
+// fresh code after the 10-minute window without re-entering their details.
+const PENDING_SIGNUP_TTL_MS = 24 * 60 * 60 * 1000;
 const GENERIC_LOGIN_ERROR = 'Incorrect email or password.';
+const INVALID_CODE_ERROR = 'The verification code is invalid or expired.';
 
 // Constant-cost compare when the account does not exist, so response timing
 // does not reveal whether an email is registered.
@@ -110,6 +120,69 @@ async function sendVerificationCode(
   return { status: 'sent' };
 }
 
+/**
+ * Writes a fresh code onto a pending signup and returns the raw code so the
+ * caller can email it. Exported for tests, which need to know the code.
+ */
+export async function issuePendingVerificationCode(
+  pendingId: string,
+  ip: string | null = null,
+): Promise<string> {
+  const code = generateEmailVerificationCode();
+  const codeSalt = randomBytes(16).toString('hex');
+  const now = new Date();
+  const updated = await PendingSignup.findByIdAndUpdate(pendingId, {
+    $set: {
+      codeHash: hashEmailVerificationCode(pendingId, code, codeSalt),
+      codeSalt,
+      attempts: 0,
+      codeExpiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_CODE_TTL_MS),
+      lastSentAt: now,
+      requestedByIp: ip,
+      expiresAt: new Date(now.getTime() + PENDING_SIGNUP_TTL_MS),
+    },
+  });
+
+  if (!updated) {
+    throw AppError.badRequest('This signup has expired. Please sign up again.');
+  }
+
+  return code;
+}
+
+async function consumePendingVerificationCode(
+  pending: {
+    _id: unknown;
+    codeHash: string;
+    codeSalt: string;
+    attempts: number;
+    codeExpiresAt: Date;
+  },
+  code: string,
+): Promise<void> {
+  const now = new Date();
+  if (
+    pending.codeExpiresAt.getTime() <= now.getTime() ||
+    pending.attempts >= EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS
+  ) {
+    throw AppError.invalidToken(INVALID_CODE_ERROR);
+  }
+
+  const expected = Buffer.from(pending.codeHash, 'hex');
+  const actual = Buffer.from(
+    hashEmailVerificationCode(String(pending._id), code, pending.codeSalt),
+    'hex',
+  );
+  const matches = expected.length === actual.length && timingSafeEqual(expected, actual);
+  if (!matches) {
+    await PendingSignup.updateOne(
+      { _id: pending._id, attempts: { $lt: EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS } },
+      { $inc: { attempts: 1 } },
+    );
+    throw AppError.invalidToken(INVALID_CODE_ERROR);
+  }
+}
+
 
 async function issueSessionForUser(
   userId: string,
@@ -151,6 +224,42 @@ export async function signup(
 
   const passwordHash = await bcrypt.hash(input.password, env.BCRYPT_COST);
 
+  if (env.REQUIRE_EMAIL_VERIFICATION) {
+    const now = new Date();
+    // Hold the signup in a pending record. The User document is only created
+    // after the emailed code is confirmed, so walking away leaves no account.
+    const pending = await PendingSignup.findOneAndUpdate(
+      { email },
+      {
+        $set: {
+          name: input.name,
+          passwordHash,
+          role: input.role,
+          attempts: 0,
+          codeExpiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_CODE_TTL_MS),
+          lastSentAt: now,
+          requestedByIp: meta.ip,
+          expiresAt: new Date(now.getTime() + PENDING_SIGNUP_TTL_MS),
+        },
+        $setOnInsert: { codeHash: 'pending', codeSalt: 'pending' },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+
+    const code = await issuePendingVerificationCode(String(pending._id), meta.ip);
+    try {
+      await sendVerificationCodeEmail(email, code);
+    } catch (error) {
+      logger.error({ err: error, email }, 'Verification code email delivery failed during signup');
+      await PendingSignup.deleteOne({ _id: pending._id });
+      throw AppError.serviceUnavailable(
+        'We could not send the verification code. Please try signing up again in a moment.',
+      );
+    }
+
+    return { verificationRequired: true, email };
+  }
+
   let user;
   try {
     user = await User.create({
@@ -168,16 +277,6 @@ export async function signup(
     throw error;
   }
 
-  if (env.REQUIRE_EMAIL_VERIFICATION) {
-    const outcome = await sendVerificationCode(String(user._id), user.email, meta.ip);
-    if (outcome.status !== 'sent') {
-      throw AppError.serviceUnavailable(
-        'Your account was created, but the verification code could not be sent. Wait a minute, then sign in and request another code.',
-      );
-    }
-    return { verificationRequired: true, email: user.email };
-  }
-
   const publicUser = toPublicUser(user);
   return issueSessionForUser(publicUser.id, meta, {
     tokenVersion: user.tokenVersion,
@@ -193,6 +292,17 @@ export async function login(
   const user = await User.findOne({ email }).select('+passwordHash');
 
   if (!user) {
+    // A pending signup is not an account yet, but recognizing it lets someone
+    // who navigated away return to the verification screen instead of seeing a
+    // misleading "incorrect password" error.
+    const pending = await PendingSignup.findOne({ email }).select('passwordHash').lean();
+    if (pending && (await bcrypt.compare(input.password, pending.passwordHash))) {
+      throw new AppError(
+        403,
+        'EMAIL_NOT_VERIFIED',
+        'Please verify your email address before logging in.',
+      );
+    }
     await bcrypt.compare(input.password, DUMMY_HASH);
     throw AppError.unauthorized(GENERIC_LOGIN_ERROR);
   }
@@ -348,11 +458,57 @@ export async function verifyEmail(
   code: string,
   meta: RefreshMeta,
 ): Promise<AuthSession> {
-  const user = await User.findOne({ email: email.trim().toLowerCase() }).select(
-    '_id provider emailVerified',
-  );
+  const normalized = email.trim().toLowerCase();
+  const pending = await PendingSignup.findOne({ email: normalized }).lean();
+
+  if (pending) {
+    await consumePendingVerificationCode(pending, code);
+
+    let user;
+    try {
+      user = await User.create({
+        name: pending.name,
+        email: pending.email,
+        passwordHash: pending.passwordHash,
+        provider: 'email',
+        role: pending.role,
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+      });
+    } catch (error) {
+      if ((error as { code?: number }).code !== 11000) throw error;
+
+      // A concurrent request already created the account from this signup.
+      await PendingSignup.deleteOne({ _id: pending._id });
+      const existing = await User.findOne({ email: normalized });
+      if (!existing) {
+        throw AppError.invalidToken(INVALID_CODE_ERROR);
+      }
+      if (!existing.emailVerified) {
+        existing.emailVerified = true;
+        existing.emailVerifiedAt = new Date();
+        await existing.save();
+      }
+      const publicUser = toPublicUser(existing);
+      return issueSessionForUser(publicUser.id, meta, {
+        tokenVersion: existing.tokenVersion,
+        user: publicUser,
+      });
+    }
+
+    await PendingSignup.deleteOne({ _id: pending._id });
+    const publicUser = toPublicUser(user);
+    return issueSessionForUser(publicUser.id, meta, {
+      tokenVersion: user.tokenVersion,
+      user: publicUser,
+    });
+  }
+
+  // Legacy fallback for unverified accounts created before signups were held
+  // as pending records. New signups never reach this branch.
+  const user = await User.findOne({ email: normalized }).select('_id provider emailVerified');
   if (!user || user.provider !== 'email' || user.emailVerified) {
-    throw AppError.invalidToken('The verification code is invalid or expired.');
+    throw AppError.invalidToken(INVALID_CODE_ERROR);
   }
 
   await consumeEmailVerificationCode(String(user._id), code);
@@ -363,7 +519,7 @@ export async function verifyEmail(
   );
 
   if (!verifiedUser) {
-    throw AppError.invalidToken('The verification code is invalid or expired.');
+    throw AppError.invalidToken(INVALID_CODE_ERROR);
   }
 
   // Verifying proves ownership of the email address, so sign the user in
@@ -383,10 +539,54 @@ export async function resendVerificationEmail(
   email: string,
   ip: string | null,
 ): Promise<ResendVerificationResult> {
+  const normalized = email.trim().toLowerCase();
+  const pending = await PendingSignup.findOne({ email: normalized }).select('_id lastSentAt');
+
+  if (pending) {
+    const now = new Date();
+    const cooldownFloor = new Date(now.getTime() - EMAIL_VERIFICATION_RESEND_COOLDOWN_MS);
+    const claimed = await PendingSignup.findOneAndUpdate(
+      {
+        _id: pending._id,
+        $or: [{ lastSentAt: null }, { lastSentAt: { $lte: cooldownFloor } }],
+      },
+      { $set: { lastSentAt: now } },
+      { new: true },
+    )
+      .select('_id')
+      .lean();
+
+    if (!claimed) {
+      const current = await PendingSignup.findById(pending._id).select('lastSentAt').lean();
+      const elapsed = current?.lastSentAt ? now.getTime() - current.lastSentAt.getTime() : 0;
+      return {
+        status: 'cooldown',
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil((EMAIL_VERIFICATION_RESEND_COOLDOWN_MS - elapsed) / 1000),
+        ),
+      };
+    }
+
+    const code = await issuePendingVerificationCode(String(pending._id), ip);
+    try {
+      await sendVerificationCodeEmail(normalized, code);
+    } catch (error) {
+      logger.error({ err: error, email: normalized }, 'Verification code email delivery failed');
+      await PendingSignup.updateOne({ _id: pending._id }, { $set: { lastSentAt: null } });
+      throw AppError.serviceUnavailable(
+        'Email delivery is temporarily unavailable. Please try again in a moment.',
+      );
+    }
+
+    return { status: 'sent' };
+  }
+
+  // Legacy fallback for unverified accounts created before pending signups.
   // Filter on the fields we need directly; selecting only "_id email" used to
   // hide `provider`, which made this guard reject every real account.
   const user = await User.findOne({
-    email: email.trim().toLowerCase(),
+    email: normalized,
     provider: 'email',
     emailVerified: false,
   }).select('_id email');

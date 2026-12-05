@@ -273,11 +273,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       if (view === 'login' && error instanceof ApiError && error.code === 'EMAIL_NOT_VERIFIED') {
         setPassword('');
         setVerificationCode('');
-        setNotice('Requesting a verification code. Any existing code remains valid until it expires.');
+        setNotice('Check your email for a verification code. Any earlier code stays valid until it expires.');
         setView('verification-pending');
         setResendingVerification(true);
         try {
-          await onResendVerificationEmail(normalizedEmail);
+          const result = await onResendVerificationEmail(normalizedEmail);
+          if (result.status === 'sent') {
+            setNotice('A new verification code has been sent. Check your inbox and spam folder.');
+          } else {
+            setNotice(
+              `Please wait ${result.retryAfterSeconds} seconds before requesting another code. An earlier code is still valid.`,
+            );
+          }
         } catch (resendError) {
           setErrorMsg(describeError(resendError));
         } finally {
