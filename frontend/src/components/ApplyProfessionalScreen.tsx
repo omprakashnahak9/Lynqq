@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type {ThemeMode} from '../App';
+import {ApiError} from '../lib/api';
 import type {Sector} from '../data/lynqqCatalog';
 import {LynqqLogo} from './LynqqLogo';
 
@@ -145,6 +146,33 @@ const formatFileSize = (bytes: number): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
+const PORTFOLIO_URL_ERROR =
+  'Enter a full URL starting with http:// or https:// (for example, https://linkedin.com/in/you).';
+
+function isValidHttpUrl(value: string): boolean {
+  if (!value) return true;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function describeApplicationError(error: unknown): string {
+  if (error instanceof ApiError) {
+    const details = error.details;
+    if (details) {
+      const first = Object.values(details).find(
+        (value): value is string => typeof value === 'string' && value.trim().length > 0,
+      );
+      if (first) return first;
+    }
+    return error.message;
+  }
+  return error instanceof Error ? error.message : 'Could not submit your application.';
+}
+
 export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = ({
   isOpen,
   theme,
@@ -251,6 +279,11 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
         (doc): doc is UploadedApplicationDocument => Boolean(doc),
       ),
     [documentsMap],
+  );
+
+  const portfolioUrlError = useMemo(
+    () => (isValidHttpUrl(portfolioUrl.trim()) ? '' : PORTFOLIO_URL_ERROR),
+    [portfolioUrl],
   );
 
   if (!isOpen) return null;
@@ -363,6 +396,10 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       return;
     }
     if (step === 4) {
+      if (portfolioUrlError) {
+        setErrorMsg(portfolioUrlError);
+        return;
+      }
       if (pitch.trim().length < 20) {
         setErrorMsg('Please write at least 20 characters describing how you mentor clients.');
         return;
@@ -388,6 +425,11 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
 
   const handleSubmitApplication = async () => {
     setErrorMsg('');
+    if (portfolioUrlError) {
+      setErrorMsg(portfolioUrlError);
+      setStep(4);
+      return;
+    }
     const application: ProfessionalApplication = {
       roleTitle: roleTitle.trim(),
       company: company.trim(),
@@ -408,7 +450,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       await onSubmit(application, { ...documentFiles.current });
       setStep(STATUS_STEP);
     } catch (error) {
-      setErrorMsg(error instanceof Error ? error.message : 'Could not submit your application.');
+      setErrorMsg(describeApplicationError(error));
     } finally {
       setIsSaving(false);
     }
@@ -423,7 +465,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       setDocumentsMap({});
       setStep(2);
     } catch (error) {
-      setErrorMsg(error instanceof Error ? error.message : 'Could not withdraw your application.');
+      setErrorMsg(describeApplicationError(error));
     } finally {
       setIsSaving(false);
     }
@@ -1036,9 +1078,22 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                       value={portfolioUrl}
                       onChange={(e) => setPortfolioUrl(e.target.value)}
                       placeholder="https://linkedin.com/in/your-handle"
-                      className={`w-full min-h-[46px] pl-11 pr-4 rounded-2xl text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+                      aria-invalid={Boolean(portfolioUrlError)}
+                      aria-describedby={portfolioUrlError ? 'apply-portfolio-url-error' : undefined}
+                      className={`w-full min-h-[46px] pl-11 pr-4 rounded-2xl text-sm focus:outline-none transition-colors aria-invalid:border-rose-400 aria-invalid:ring-1 aria-invalid:ring-rose-400 ${inputSurfaceClass}`}
                     />
                   </div>
+                  {portfolioUrlError && (
+                    <p
+                      id="apply-portfolio-url-error"
+                      role="alert"
+                      className={`mt-1.5 text-xs font-medium ${
+                        isDark ? 'text-rose-300' : 'text-rose-600'
+                      }`}
+                    >
+                      {portfolioUrlError}
+                    </p>
+                  )}
                 </div>
 
                 <div>

@@ -36,7 +36,7 @@ export const professionalApplicationSchema = z
       .trim()
       .max(2048)
       .refine(isHttpUrl, {
-        message: 'Enter a valid portfolio URL.',
+        message: 'Enter a valid portfolio URL starting with http:// or https://.',
       })
       .default(''),
     pitch: z.string().trim().min(20).max(2000),
