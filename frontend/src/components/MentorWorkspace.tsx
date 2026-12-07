@@ -4,6 +4,7 @@ import {
   ArrowDownToLine,
   ArrowUpRight,
   BadgeCheck,
+  BarChart3,
   Bookmark,
   Building2,
   Calendar,
@@ -17,19 +18,23 @@ import {
   FileImage,
   FileText,
   FileVideo,
+  Globe,
   Heart,
   Home,
   LogOut,
   MessageSquare,
   Moon,
+  MoreHorizontal,
   Pause,
   Pencil,
   Play,
   Plus,
+  Repeat2,
   Search,
   Send,
   SquarePen,
   Sun,
+  ThumbsUp,
   Trash2,
   User,
   Users,
@@ -394,6 +399,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
   const [profileContentFilter, setProfileContentFilter] = useState<MentorContentFilter>('posts');
   const [contentDropdownOpen, setContentDropdownOpen] = useState(false);
+  const [profilePostMenuId, setProfilePostMenuId] = useState<string | null>(null);
   const [showAvailabilityModal, setShowAvailabilityModal] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [activeInsightModal, setActiveInsightModal] = useState<InsightPost | null>(null);
@@ -2368,7 +2374,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3.5">
+              <div className={profileContentFilter === 'posts' ? 'space-y-4' : 'grid grid-cols-2 gap-3.5'}>
                 {/* Demo Consulting Videos: card-sized upload tile + uploaded demos */}
                 {profileContentFilter === 'demos' && (
                   <>
@@ -2449,73 +2455,273 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   </>
                 )}
 
-                {/* Posts: everything published from the composer (insights + feed videos) */}
+                {/* Posts: LinkedIn-style activity cards for everything published from the composer */}
                 {profileContentFilter === 'posts' && (
                   <>
                     {profilePosts.map((item) => {
+                      const author = expertMap.get(item.expertId) ?? insightPostAuthor(item);
+                      const isMentorAuthor = item.expertId === 'exp-1';
+                      const displayName = isMentorAuthor ? mentorName : author.name;
+                      const displayRole = isMentorAuthor
+                        ? mentorRole
+                        : `${author.role}${author.company && author.company !== 'Independent' ? ` · ${author.company}` : ''}`;
+                      const isExpanded = expandedDescriptions.has(item.id);
+                      const text = item.excerpt;
+                      const maxLength = 200;
+                      const needsTruncation = text.length > maxLength;
+                      const truncated = needsTruncation
+                        ? (() => {
+                          const cut = text.lastIndexOf(' ', maxLength);
+                          return `${text.slice(0, cut > 0 ? cut : maxLength)}...`;
+                        })()
+                        : text;
                       const cover =
-                        item.imageUrl ||
-                        item.mediaThumbnails?.find((thumb) => Boolean(thumb)) ||
                         item.videoThumbnailUrl ||
+                        item.mediaThumbnails?.find((thumb) => Boolean(thumb)) ||
+                        item.imageUrl ||
+                        item.mediaUrls?.[0] ||
                         null;
+                      const mediaCount = item.mediaUrls?.length ?? (cover ? 1 : 0);
+                      const impressions = Math.max(
+                        60 + item.likes * 17 + item.comments.length * 9,
+                        60,
+                      );
+
                       return (
-                        <button
+                        <article
                           key={item.id}
-                          type="button"
-                          onClick={() => setActiveInsightModal(item)}
-                          className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                          className="relative rounded-2xl border border-[#0A131A]/20 bg-white p-4 shadow-sm transition-shadow hover:shadow-[0_8px_24px_rgba(10,19,26,0.08)] dark:border-white/10 dark:bg-[#0B1020] dark:hover:shadow-none sm:p-5"
                         >
-                          {cover ? (
-                            <img
-                              src={cover}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            />
-                          ) : (
-                            <ExpertAvatar
-                              variant={
-                                expertMap.get(item.expertId)?.portraitVariant ||
-                                item.authorPortraitVariant ||
-                                'elena'
+                          {/* Author header */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-start gap-2.5">
+                              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#0A131A]/15 dark:border-white/10">
+                                <ExpertAvatar
+                                  variant={author.portraitVariant}
+                                  avatarUrl={author.avatarUrl}
+                                  alt={displayName}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="truncate font-display text-sm font-bold text-[#0A131A] dark:text-white">
+                                    {displayName}
+                                  </span>
+                                  {item.authorVerified && (
+                                    <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-[#0070FF]" aria-hidden="true" />
+                                  )}
+                                  {isMentorAuthor && (
+                                    <span className="shrink-0 rounded-full border border-[#0A131A]/15 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:border-white/15 dark:text-slate-400">
+                                      You
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                  {displayRole}
+                                </p>
+                                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
+                                  <span>{item.timeLabel}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <Globe className="h-3 w-3" aria-hidden="true" />
+                                </p>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setProfilePostMenuId((prev) => (prev === item.id ? null : item.id))
                               }
-                              avatarUrl={expertMap.get(item.expertId)?.avatarUrl ?? item.authorAvatarUrl}
-                              alt={item.title}
-                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            />
-                          )}
-                          <div
-                            className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
-                            aria-hidden="true"
-                          />
-                          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1">
-                            {item.kind === 'video' ? (
-                              <>
-                                <Video className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
-                                {item.videoDuration || 'Video'}
-                              </>
-                            ) : (
-                              <>
-                                <FileText className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
-                                {item.readTime}
-                              </>
-                            )}
-                          </span>
-                          <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
-                            <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
-                              {item.title}
-                            </p>
-                            <span className="px-3 py-1 rounded-full bg-white/95 text-[#0A131A] text-[10px] font-semibold shadow-md group-hover:scale-105 transition-transform">
-                              {item.kind === 'video' ? 'Watch post' : 'Read Insight'}
-                            </span>
+                              aria-label="Post options"
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/10"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </button>
                           </div>
-                        </button>
+
+                          {profilePostMenuId === item.id && (
+                            <>
+                              <div
+                                className="fixed inset-0 z-20"
+                                onClick={() => setProfilePostMenuId(null)}
+                                aria-hidden="true"
+                              />
+                              <div className="absolute right-3 top-12 z-30 w-44 rounded-xl border border-[#0A131A]/15 bg-white p-1.5 shadow-xl dark:border-white/15 dark:bg-[#0D1426]">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setProfilePostMenuId(null);
+                                    void handleDeletePost(item.id);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-500/10 dark:text-rose-300"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Delete post
+                                </button>
+                              </div>
+                            </>
+                          )}
+
+                          {/* Post copy */}
+                          <div className="mt-3">
+                            <h3 className="font-display text-sm font-bold leading-snug text-[#0A131A] dark:text-white">
+                              {item.title}
+                            </h3>
+                            <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[#0A131A]/90 dark:text-slate-200">
+                              {isExpanded || !needsTruncation ? text : truncated}
+                            </p>
+                            {needsTruncation && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setExpandedDescriptions((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(item.id)) {
+                                      next.delete(item.id);
+                                    } else {
+                                      next.add(item.id);
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                className="mt-1 text-sm font-medium text-slate-500 hover:text-[#0070FF] dark:text-slate-400 dark:hover:text-[#73EBFF]"
+                              >
+                                {isExpanded ? 'Show less' : '… more'}
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Media */}
+                          {(cover || item.kind === 'video') && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveInsightModal(item)}
+                              className="relative mt-3 block w-full overflow-hidden rounded-xl border border-[#0A131A]/15 bg-black dark:border-white/10"
+                            >
+                              {item.kind === 'video' && item.videoUrl ? (
+                                <video
+                                  src={item.videoUrl}
+                                  poster={cover ?? undefined}
+                                  muted
+                                  playsInline
+                                  loop
+                                  preload="metadata"
+                                  className="aspect-[4/3] w-full object-cover"
+                                />
+                              ) : cover ? (
+                                <img
+                                  src={cover}
+                                  alt=""
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="aspect-[4/3] w-full object-cover"
+                                />
+                              ) : (
+                                <div className="flex aspect-[4/3] w-full items-center justify-center bg-[#0B1020]">
+                                  <Play className="h-10 w-10 text-white/80" aria-hidden="true" />
+                                </div>
+                              )}
+
+                              {item.kind === 'video' && (
+                                <>
+                                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                    <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                                      <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
+                                    </span>
+                                  </span>
+                                  {item.videoDuration && (
+                                    <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white">
+                                      {item.videoDuration}
+                                    </span>
+                                  )}
+                                </>
+                              )}
+
+                              {mediaCount > 1 && (
+                                <span className="pointer-events-none absolute right-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-white">
+                                  1/{mediaCount}
+                                </span>
+                              )}
+                            </button>
+                          )}
+
+                          {/* Action bar */}
+                          <div className="mt-3 flex items-center justify-between border-t border-[#0A131A]/10 pt-2 dark:border-white/10">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleLike(item.id)}
+                                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium tabular-nums transition-colors ${item.liked
+                                  ? 'text-[#0070FF] dark:text-[#66B2FF]'
+                                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5'
+                                  }`}
+                              >
+                                <ThumbsUp className={`h-4 w-4 ${item.liked ? 'fill-current' : ''}`} aria-hidden="true" />
+                                <span>{item.likes}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActiveInsightModal(item)}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+                              >
+                                <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                                <span>{item.comments.length}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setActiveInsightModal(item)}
+                                aria-label="Repost"
+                                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+                              >
+                                <Repeat2 className="h-4 w-4" aria-hidden="true" />
+                                <span>0</span>
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const shareUrl = `${window.location.origin}/post/${item.id}`;
+                                if (navigator.share) {
+                                  try {
+                                    await navigator.share({ title: item.title, url: shareUrl });
+                                  } catch {
+                                    // Sharing was dismissed.
+                                  }
+                                  return;
+                                }
+                                try {
+                                  await navigator.clipboard.writeText(shareUrl);
+                                } catch {
+                                  // Clipboard unavailable.
+                                }
+                              }}
+                              aria-label="Share post"
+                              className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+                            >
+                              <Send className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          {/* Analytics footer */}
+                          <div className="mt-2 flex items-center justify-between border-t border-[#0A131A]/10 pt-2 text-[11px] dark:border-white/10">
+                            <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                              <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span className="tabular-nums">{impressions.toLocaleString()}</span> impressions
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setActiveInsightModal(item)}
+                              className="font-semibold text-[#0070FF] hover:underline dark:text-[#66B2FF]"
+                            >
+                              View analytics
+                            </button>
+                          </div>
+                        </article>
                       );
                     })}
 
                     {profilePosts.length === 0 && (
-                      <div className="col-span-2 rounded-[24px] border border-dashed border-[#0A131A]/20 dark:border-white/15 px-5 py-10 text-center">
+                      <div className="rounded-2xl border border-dashed border-[#0A131A]/20 px-5 py-10 text-center dark:border-white/15">
                         <SquarePen className="mx-auto w-7 h-7 text-slate-400 dark:text-slate-500" aria-hidden="true" />
                         <p className="mt-3 text-sm font-semibold text-[#0A131A] dark:text-white">
                           No posts yet
