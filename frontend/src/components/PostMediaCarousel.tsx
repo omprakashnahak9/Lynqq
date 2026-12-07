@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Play, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface PostMediaCarouselProps {
@@ -11,7 +11,24 @@ interface PostMediaCarouselProps {
   altText?: string;
 }
 
-export const PostMediaCarousel: React.FC<PostMediaCarouselProps> = ({
+type PostMediaProps = PostMediaCarouselProps;
+
+/**
+ * Entry point. Posts with more than 5 attachments use a LinkedIn-style grid,
+ * everything else falls back to the swipeable carousel.
+ */
+export const PostMediaCarousel: React.FC<PostMediaCarouselProps> = (props) => {
+  if (props.mediaUrls.length > 5) {
+    return <LinkedInMediaGrid {...props} />;
+  }
+  return <MediaCarousel {...props} />;
+};
+
+/* -------------------------------------------------------------------------- */
+/*                               Carousel view                                */
+/* -------------------------------------------------------------------------- */
+
+const MediaCarousel: React.FC<PostMediaCarouselProps> = ({
   mediaUrls,
   mediaTypes,
   mediaThumbnails,
@@ -234,6 +251,350 @@ export const PostMediaCarousel: React.FC<PostMediaCarouselProps> = ({
               }`}
             />
           ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/*                         LinkedIn-style grid (>5 items)                     */
+/* -------------------------------------------------------------------------- */
+
+const VISIBLE_TILES = 4; // 1 hero on top + 3 in the bottom row
+
+const LinkedInMediaGrid: React.FC<PostMediaProps> = ({
+  mediaUrls,
+  mediaTypes,
+  mediaThumbnails,
+  mediaDurations,
+  className = '',
+  altText = 'Post media',
+}) => {
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  const total = mediaUrls.length;
+  const hiddenCount = Math.max(0, total - VISIBLE_TILES);
+  const bottomIndices = [1, 2, 3].filter((index) => index < total);
+
+  return (
+    <>
+      <div className={`overflow-hidden rounded-2xl ${className}`}>
+        {/* Hero tile */}
+        <MediaGridTile
+          index={0}
+          mediaUrls={mediaUrls}
+          mediaTypes={mediaTypes}
+          mediaThumbnails={mediaThumbnails}
+          mediaDurations={mediaDurations}
+          altText={altText}
+          aspectClass="aspect-[2/1]"
+          onOpen={setLightboxIndex}
+        />
+
+        {/* Bottom row of three */}
+        <div className="mt-0.5 grid grid-cols-3 gap-0.5">
+          {bottomIndices.map((index) => {
+            const isLast = index === bottomIndices[bottomIndices.length - 1];
+            return (
+              <MediaGridTile
+                key={index}
+                index={index}
+                mediaUrls={mediaUrls}
+                mediaTypes={mediaTypes}
+                mediaThumbnails={mediaThumbnails}
+                mediaDurations={mediaDurations}
+                altText={altText}
+                aspectClass="aspect-[4/3]"
+                overlayCount={isLast && hiddenCount > 0 ? hiddenCount : 0}
+                onOpen={setLightboxIndex}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {lightboxIndex !== null && (
+        <MediaLightbox
+          index={lightboxIndex}
+          mediaUrls={mediaUrls}
+          mediaTypes={mediaTypes}
+          mediaThumbnails={mediaThumbnails}
+          mediaDurations={mediaDurations}
+          altText={altText}
+          onIndexChange={setLightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
+      )}
+    </>
+  );
+};
+
+interface MediaGridTileProps {
+  index: number;
+  mediaUrls: string[];
+  mediaTypes: ('image' | 'video')[];
+  mediaThumbnails: string[];
+  mediaDurations: string[];
+  altText: string;
+  aspectClass: string;
+  overlayCount?: number;
+  onOpen: (index: number) => void;
+}
+
+const MediaGridTile: React.FC<MediaGridTileProps> = ({
+  index,
+  mediaUrls,
+  mediaTypes,
+  mediaThumbnails,
+  mediaDurations,
+  altText,
+  aspectClass,
+  overlayCount = 0,
+  onOpen,
+}) => {
+  const type = mediaTypes[index] ?? 'image';
+  const url = mediaUrls[index];
+  const thumbnail = mediaThumbnails[index];
+  const duration = mediaDurations[index];
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(index)}
+      className={`group relative block w-full overflow-hidden bg-gray-100 dark:bg-slate-900 ${aspectClass}`}
+      aria-label={`Open ${type} ${index + 1} of ${mediaUrls.length}`}
+    >
+      {type === 'image' ? (
+        <img
+          src={url}
+          alt={`${altText} ${index + 1}`}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+        />
+      ) : thumbnail ? (
+        <img
+          src={thumbnail}
+          alt={`${altText} video ${index + 1}`}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+        />
+      ) : (
+        <video
+          src={url}
+          muted
+          playsInline
+          preload="metadata"
+          className="h-full w-full object-cover"
+        />
+      )}
+
+      {/* Video affordances */}
+      {type === 'video' && (
+        <>
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+              <Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" />
+            </span>
+          </span>
+          {duration && (
+            <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white">
+              {duration}
+            </span>
+          )}
+        </>
+      )}
+
+      {/* +N overlay on the last visible tile */}
+      {overlayCount > 0 && (
+        <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-white">
+          <span className="text-2xl font-semibold tabular-nums sm:text-3xl">
+            +{overlayCount}
+          </span>
+        </span>
+      )}
+    </button>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/*                              Full-screen viewer                            */
+/* -------------------------------------------------------------------------- */
+
+interface MediaLightboxProps {
+  index: number;
+  mediaUrls: string[];
+  mediaTypes: ('image' | 'video')[];
+  mediaThumbnails: string[];
+  mediaDurations: string[];
+  altText: string;
+  onIndexChange: (index: number) => void;
+  onClose: () => void;
+}
+
+const MediaLightbox: React.FC<MediaLightboxProps> = ({
+  index,
+  mediaUrls,
+  mediaTypes,
+  mediaThumbnails,
+  mediaDurations,
+  altText,
+  onIndexChange,
+  onClose,
+}) => {
+  const total = mediaUrls.length;
+  const type = mediaTypes[index] ?? 'image';
+  const url = mediaUrls[index];
+  const thumbnail = mediaThumbnails[index];
+  const duration = mediaDurations[index];
+
+  const goToPrevious = useCallback(() => {
+    onIndexChange((index - 1 + total) % total);
+  }, [index, total, onIndexChange]);
+
+  const goToNext = useCallback(() => {
+    onIndexChange((index + 1) % total);
+  }, [index, total, onIndexChange]);
+
+  // Keyboard controls + body scroll lock while the viewer is open
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        goToPrevious();
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        goToNext();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [goToNext, goToPrevious, onClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${altText} viewer`}
+      className="fixed inset-0 z-[60] flex flex-col bg-black/92 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      {/* Top bar */}
+      <div
+        className="flex items-center justify-between px-4 py-3 text-white"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <span className="text-sm font-medium tabular-nums">
+          {index + 1} / {total}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close viewer"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      {/* Stage */}
+      <div
+        className="relative flex flex-1 items-center justify-center overflow-hidden px-2 pb-2"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {type === 'image' ? (
+          <img
+            src={url}
+            alt={`${altText} ${index + 1}`}
+            className="max-h-full max-w-full object-contain"
+          />
+        ) : (
+          <video
+            key={url}
+            src={url}
+            poster={thumbnail || undefined}
+            controls
+            autoPlay
+            playsInline
+            className="max-h-full max-w-full bg-black"
+          >
+            <track kind="captions" />
+          </video>
+        )}
+
+        {total > 1 && (
+          <>
+            <button
+              type="button"
+              onClick={goToPrevious}
+              aria-label="Previous media"
+              className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white hover:bg-black/70 sm:left-4"
+            >
+              <ChevronLeft className="h-6 w-6" />
+            </button>
+            <button
+              type="button"
+              onClick={goToNext}
+              aria-label="Next media"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white hover:bg-black/70 sm:right-4"
+            >
+              <ChevronRight className="h-6 w-6" />
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Thumbnail strip */}
+      {total > 1 && (
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto px-3 py-3"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {mediaUrls.map((_, thumbIndex) => {
+            const thumbType = mediaTypes[thumbIndex] ?? 'image';
+            const thumbSrc = mediaThumbnails[thumbIndex] || mediaUrls[thumbIndex];
+            const isActive = thumbIndex === index;
+            return (
+              <button
+                key={thumbIndex}
+                type="button"
+                onClick={() => onIndexChange(thumbIndex)}
+                aria-label={`View ${thumbType} ${thumbIndex + 1}`}
+                aria-pressed={isActive}
+                className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-md border-2 transition-opacity ${
+                  isActive ? 'border-white' : 'border-transparent opacity-60 hover:opacity-100'
+                }`}
+              >
+                <img
+                  src={thumbSrc}
+                  alt=""
+                  loading="lazy"
+                  className="h-full w-full object-cover"
+                />
+                {thumbType === 'video' && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white">
+                    <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  </span>
+                )}
+                {mediaDurations[thumbIndex] && (
+                  <span className="absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 text-[9px] font-semibold tabular-nums text-white">
+                    {mediaDurations[thumbIndex]}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
