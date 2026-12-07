@@ -156,30 +156,37 @@ Document storage fields are excluded from normal Mongoose queries and applicant 
 }
 ```
 
-### `insights`
+### `posts`
 ```json
 {
-  "_id": "uuid",
-  "expertId": "ref -> experts._id",
-  "title": "string",
-  "excerpt": "string",
-  "sector": "string",
-  "publishedAt": "date",
-  "timeLabel": "string",
-  "readTime": "string",
-  "likes": "number",
-  "likedBy": ["ref -> users._id"],
-  "bookmarkedBy": ["ref -> users._id"],
-  "mediaVariant": "string",
-  "mediaTitle": "string",
-  "mediaSubtitle": "string",
-  "mediaUrl": "string (Cloudinary URL)",
+  "_id": "ObjectId",
+  "author": "ref -> users._id",
+  "kind": "insight | video",
+  "title": "string (3-160)",
+  "body": "string (10-4000)",
+  "sector": "Product & AI | Venture | Design | Growth",
+  "imageUrl": "string (Cloudinary URL) | null",
+  "imagePublicId": "string | null (select: false)",
+  "videoPlacement": "feed | profile",
+  "videoUrl": "string (Cloudinary URL) | null",
+  "videoPublicId": "string | null (select: false)",
+  "videoThumbnailUrl": "string (Cloudinary URL) | null",
+  "videoDuration": "string (MM:SS) | null",
+  "likes": ["ref -> users._id"],
+  "bookmarks": ["ref -> users._id"],
   "comments": [
-    { "id": "uuid", "author": "string", "timeAgo": "string", "text": "string", "createdAt": "date" }
+    {
+      "_id": "ObjectId",
+      "author": "ref -> users._id",
+      "body": "string (1-1000)",
+      "createdAt": "date"
+    }
   ],
-  "createdAt": "date"
+  "createdAt": "date",
+  "updatedAt": "date"
 }
 ```
+Indexes: `{ author: 1, _id: -1 }`, `{ sector: 1, _id: -1 }`, `{ bookmarks: 1 }`.
 
 ### `earnings` (embedded in user or separate collection)
 ```json
@@ -270,7 +277,7 @@ Document storage fields are excluded from normal Mongoose queries and applicant 
 | `applications` | Referenced via `userId` | Queried by admin/user independently |
 | `consultations` | Referenced (`userId`, `expertId`) | Queried by both parties, status updates |
 | `conversations` | Embedded `messages[]` | Messages always read with thread; bounded growth |
-| `insights` | Embedded `comments[]` | Comments read with post; moderate growth |
+| `posts` | Embedded `comments[]` | Comments read with post; moderate growth |
 | `earnings` | Embedded `entries[]` per month | Monthly aggregation; bounded |
 | `payout_methods` | Embedded in user or separate | Small, user-scoped |
 | `payout_transactions` | Separate collection | Unbounded growth, paginated |
@@ -282,12 +289,13 @@ Document storage fields are excluded from normal Mongoose queries and applicant 
 
 ## 5. Cloudinary Image Storage
 
-All user-uploaded images (avatars, application documents, insight media, mentor portraits) are stored in **Cloudinary**. MongoDB stores only the resulting URL and metadata.
+All user-uploaded images and videos (avatars, application documents, post cover images, post videos, mentor portraits) are stored in **Cloudinary**. MongoDB stores only the resulting URL and metadata.
 
 ### Stored fields
 - `avatarUrl` (users) — Cloudinary secure URL
 - `documents[].cloudinaryUrl` (applications) — document uploads
-- `mediaUrl` (insights) — insight media
+- `imageUrl` / `imagePublicId` (posts) — optional post cover images
+- `videoUrl` / `videoPublicId` / `videoThumbnailUrl` (posts) — optional post videos (≤ 2 minutes) and their generated thumbnail
 - Expert portraits are static assets served from the frontend (not Cloudinary).
 
 ### Upload flow
@@ -301,8 +309,8 @@ Cloudinary URL transformations (resize, crop, format) are applied via URL parame
 ### Folders
 - `lynqq/profile pictures`
 - `lynqq/documents`
-- `lynqq/insights`
-- `lynqq/portraits`
+- `lynqq/posts`
+- `lynqq/posts/videos`
 
 ---
 
@@ -312,7 +320,7 @@ Cloudinary URL transformations (resize, crop, format) are applied via URL parame
 - `experts`: `sector`, `verified`, `availableNow`, text index on `name` + `bio` + `expertise`
 - `consultations`: compound `(userId, status)`, `(expertId, status)`, `slot`
 - `conversations`: unique compound `(userId, expertId)`
-- `insights`: `expertId`, `sector`, `publishedAt` (desc)
+- `posts`: `(author, _id desc)`, `(sector, _id desc)`, `bookmarks`
 - `payout_transactions`: `(userId, date desc)`
 - `notifications`: `(userId, read, createdAt desc)`
 

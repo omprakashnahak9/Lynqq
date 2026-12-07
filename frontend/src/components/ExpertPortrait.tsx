@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
 import type {PostMediaVariant, PortraitVariant} from '../data/lynqqCatalog';
 
 interface ExpertPortraitProps {
@@ -163,6 +163,41 @@ export const ExpertPortrait: React.FC<ExpertPortraitProps> = ({
       />
     </svg>
   );
+};
+
+interface ExpertAvatarProps {
+  variant: PortraitVariant;
+  avatarUrl?: string | null;
+  alt?: string;
+  className?: string;
+}
+
+/** Renders a real uploaded avatar when available, otherwise the SVG portrait. */
+export const ExpertAvatar: React.FC<ExpertAvatarProps> = ({
+  variant,
+  avatarUrl,
+  alt = '',
+  className = 'w-full h-full',
+}) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [avatarUrl]);
+
+  if (avatarUrl && !failed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className={`${className} object-cover`}
+      />
+    );
+  }
+  return <ExpertPortrait variant={variant} className={className} />;
 };
 
 interface PostShowcasePreviewProps {

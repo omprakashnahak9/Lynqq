@@ -10,7 +10,9 @@ export interface Expert {
   initials: string;
   accentBg: string;
   portraitVariant: PortraitVariant;
+  avatarUrl?: string | null;
   role: string;
+  roleTitle?: string;
   company: string;
   sector: Sector;
   verified: boolean;
@@ -27,6 +29,7 @@ export interface Expert {
 export interface PostComment {
   id: string;
   author: string;
+  authorId?: string;
   timeAgo: string;
   text: string;
 }
@@ -47,6 +50,24 @@ export interface InsightPost {
   mediaTitle?: string;
   mediaSubtitle?: string;
   comments: PostComment[];
+  /** Fields populated for posts served by the API. */
+  imageUrl?: string | null;
+  kind?: 'insight' | 'video';
+  videoDuration?: string | null;
+  videoUrl?: string | null;
+  videoThumbnailUrl?: string | null;
+  videoPlacement?: 'feed' | 'profile';
+  /** New multi-media carousel fields. */
+  mediaUrls?: string[];
+  mediaTypes?: ('image' | 'video')[];
+  mediaDurations?: string[];
+  mediaThumbnails?: string[];
+  authorName?: string;
+  authorRole?: string;
+  authorCompany?: string | null;
+  authorAvatarUrl?: string | null;
+  authorVerified?: boolean;
+  authorPortraitVariant?: PortraitVariant;
 }
 
 export interface MessageItem {
@@ -168,70 +189,6 @@ export const INITIAL_EXPERTS: Expert[] = [
     bio: 'Guides engineering and product leads through evaluation pipelines, agent reliability, and production LLM deployment.',
     expertise: ['AI Architecture', 'Eval Harnesses', 'Enterprise Rollout'],
     availableSlots: ['Thu · 11:30 AM', 'Fri · 4:00 PM', 'Tue · 2:00 PM'],
-  },
-];
-
-export const INITIAL_POSTS: InsightPost[] = [
-  {
-    id: 'post-1',
-    expertId: 'exp-1',
-    title: 'Concierge Enterprise Onboarding Playbook',
-    excerpt:
-      'I just shared our updated onboarding framework. Now you can book a 1-on-1 pricing and discovery session directly from my profile before your launch.',
-    sector: 'Product & AI',
-    publishedAt: '2h ago',
-    timeLabel: 'at 4:05 PM',
-    readTime: '4 min read',
-    likes: 84,
-    liked: false,
-    bookmarked: false,
-    mediaVariant: 'product-ui',
-    mediaTitle: 'FIND YOUR FIT',
-    mediaSubtitle: 'Enterprise onboarding & pricing validation kit for Seed–Series B teams',
-    comments: [
-      {
-        id: 'c-1',
-        author: 'David Chen',
-        timeAgo: '1h ago',
-        text: 'Concierge onboarding also surfaces the exact language customers use for your landing page headline.',
-      },
-    ],
-  },
-  {
-    id: 'post-2',
-    expertId: 'exp-2',
-    title: 'Three Numbers Every Seed Deck Needs',
-    excerpt:
-      'Investors rarely pass because of missing TAM slides. Keep slide 2 anchored on your wedge, distribution advantage, and real retention signal.',
-    sector: 'Venture',
-    publishedAt: '5h ago',
-    timeLabel: 'at 1:20 PM',
-    readTime: '3 min read',
-    likes: 129,
-    liked: true,
-    bookmarked: true,
-    mediaVariant: 'venture-deck',
-    mediaTitle: 'SEED NARRATIVE',
-    mediaSubtitle: 'Retention wedge · Capital efficiency · 90-second deck review template',
-    comments: [],
-  },
-  {
-    id: 'post-3',
-    expertId: 'exp-3',
-    title: 'Designing High-Trust Mobile Tools',
-    excerpt:
-      'When users rely on an app for career or advisory decisions, calm visual hierarchy and generous whitespace earn confidence faster than dense widgets.',
-    sector: 'Design',
-    publishedAt: '1d ago',
-    timeLabel: 'Yesterday',
-    readTime: '5 min read',
-    likes: 67,
-    liked: false,
-    bookmarked: false,
-    mediaVariant: 'design-system',
-    mediaTitle: 'MOBILE CLARITY',
-    mediaSubtitle: 'Tactile contrast tokens · Thumb-zone navigation · Zero visual clutter',
-    comments: [],
   },
 ];
 

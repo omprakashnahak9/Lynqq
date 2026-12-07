@@ -16,7 +16,7 @@ LYNQQ is an expert mentorship network PWA that connects users with verified prof
 - **Expert discovery** — browse/search verified experts by sector (Product & AI, Venture, Design, Growth), rating, rate, availability.
 - **Consultations** — book 30/60-min 1-on-1 sessions with available slots; confirm/complete lifecycle.
 - **Messaging** — threaded conversations between users and experts.
-- **Insights feed** — expert-published articles with likes, bookmarks, and comments.
+- **Posts feed** — expert-published insights and demo videos with likes, bookmarks, and comments.
 - **Mentor workspace** — dashboard for mentors: requests, earnings, payouts, content publishing.
 - **Earnings & payouts** - category breakdown, monthly history, withdrawal to bank/card/wallet (Razorpay).
 - **Professional applications** — apply to become a mentor with document uploads.
@@ -309,19 +309,18 @@ Auth hardening: bcrypt cost 12, 10-attempt account lockout, generic login errors
 | POST | `/api/v1/conversations/:expertId/messages` | Send message | Yes |
 | POST | `/api/v1/conversations/:expertId/read` | Mark read | Yes |
 
-### 3.9 Insights (Feed)
+### 3.9 Posts (Feed)
 
 | Method | Path | Description | Auth |
 |---|---|---|---|
-| GET | `/api/v1/insights` | Feed (?sector, ?expertId, pagination) | Public |
-| GET | `/api/v1/insights/:id` | Single insight + comments | Public |
-| POST | `/api/v1/insights` | Create insight | Mentor |
-| PATCH | `/api/v1/insights/:id` | Update | Author |
-| DELETE | `/api/v1/insights/:id` | Delete | Author |
-| POST | `/api/v1/insights/:id/like` | Like/unlike | Yes |
-| POST | `/api/v1/insights/:id/bookmark` | Bookmark/unbookmark | Yes |
-| POST | `/api/v1/insights/:id/comments` | Add comment | Yes |
-| DELETE | `/api/v1/insights/:id/comments/:commentId` | Delete comment | Author |
+| GET | `/api/v1/posts` | Feed (?limit, ?before, ?author, ?sector, ?saved) | Yes |
+| GET | `/api/v1/posts/:id` | Single post + comments | Yes |
+| POST | `/api/v1/posts` | Create post (multipart image optional) | Mentor / Admin |
+| DELETE | `/api/v1/posts/:id` | Delete post | Author / Admin |
+| POST | `/api/v1/posts/:id/like` | Like/unlike | Yes |
+| POST | `/api/v1/posts/:id/bookmark` | Bookmark/unbookmark | Yes |
+| POST | `/api/v1/posts/:id/comments` | Add comment | Yes |
+| DELETE | `/api/v1/posts/:id/comments/:commentId` | Delete comment | Comment author / Post author / Admin |
 
 ### 3.10 Earnings (Mentor)
 
@@ -389,7 +388,7 @@ See `frontend/src/data/lynqqCatalog.ts` and component interfaces for canonical s
 - **RefreshToken:** userId, tokenHash (SHA-256, unique), familyId, expiresAt (TTL), revokedAt, replacedByHash, createdByIp, userAgent
 - **OneTimeToken:** userId, tokenHash, purpose (password_reset/email_verification), expiresAt (TTL), usedAt, requestedByIp
 - **ConsultationSession:** id, expertId, topic, durationMinutes (30|60), slot, price, status (Confirmed|Completed)
-- **InsightPost:** id, expertId, title, excerpt, sector, publishedAt, timeLabel, readTime, likes, liked, bookmarked, mediaVariant?, comments[]
+- **PublicPost:** id, kind (insight/video), title, body, sector, imageUrl, videoPlacement (feed/profile), videoUrl, videoThumbnailUrl, videoDuration, author, likeCount, commentCount, liked, bookmarked, isMine, comments[], createdAt
 - **ProfessionalApplication:** roleTitle, company, headlineRole, sector, experienceYears, hourlyRate, expertise[], availabilitySlots[], portfolioUrl, pitch, documents[], status, submittedAt
 - **WithdrawPayoutMethod:** id, kind (bank/card/wallet), label, eta, custom?
 - **EarningsEntryItem:** id, category, categoryLabel, description, amount, date
@@ -430,7 +429,7 @@ Retries: 3 attempts with exponential backoff.
 - **Rate limiting:** global, auth, login, signup, email (draft-7 headers).
 - **CORS:** explicit origin allowlist with credentials; 32 KB JSON body cap.
 - **Logging:** Pino with redaction of tokens, cookies, and passwords; `X-Request-Id` on every response.
-- **Uploads:** profile photos only — JPEG/PNG/WebP, 5 MB max, MIME-checked and rate-limited, streamed to Cloudinary's `lynqq/profile pictures` folder with a per-user public id (old photos overwritten, never orphaned).
+- **Uploads:** profile photos (JPEG/PNG/WebP, 5 MB) and post media (cover image ≤ 6 MB; MP4/WebM/MOV video ≤ 60 MB and ≤ 2 minutes). MIME-checked, rate-limited, streamed to Cloudinary (`lynqq/profile pictures`, `lynqq/posts`, `lynqq/posts/videos`); videos are duration-verified server-side and old/orphaned assets are cleaned up.
 - **Secrets:** environment only; `.env` gitignored.
 
 ---
@@ -486,7 +485,7 @@ Accounts previously seeded into the Atlas `link` database still exist (`user@lin
 
 ### 1.0.0 (2026-11-24)
 - Initial production API specification and documentation.
-- Endpoints for auth, users, experts, applications, consultations, messaging, insights, earnings, payouts, reviews, notifications, admin.
+- Endpoints for auth, users, experts, applications, consultations, messaging, posts, earnings, payouts, reviews, notifications, admin.
 - Standard response envelope, pagination, error codes, rate limiting, webhooks, security.
 
 ---

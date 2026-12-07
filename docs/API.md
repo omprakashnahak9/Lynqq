@@ -26,7 +26,7 @@
    - [Professional Applications](#professional-applications)
    - [Consultations / Bookings](#consultations--bookings)
    - [Messaging](#messaging)
-   - [Insights (Feed)](#insights-feed)
+   - [Posts (Feed)](#posts-feed)
    - [Earnings](#earnings-mentor)
    - [Payouts & Withdrawals](#payouts--withdrawals-mentor)
    - [Reviews & Ratings](#reviews--ratings)
@@ -74,8 +74,8 @@
 - Email verification uses single-use 6-digit codes (`/auth/verify-email`); codes expire after 10 minutes, allow at most five attempts, and can be resent after a 60-second cooldown.
 
 ### Roles
-- `user` — can browse experts, book consultations, message, like/bookmark insights.
-- `mentor` — everything a user can do, plus publish insights, manage bookings, view earnings/payouts, apply as professional.
+- `user` — can browse experts, book consultations, message, like/bookmark posts, and comment.
+- `mentor` — everything a user can do, plus publish posts, manage bookings, view earnings/payouts, apply as professional.
 - `admin` — full access including application review and user management.
 
 Admin access uses the regular authenticated session and is restricted by role. Self-service signup does not allow the `admin` role.
@@ -414,35 +414,37 @@ Auth required. Mark thread read. **Response 204.**
 
 ---
 
-### Insights (Feed)
+### Posts (Feed)
 
-#### `GET /api/v1/insights`
-Feed. **Query:** `sector`, `expertId`, `page`, `limit`.
+All post endpoints require a signed-in account. The former `/insights` endpoints are replaced by `/posts`.
 
-#### `GET /api/v1/insights/:id`
-Single insight with comments.
+#### `GET /api/v1/posts`
+Cursor-paginated feed. **Query:** `limit` (1–50, default 20), `before` (cursor), `author` (`me` or a user id), `sector`, `saved` (`1`).
+**Response** `{ "data": { "items": PublicPost[], "nextCursor": string | null } }`.
 
-#### `POST /api/v1/insights`
-Mentor only. Create insight.
-**Body:** `title`, `excerpt`, `sector`, `readTime`, `mediaVariant?`, `mediaTitle?`, `mediaSubtitle?`.
+#### `GET /api/v1/posts/:id`
+Single post with its comments.
 
-#### `PATCH /api/v1/insights/:id`
-Author only. Update.
+#### `POST /api/v1/posts`
+Mentor or admin only. Multipart form: `title`, `body`, `sector`, `kind` (`insight` | `video`), optional `image` (JPEG/PNG/WebP, ≤ 6 MB) and `video` (MP4/WebM/MOV, ≤ 60 MB and ≤ 2 minutes, required for `kind=video`). For video posts, `videoPlacement` is `feed` (publish to the home feed, default) or `profile` (add to the mentor profile demo gallery instead of the feed). The server reads the uploaded file's real duration and thumbnail.
+**Response 201** `{ "data": { "post": PublicPost } }`.
 
-#### `DELETE /api/v1/insights/:id`
-Author only. **Response 204.**
+#### `DELETE /api/v1/posts/:id`
+Author or admin only. Removes the Cloudinary image/video when present. **Response 204.**
 
-#### `POST /api/v1/insights/:id/like`
-Auth required. **Response** `{ "data": { "liked": bool, "likes": number } }`.
+#### `POST /api/v1/posts/:id/like`
+**Response** `{ "data": { "liked": boolean, "likeCount": number } }`.
 
-#### `POST /api/v1/insights/:id/bookmark`
-Auth required. **Response** `{ "data": { "bookmarked": bool } }`.
+#### `POST /api/v1/posts/:id/bookmark`
+**Response** `{ "data": { "bookmarked": boolean, "bookmarkCount": number } }`.
 
-#### `POST /api/v1/insights/:id/comments`
-Auth required. **Body** `{ "text" }`. **Response 201** `PostComment`.
+#### `POST /api/v1/posts/:id/comments`
+**Body** `{ "body": string }` (1–1000 chars). **Response 201** `{ "data": { "comment": PublicPostComment } }`.
 
-#### `DELETE /api/v1/insights/:id/comments/:commentId`
-Auth required (author). **Response 204.**
+#### `DELETE /api/v1/posts/:id/comments/:commentId`
+Comment author, post author, or admin. **Response 204.**
+
+> `PATCH /api/v1/posts/:id` is not implemented; posts are immutable once published (delete and republish instead).
 
 ---
 
@@ -573,14 +575,19 @@ Canonical TypeScript interfaces live in the frontend; reproduced here for backen
 { id: string; expertId: string; topic: string; durationMinutes: 30|60; slot: string; price: number; status: 'Confirmed'|'Completed'; }
 ```
 
-### `InsightPost`
+### `PublicPost`
 ```ts
-{ id: string; expertId: string; title: string; excerpt: string; sector: Sector; publishedAt: string; timeLabel: string; readTime: string; likes: number; liked: boolean; bookmarked: boolean; mediaVariant?: 'product-ui'|'venture-deck'|'design-system'; mediaTitle?: string; mediaSubtitle?: string; comments: PostComment[]; }
+{ id: string; kind: 'insight'|'video'; title: string; body: string; sector: Sector; imageUrl: string | null; videoPlacement: 'feed'|'profile'; videoUrl: string | null; videoThumbnailUrl: string | null; videoDuration: string | null; author: PublicPostAuthor; likeCount: number; commentCount: number; liked: boolean; bookmarked: boolean; isMine: boolean; comments: PublicPostComment[]; createdAt: string; }
 ```
 
-### `PostComment`
+### `PublicPostAuthor`
 ```ts
-{ id: string; author: string; timeAgo: string; text: string; }
+{ id: string; name: string; title: string | null; company: string | null; bio: string | null; avatarUrl: string | null; roleTitle: string; headlineRole: string; sector: Sector; experienceYears: string; hourlyRate: number; expertise: string[]; availabilitySlots: string[]; verified: boolean; }
+```
+
+### `PublicPostComment`
+```ts
+{ id: string; body: string; createdAt: string; author: { id: string; name: string; avatarUrl: string | null }; }
 ```
 
 ### `MessageItem` / `ConversationThread`
@@ -690,7 +697,7 @@ Webhook endpoints are configured per partner in the admin console. Retries: 3 at
 
 ### 1.0.0 (2026-11-24)
 - Initial production API specification.
-- Endpoints for auth, users, experts, applications, consultations, messaging, insights, earnings, payouts, reviews, notifications, admin.
+- Endpoints for auth, users, experts, applications, consultations, messaging, posts, earnings, payouts, reviews, notifications, admin.
 - Standard response envelope, pagination, error codes, rate limiting.
 
 ---

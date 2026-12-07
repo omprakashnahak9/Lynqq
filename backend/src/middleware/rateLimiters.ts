@@ -63,3 +63,15 @@ export const uploadLimiter = limiter({
   windowMs: 60 * 60 * 1000,
   limit: dev(20, 200),
 });
+
+/** Publishing posts: 30 per hour per IP. */
+export const postLimiter = limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: dev(30, 300),
+});
+
+/** Likes, bookmarks, and comments: generous but bounded. */
+export const interactionLimiter = limiter({
+  windowMs: 5 * 60 * 1000,
+  limit: dev(120, 1200),
+});

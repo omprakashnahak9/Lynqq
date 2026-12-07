@@ -16,11 +16,13 @@ import { updateProfileSchema } from '../validators/user.validators.js';
 import { multipartApplicationSchema } from '../validators/application.validators.js';
 import { adminRouter } from './admin.routes.js';
 import { authRouter } from './auth.routes.js';
+import { postRouter } from './post.routes.js';
 
 export const apiRouter = Router();
 
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/admin', adminRouter);
+apiRouter.use('/posts', postRouter);
 
 apiRouter.post(
   '/applications',

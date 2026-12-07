@@ -3,20 +3,20 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {LandingPage} from './components/LandingPage';
-import {WelcomeOnboarding} from './components/WelcomeOnboarding';
-import {AuthScreen} from './components/AuthScreen';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { LandingPage } from './components/LandingPage';
+import { WelcomeOnboarding } from './components/WelcomeOnboarding';
+import { AuthScreen } from './components/AuthScreen';
 import {
   PostSignupOnboarding,
   type OnboardingProfile,
 } from './components/PostSignupOnboarding';
-import {LynqqWorkspace} from './components/LynqqWorkspace';
-import {MentorWorkspace} from './components/MentorWorkspace';
-import {AdminDashboard} from './components/AdminDashboard';
-import {OfflineIndicator} from './components/OfflineIndicator';
-import {isRunningAsInstalledPWA} from './hooks/usePWAInstall';
-import {AuthProvider, useAuth} from './auth/AuthContext';
+import { LynqqWorkspace } from './components/LynqqWorkspace';
+import { MentorWorkspace } from './components/MentorWorkspace';
+import { AdminDashboard } from './components/AdminDashboard';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { isRunningAsInstalledPWA } from './hooks/usePWAInstall';
+import { AuthProvider, useAuth } from './auth/AuthContext';
 
 export type ThemeMode = 'dark' | 'light';
 type AppScreen = 'landing' | 'welcome' | 'auth' | 'onboarding' | 'workspace' | 'admin';
@@ -79,7 +79,7 @@ function AppShell() {
 
   // The marketing landing page is only for the browser; the installed PWA
   // opens straight into the welcome flow.
-  const [screen, setScreen] = useState<AppScreen>(() => resolveInitialScreen());
+  const [screen, setScreen] = useState<AppScreen | null>(null); // Start with null to avoid flash
   const [onboardingProfile, setOnboardingProfile] = useState<OnboardingProfile | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof window !== 'undefined') {
@@ -97,15 +97,23 @@ function AppShell() {
   useEffect(() => {
     if (status === 'loading' || bootstrapped.current) return;
     bootstrapped.current = true;
-    if (status === 'authenticated' && isPWA && screen !== 'admin') {
-      if (user?.role === 'admin') {
-        window.history.replaceState({}, '', '/admin');
+
+    if (status === 'authenticated') {
+      if (user?.role === 'admin' && window.location.pathname.replace(/\/+$/, '') === '/admin') {
         setScreen('admin');
+      } else if (user?.role === 'admin') {
+        // Admin user not on /admin path
+        setScreen(user?.onboardingCompleted ? 'workspace' : 'onboarding');
       } else {
+        // Regular user or mentor
         setScreen(user?.onboardingCompleted ? 'workspace' : 'onboarding');
       }
+    } else if (status === 'anonymous') {
+      // Not authenticated - go to landing/welcome based on initial screen
+      const initialScreen = resolveInitialScreen();
+      setScreen(initialScreen);
     }
-  }, [status, isPWA, screen, user?.role, user?.onboardingCompleted]);
+  }, [status, user?.role, user?.onboardingCompleted]);
 
   // Restore personalization from the server after login/refresh.
   useEffect(() => {
@@ -185,24 +193,34 @@ function AppShell() {
   };
 
   useEffect(() => {
-    const handlePopState = () => setScreen(resolveInitialScreen());
+    const handlePopState = () => {
+      const initialScreen = resolveInitialScreen();
+      if (status === 'authenticated') {
+        if (user?.role === 'admin' && initialScreen === 'admin') {
+          setScreen('admin');
+        } else {
+          setScreen(user?.onboardingCompleted ? 'workspace' : 'onboarding');
+        }
+      } else {
+        setScreen(initialScreen);
+      }
+    };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [status, user]);
 
-  if (status === 'loading' && screen !== 'landing') {
+  if (status === 'loading' || screen === null) {
     return (
       <div
-        className={`min-h-[100dvh] w-full flex items-center justify-center ${
-          theme === 'dark' ? 'bg-[#030408] text-white' : 'bg-[#F4F7FC] text-[#0A131A]'
-        }`}
+        className={`min-h-[100dvh] w-full flex items-center justify-center ${theme === 'dark' ? 'bg-[#030408] text-white' : 'bg-[#F4F7FC] text-[#0A131A]'
+          }`}
       >
         <div className="flex flex-col items-center gap-3">
           <span className="font-display text-2xl font-bold tracking-tight">LYNQQ</span>
           <span
             className={`text-xs ${theme === 'dark' ? 'text-white/60' : 'text-[#0A131A]/60'}`}
           >
-            Loading your session…
+            Loading...
           </span>
         </div>
       </div>
@@ -289,7 +307,7 @@ function AppShell() {
                 const extension =
                   blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
                 const uploaded = await uploadAvatar(
-                  new File([blob], `avatar.${extension}`, {type: blob.type}),
+                  new File([blob], `avatar.${extension}`, { type: blob.type }),
                 );
                 photoUrl = uploaded.avatarUrl ?? null;
               } catch (error) {
@@ -300,7 +318,7 @@ function AppShell() {
               }
             }
 
-            setOnboardingProfile({...profile, photoDataUrl: photoUrl});
+            setOnboardingProfile({ ...profile, photoDataUrl: photoUrl });
             setScreen('workspace');
           }}
         />
