@@ -21,6 +21,9 @@ export interface Expert {
   ratePerHour: number;
   sessionsCompleted: number;
   rating: string;
+  /** Real mentor-directory metadata when the card comes from the API. */
+  experienceYears?: string | null;
+  postCount?: number;
   bio: string;
   expertise: string[];
   availableSlots: string[];

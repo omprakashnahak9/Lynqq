@@ -83,7 +83,7 @@ export function isRealId(value: string): boolean {
   return OBJECT_ID.test(value);
 }
 
-function portraitFor(id: string): PortraitVariant {
+export function portraitFor(id: string): PortraitVariant {
   let hash = 0;
   for (const char of id) {
     hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
@@ -91,7 +91,7 @@ function portraitFor(id: string): PortraitVariant {
   return PORTRAIT_VARIANTS[hash % PORTRAIT_VARIANTS.length]!;
 }
 
-function initialsFor(name: string): string {
+export function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'LM';
   if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();

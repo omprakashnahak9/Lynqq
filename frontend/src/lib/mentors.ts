@@ -1,0 +1,61 @@
+import type { Expert, Sector } from '../data/lynqqCatalog';
+import { api } from './api';
+import { initialsFor, portraitFor } from './posts';
+
+/** A mentor account served by the public directory API. */
+export interface Mentor {
+  id: string;
+  name: string;
+  roleTitle: string;
+  headlineRole: string;
+  sector: Sector;
+  company: string;
+  bio: string | null;
+  avatarUrl: string | null;
+  hourlyRate: number;
+  expertise: string[];
+  availabilitySlots: string[];
+  experienceYears: string | null;
+  verified: boolean;
+  postCount: number;
+  joinedAt: string | null;
+}
+
+export async function fetchMentors(): Promise<Mentor[]> {
+  const result = await api.get<{ items: Mentor[] }>('/mentors');
+  return result.items;
+}
+
+/** Maps a real mentor account onto the card shape the workspace already renders. */
+export function mentorToExpert(mentor: Mentor): Expert {
+  const name = mentor.name.trim() || 'LYNQQ Mentor';
+  const role = mentor.roleTitle || mentor.headlineRole || 'Mentor';
+  const company = mentor.company?.trim() || 'Independent';
+
+  return {
+    id: mentor.id,
+    name,
+    firstName: name.split(/\s+/)[0] || 'Mentor',
+    initials: initialsFor(name),
+    accentBg: 'bg-[#0070FF]/12 text-[#0070FF]',
+    portraitVariant: portraitFor(mentor.id),
+    role,
+    roleTitle: role,
+    company,
+    sector: mentor.sector,
+    verified: mentor.verified,
+    availableNow: mentor.availabilitySlots.length > 0,
+    ratePerHour: mentor.hourlyRate,
+    sessionsCompleted: 0,
+    rating: '',
+    bio: mentor.bio?.trim() || mentor.headlineRole || 'Mentor on LYNQQ.',
+    expertise: mentor.expertise.length > 0 ? mentor.expertise : [mentor.sector],
+    availableSlots:
+      mentor.availabilitySlots.length > 0
+        ? mentor.availabilitySlots
+        : ['Message to arrange a time'],
+    avatarUrl: mentor.avatarUrl,
+    experienceYears: mentor.experienceYears,
+    postCount: mentor.postCount,
+  };
+}

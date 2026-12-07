@@ -33,7 +33,6 @@ import {
   ConsultationSession,
   ConversationThread,
   Expert,
-  INITIAL_EXPERTS,
   INITIAL_SESSIONS,
   INITIAL_THREADS,
   InsightPost,
@@ -42,7 +41,7 @@ import {
 import type { ThemeMode } from '../App';
 import type { AuthUser } from './AuthScreen';
 import type { OnboardingProfile } from './PostSignupOnboarding';
-import { ExpertAvatar, ExpertPortrait } from './ExpertPortrait';
+import { ExpertAvatar } from './ExpertPortrait';
 import { LynqqLogo } from './LynqqLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PostMediaCarousel } from './PostMediaCarousel';
@@ -64,6 +63,7 @@ import {
   togglePostLike,
   type Post,
 } from '../lib/posts';
+import { fetchMentors, mentorToExpert } from '../lib/mentors';
 
 type TabKey = 'feed' | 'experts' | 'messages' | 'profile';
 type ProfileContentFilter = 'posts' | 'demos';
@@ -104,8 +104,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [sectorFilter, setSectorFilter] = useState<'All' | Sector>('All');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [experts] = useState<Expert[]>(INITIAL_EXPERTS);
-  const [followedIds, setFollowedIds] = useState<string[]>(['exp-1']);
+  const [experts, setExperts] = useState<Expert[]>([]);
+  const [mentorsStatus, setMentorsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [followedIds, setFollowedIds] = useState<string[]>([]);
   const [posts, setPosts] = useState<InsightPost[]>([]);
   const [postAuthors, setPostAuthors] = useState<Record<string, Expert>>({});
   const [feedStatus, setFeedStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -177,6 +178,22 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
   }, [profileName]);
+
+  const loadMentors = useCallback(async () => {
+    setMentorsStatus('loading');
+    try {
+      const mentors = await fetchMentors();
+      setExperts(mentors.map(mentorToExpert));
+      setMentorsStatus('ready');
+    } catch {
+      setMentorsStatus('error');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void loadMentors();
+  }, [user?.id, loadMentors]);
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;
@@ -772,8 +789,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     >
                       {/* Square Rounded Portrait Card */}
                       <div className="relative aspect-square w-full rounded-2xl overflow-hidden border border-[#0A131A]/15 dark:border-white/10 shadow-[0_2px_10px_rgba(10,19,26,0.05)] dark:shadow-none">
-                        <ExpertPortrait
+                        <ExpertAvatar
                           variant={expert.portraitVariant}
+                          avatarUrl={expert.avatarUrl}
+                          alt={expert.name}
                           className="w-full h-full transition-transform duration-200 group-hover:scale-[1.03]"
                         />
 
@@ -796,10 +815,16 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                         <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white truncate">
                           {expert.firstName}
                         </span>
-                        <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#0A131A] dark:text-white tabular-nums shrink-0">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
-                          {expert.rating}
-                        </span>
+                        {expert.rating ? (
+                          <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#0A131A] dark:text-white tabular-nums shrink-0">
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                            {expert.rating}
+                          </span>
+                        ) : typeof expert.postCount === 'number' ? (
+                          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                            {expert.postCount} {expert.postCount === 1 ? 'post' : 'posts'}
+                          </span>
+                        ) : null}
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         {expert.role}
@@ -1246,7 +1271,11 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                           className="flex items-center gap-3.5 min-w-0 text-left group cursor-pointer"
                         >
                           <div className="w-12 h-12 rounded-2xl overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/10">
-                            <ExpertPortrait variant={expert.portraitVariant} />
+                            <ExpertAvatar
+                              variant={expert.portraitVariant}
+                              avatarUrl={expert.avatarUrl}
+                              alt={expert.name}
+                            />
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
@@ -1261,19 +1290,40 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                           </div>
                         </button>
                         <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white tabular-nums whitespace-nowrap">
-                          Rs {expert.ratePerHour}/hr
+                          {expert.ratePerHour > 0 ? `Rs ${expert.ratePerHour}/hr` : 'Rate on request'}
                         </span>
                       </div>
 
-                      <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         <span className="font-medium text-[#0070FF] dark:text-[#66B2FF]">{expert.sector}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{expert.sessionsCompleted} sessions</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-0.5">
-                          <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
-                          {expert.rating}
-                        </span>
+                        {expert.experienceYears ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{expert.experienceYears}</span>
+                          </>
+                        ) : expert.sessionsCompleted > 0 ? (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{expert.sessionsCompleted} sessions</span>
+                          </>
+                        ) : null}
+                        {typeof expert.postCount === 'number' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {expert.postCount} {expert.postCount === 1 ? 'post' : 'posts'}
+                            </span>
+                          </>
+                        )}
+                        {expert.rating && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                              {expert.rating}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{expert.bio}</p>
@@ -1313,7 +1363,44 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 );
               })}
 
-              {filteredExperts.length === 0 && (
+              {mentorsStatus === 'loading' && experts.length === 0 && (
+                <div className="md:col-span-2 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-10 text-center">
+                  <p className="font-display text-base font-semibold text-[#0A131A] dark:text-white">
+                    Loading verified specialists…
+                  </p>
+                </div>
+              )}
+
+              {mentorsStatus === 'error' && experts.length === 0 && (
+                <div className="md:col-span-2 rounded-3xl border border-rose-500/25 bg-rose-500/5 p-10 text-center space-y-4">
+                  <p className="font-display text-base font-semibold text-rose-600 dark:text-rose-300">
+                    Could not load specialists
+                  </p>
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    Check your connection and try again.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void loadMentors()}
+                    className="min-h-[40px] px-5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
+
+              {mentorsStatus === 'ready' && experts.length === 0 && (
+                <div className="md:col-span-2 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-10 text-center">
+                  <p className="font-display text-base font-semibold text-[#0A131A] dark:text-white">
+                    No verified specialists yet
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                    Approved mentor profiles will appear here automatically.
+                  </p>
+                </div>
+              )}
+
+              {experts.length > 0 && filteredExperts.length === 0 && (
                 <div className="md:col-span-2 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-10 text-center">
                   <p className="font-display text-base font-semibold text-[#0A131A] dark:text-white">
                     No specialists match your filter
@@ -1360,7 +1447,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     className="w-full min-h-[68px] px-3 py-3 rounded-2xl flex items-center gap-3.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer"
                   >
                     <div className="w-11 h-11 rounded-full overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/10">
-                      <ExpertPortrait variant={expert.portraitVariant} />
+                      <ExpertAvatar variant={expert.portraitVariant} avatarUrl={expert.avatarUrl} alt={expert.name} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
@@ -1599,7 +1686,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                               className="mt-2 inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 hover:text-[#0070FF] dark:hover:text-[#73EBFF] cursor-pointer"
                             >
                               <span className="w-6 h-6 rounded-full overflow-hidden border border-[#0A131A]/15 dark:border-white/15 shrink-0">
-                                <ExpertPortrait variant={expert.portraitVariant} />
+                                <ExpertAvatar variant={expert.portraitVariant} avatarUrl={expert.avatarUrl} alt={expert.name} />
                               </span>
                               <span className="font-medium underline-offset-2 hover:underline">
                                 {expert.name}
@@ -1734,7 +1821,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                           className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
                         >
                           <div className="w-11 h-11 rounded-full overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/15">
-                            <ExpertPortrait variant={expert.portraitVariant} />
+                            <ExpertAvatar variant={expert.portraitVariant} avatarUrl={expert.avatarUrl} alt={expert.name} />
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1">
@@ -1861,7 +1948,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         const followersDisplay =
           selectedExpert.id === 'exp-1'
             ? '150k'
-            : `${Math.round(selectedExpert.sessionsCompleted * 1.15)}k`;
+            : selectedExpert.sessionsCompleted > 0
+              ? `${Math.round(selectedExpert.sessionsCompleted * 1.15)}k`
+              : '—';
 
         return (
           <div
@@ -1956,9 +2045,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               <div className="grid grid-cols-3 divide-x divide-[#0A131A]/15 dark:divide-white/15 pt-2 pb-1 text-center">
                 <div className="px-2 py-1">
                   <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
-                    22
+                    {selectedExpert.postCount ?? '—'}
                   </p>
-                  <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Following</p>
+                  <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Posts</p>
                 </div>
 
                 <div className="px-2 py-1">
@@ -1981,7 +2070,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="inline-flex items-center gap-1 font-semibold text-[#0A131A] dark:text-white tabular-nums">
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
-                    {selectedExpert.rating} rating
+                    {selectedExpert.rating ? `${selectedExpert.rating} rating` : 'Verified mentor'}
                   </span>
                   <span>{selectedExpert.expertise.join(' · ')}</span>
                 </div>
@@ -2090,8 +2179,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                             />
                           ) : (
-                            <ExpertPortrait
+                            <ExpertAvatar
                               variant={selectedExpert.portraitVariant}
+                              avatarUrl={selectedExpert.avatarUrl}
+                              alt={selectedExpert.name}
                               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                             />
                           )}
@@ -2285,7 +2376,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-11 h-11 rounded-full overflow-hidden border border-[#0A131A]/15 dark:border-white/15 shrink-0">
-                      <ExpertPortrait variant={expert.portraitVariant} />
+                      <ExpertAvatar variant={expert.portraitVariant} avatarUrl={expert.avatarUrl} alt={expert.name} />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
@@ -2588,8 +2679,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   ) : (
                     <>
                       {author && (
-                        <ExpertPortrait
+                        <ExpertAvatar
                           variant={author.portraitVariant}
+                          avatarUrl={author.avatarUrl}
+                          alt={author.name}
                           className="w-full h-full object-cover opacity-85"
                         />
                       )}
@@ -2687,7 +2780,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-full overflow-hidden shrink-0 border border-[#0A131A]/15 dark:border-white/10">
-                    <ExpertPortrait variant={partner.portraitVariant} />
+                    <ExpertAvatar variant={partner.portraitVariant} avatarUrl={partner.avatarUrl} alt={partner.name} />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">

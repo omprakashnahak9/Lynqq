@@ -193,17 +193,17 @@ async function hydratePosts(posts: PostRecord[], viewerId: string): Promise<Publ
       sector: post.sector,
       // Legacy fields - populate from carousel or use legacy fields
       imageUrl: hasCarouselData
-        ? (firstImageIndex >= 0 ? post.mediaUrls[firstImageIndex] : null)
+        ? (firstImageIndex >= 0 ? (post.mediaUrls[firstImageIndex] ?? null) : null)
         : (post.imageUrl ?? null),
       videoPlacement: post.videoPlacement ?? 'feed',
       videoUrl: hasCarouselData
-        ? (firstVideoIndex >= 0 ? post.mediaUrls[firstVideoIndex] : null)
+        ? (firstVideoIndex >= 0 ? (post.mediaUrls[firstVideoIndex] ?? null) : null)
         : (post.videoUrl ?? null),
       videoThumbnailUrl: hasCarouselData
-        ? (firstVideoIndex >= 0 ? post.mediaThumbnails[firstVideoIndex] : null)
+        ? (firstVideoIndex >= 0 ? (post.mediaThumbnails[firstVideoIndex] ?? null) : null)
         : (post.videoThumbnailUrl ?? null),
       videoDuration: hasCarouselData
-        ? (firstVideoIndex >= 0 ? post.mediaDurations[firstVideoIndex] : null)
+        ? (firstVideoIndex >= 0 ? (post.mediaDurations[firstVideoIndex] ?? null) : null)
         : (post.videoDuration ?? null),
       // New carousel fields
       mediaUrls: post.mediaUrls ?? [],
