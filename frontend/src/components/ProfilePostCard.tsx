@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Expert, InsightPost } from '../data/lynqqCatalog';
 import { ExpertAvatar } from './ExpertPortrait';
+import { PostMediaCarousel } from './PostMediaCarousel';
 
 interface ProfilePostCardProps {
   post: InsightPost;
@@ -78,6 +79,30 @@ export const ProfilePostCard: React.FC<ProfilePostCardProps> = ({
     post.mediaUrls?.[0] ||
     null;
   const mediaCount = post.mediaUrls?.length ?? (cover ? 1 : 0);
+  const mediaUrls = post.mediaUrls?.length
+    ? post.mediaUrls
+    : post.videoUrl
+      ? [post.videoUrl]
+      : post.imageUrl
+        ? [post.imageUrl]
+        : [];
+  const mediaTypes: ('image' | 'video')[] =
+    post.mediaUrls?.length && post.mediaTypes?.length
+      ? post.mediaTypes
+      : post.kind === 'video'
+        ? ['video']
+        : ['image'];
+  const mediaThumbnails = post.mediaThumbnails?.length
+    ? post.mediaThumbnails
+    : post.videoThumbnailUrl
+      ? [post.videoThumbnailUrl]
+      : [];
+  const mediaDurations = post.mediaDurations?.length
+    ? post.mediaDurations
+    : post.videoDuration
+      ? [post.videoDuration]
+      : [];
+  const hasMultiMedia = mediaUrls.length > 1;
   const impressionCount =
     impressions ?? Math.max(60 + post.likes * 17 + post.comments.length * 9, 60);
   const hasMenu = Boolean(onDelete || onBookmark);
@@ -208,7 +233,16 @@ export const ProfilePostCard: React.FC<ProfilePostCardProps> = ({
       </div>
 
       {/* Media */}
-      {(cover || post.kind === 'video') && (
+      {hasMultiMedia ? (
+        <PostMediaCarousel
+          mediaUrls={mediaUrls}
+          mediaTypes={mediaTypes}
+          mediaThumbnails={mediaThumbnails}
+          mediaDurations={mediaDurations}
+          altText={post.title}
+          className="mt-3 border border-[#0A131A]/15 dark:border-white/10"
+        />
+      ) : (cover || post.kind === 'video') && (
         <button
           type="button"
           onClick={onOpen}
