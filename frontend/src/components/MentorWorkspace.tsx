@@ -72,7 +72,8 @@ import type { ProfessionalApplication } from './ApplyProfessionalScreen';
 
 type MentorTabKey = 'feed' | 'requests' | 'earnings' | 'profile';
 type RequestsSubTab = 'bookings' | 'messages';
-type MentorContentFilter = 'all' | 'insights' | 'videos';
+type MentorContentFilter = 'posts' | 'demos';
+type ComposerMode = 'post' | 'demo';
 type RequestStatusFilter = 'All' | 'Pending' | 'Confirmed' | 'Completed';
 
 interface Attachment {
@@ -359,6 +360,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
   // Compose modal (supports Insight Post OR Demo Video)
   const [showComposer, setShowComposer] = useState(false);
+  const [composerMode, setComposerMode] = useState<ComposerMode>('post');
   const [showAttachmentEditor, setShowAttachmentEditor] = useState(false);
   const [currentAttachmentIndex, setCurrentAttachmentIndex] = useState(0);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -390,7 +392,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [availableNow, setAvailableNow] = useState<boolean>(true);
   const [activeSlots, setActiveSlots] = useState<string[]>([]);
 
-  const [profileContentFilter, setProfileContentFilter] = useState<MentorContentFilter>('all');
+  const [profileContentFilter, setProfileContentFilter] = useState<MentorContentFilter>('posts');
   const [contentDropdownOpen, setContentDropdownOpen] = useState(false);
   const [showAvailabilityModal, setShowAvailabilityModal] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -573,9 +575,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     }
   }, [nextCursor, isLoadingMore, mergePosts]);
 
+  // Demo consultations are profile-only videos. Feed videos stay in the feed,
+  // so the profile gallery never shows posts that were published to everyone.
   const profileVideos = useMemo<MentorDemoVideo[]>(() => {
     return posts
-      .filter((post) => post.kind === 'video')
+      .filter((post) => post.kind === 'video' && post.videoPlacement === 'profile')
       .map((post) => ({
         id: post.id,
         title: post.title,
@@ -587,6 +591,13 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         thumbnailUrl: post.videoThumbnailUrl ?? null,
       }));
   }, [posts]);
+
+  // Everything published from the composer goes to the "Posts" section, while
+  // demo consultations stay exclusively in the demos section.
+  const profilePosts = useMemo(
+    () => posts.filter((post) => post.videoPlacement !== 'profile'),
+    [posts],
+  );
 
   const expertMap = useMemo(() => {
     const map = new Map<string, Expert>(INITIAL_EXPERTS.map((e) => [e.id, e]));
@@ -976,10 +987,17 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     }
   };
 
+  const openComposer = (mode: ComposerMode = 'post') => {
+    setComposerMode(mode);
+    setPublishError('');
+    setShowComposer(true);
+  };
+
   const handlePublish = async (event: React.FormEvent) => {
     event.preventDefault();
     if (isPublishing) return;
 
+    const isDemoMode = composerMode === 'demo';
     const title = newTitle.trim();
     const body = newBody.trim();
 
@@ -1013,6 +1031,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     const images = attachments.filter((a) => a.type === 'image').map((a) => a.file);
     const videos = attachments.filter((a) => a.type === 'video').map((a) => a.file);
 
+    // Demo consultations are video-only and live on the mentor profile.
+    if (isDemoMode && videos.length === 0) {
+      setPublishError('Upload a demo consultation video to publish.');
+      return;
+    }
+
     setPublishError('');
     setIsPublishing(true);
 
@@ -1023,16 +1047,23 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         body,
         sector: newSector,
         kind: hasVideos ? 'video' : 'insight',
-        videoPlacement: 'feed', // Always publish to feed from composer
-        images: images.length > 0 ? images : undefined,
+        // Composer posts go to the public feed; demo videos stay on the profile.
+        videoPlacement: isDemoMode ? 'profile' : 'feed',
+        images: !isDemoMode && images.length > 0 ? images : undefined,
         videos: videos.length > 0 ? videos : undefined,
       });
 
       mergePosts([created]);
-      setActiveTab('feed'); // Always go to feed after publishing
+      if (isDemoMode) {
+        // Keep the mentor on their profile and surface the new demo video.
+        setProfileContentFilter('demos');
+      } else {
+        setActiveTab('feed');
+      }
       setNewTitle('');
       setNewBody('');
       setAttachments([]);
+      setComposerMode('post');
       setShowComposer(false);
     } catch (error: unknown) {
       // Check if it's an authentication error (401)
@@ -1157,7 +1188,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             <PWAInstallButton />
             <button
               type="button"
-              onClick={() => setShowComposer(true)}
+              onClick={() => openComposer('post')}
               className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent px-4 py-2 min-h-[38px] text-xs font-semibold text-[#0A131A] hover:brightness-105 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1321,7 +1352,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShowComposer(true)}
+                      onClick={() => openComposer('post')}
                       className="text-xs font-semibold text-[#0070FF] dark:text-[#66B2FF] hover:underline cursor-pointer"
                     >
                       + Share insight
@@ -1617,7 +1648,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     {posts.length === 0 && (
                       <button
                         type="button"
-                        onClick={() => setShowComposer(true)}
+                        onClick={() => openComposer('post')}
                         className="min-h-[40px] px-5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
                       >
                         Create your first insight
@@ -2267,22 +2298,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             <div className="space-y-3.5 pt-1">
               <div className="flex items-center justify-between gap-3 relative">
                 <h2 className="font-display text-lg text-[#0A131A] dark:text-white">
-                  {profileContentFilter === 'all' && (
-                    <>
-                      <span className="font-bold">Top</span>{' '}
-                      <span className="font-normal">Content</span>
-                    </>
-                  )}
-                  {profileContentFilter === 'insights' && (
-                    <>
-                      <span className="font-bold">Insights</span>{' '}
-                      <span className="font-normal">&amp; Posts</span>
-                    </>
-                  )}
-                  {profileContentFilter === 'videos' && (
-                    <>
-                      <span className="font-bold">Demo Consulting Videos</span>
-                    </>
+                  {profileContentFilter === 'posts' ? (
+                    <span className="font-bold">Posts</span>
+                  ) : (
+                    <span className="font-bold">Demo Consulting Videos</span>
                   )}
                 </h2>
 
@@ -2302,11 +2321,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     className="relative z-30 min-h-[38px] px-3.5 rounded-full bg-white/90 dark:bg-[#0D1426]/90 backdrop-blur-md border border-[#0A131A]/25 dark:border-white/15 text-xs font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1.5 hover:border-[#0070FF] dark:hover:border-[#73EBFF]/60 shadow-xs transition-colors cursor-pointer"
                   >
                     <span>
-                      {profileContentFilter === 'all'
-                        ? 'All Content'
-                        : profileContentFilter === 'insights'
-                          ? 'Insights & Posts'
-                          : 'Demo Consulting Videos'}
+                      {profileContentFilter === 'posts' ? 'Posts' : 'Demo Consulting Videos'}
                     </span>
                     <ChevronDown
                       className={`w-3.5 h-3.5 transition-transform duration-150 ${contentDropdownOpen ? 'rotate-180' : ''
@@ -2319,13 +2334,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     <div
                       role="listbox"
                       aria-label="Filter mentor content"
-                      className="absolute right-0 mt-2 w-48 rounded-2xl bg-white dark:bg-[#0D1426] border border-[#0A131A]/20 dark:border-white/15 shadow-xl p-1.5 z-30 space-y-0.5"
+                      className="absolute right-0 mt-2 w-52 rounded-2xl bg-white dark:bg-[#0D1426] border border-[#0A131A]/20 dark:border-white/15 shadow-xl p-1.5 z-30 space-y-0.5"
                     >
                       {(
                         [
-                          { key: 'all', label: 'All Content' },
-                          { key: 'insights', label: 'Insights & Posts' },
-                          { key: 'videos', label: 'Demo Consulting Videos' },
+                          { key: 'posts', label: 'Posts' },
+                          { key: 'demos', label: 'Demo Consulting Videos' },
                         ] as const
                       ).map((option) => {
                         const isSelected = profileContentFilter === option.key;
@@ -2355,98 +2369,171 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-3.5">
-                {(profileContentFilter === 'all' || profileContentFilter === 'videos') &&
-                  profileVideos.map((video) => (
+                {/* Demo Consulting Videos: card-sized upload tile + uploaded demos */}
+                {profileContentFilter === 'demos' && (
+                  <>
                     <button
-                      key={video.id}
                       type="button"
-                      onClick={() => {
-                        setIsDemoPlaying(true);
-                        setActiveDemoVideo(video);
-                      }}
-                      className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                      onClick={() => openComposer('demo')}
+                      className="relative aspect-[3/4] rounded-[24px] overflow-hidden border-2 border-dashed border-[#0070FF]/45 dark:border-[#73EBFF]/35 bg-[#0070FF]/[0.05] dark:bg-[#73EBFF]/[0.05] text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] flex flex-col items-center justify-center gap-3 px-4 text-center transition-colors hover:border-[#0070FF] dark:hover:border-[#73EBFF] hover:bg-[#0070FF]/[0.09] dark:hover:bg-[#73EBFF]/[0.09]"
                     >
-                      {video.thumbnailUrl ? (
-                        <img
-                          src={video.thumbnailUrl}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                      ) : (
-                        <ExpertAvatar
-                          variant="elena"
-                          avatarUrl={mentorPhoto}
-                          alt={mentorName}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                      )}
-                      <div
-                        className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
-                        aria-hidden="true"
-                      />
-                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1 tabular-nums">
-                        <Video className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
-                        {video.duration}
+                      <span className="w-14 h-14 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shadow-[0_6px_18px_rgba(0,112,255,0.28)] group-hover:scale-110 transition-transform">
+                        <Plus className="w-6 h-6 stroke-[2.4]" aria-hidden="true" />
                       </span>
-                      <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
-                        <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
-                          {video.title}
-                        </p>
-                        <span className="w-9 h-9 rounded-full bg-white/95 text-[#0A131A] flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
-                          <Play className="w-3.5 h-3.5 fill-current ml-0.5" aria-hidden="true" />
-                        </span>
-                      </div>
+                      <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white">
+                        Add demo video
+                      </span>
+                      <span className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                        Upload a 1–2 min clip
+                        <br />
+                        MP4, WebM, MOV · max 60 MB
+                      </span>
                     </button>
-                  ))}
 
-                {(profileContentFilter === 'all' || profileContentFilter === 'insights') &&
-                  posts.filter((item) => item.kind !== 'video').map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setActiveInsightModal(item)}
-                      className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
-                    >
-                      {item.imageUrl ? (
-                        <img
-                          src={item.imageUrl}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    {profileVideos.map((video) => (
+                      <button
+                        key={video.id}
+                        type="button"
+                        onClick={() => {
+                          setIsDemoPlaying(true);
+                          setActiveDemoVideo(video);
+                        }}
+                        className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                      >
+                        {video.thumbnailUrl ? (
+                          <img
+                            src={video.thumbnailUrl}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        ) : (
+                          <ExpertAvatar
+                            variant="elena"
+                            avatarUrl={mentorPhoto}
+                            alt={mentorName}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        )}
+                        <div
+                          className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
+                          aria-hidden="true"
                         />
-                      ) : (
-                        <ExpertAvatar
-                          variant={
-                            expertMap.get(item.expertId)?.portraitVariant ||
-                            item.authorPortraitVariant ||
-                            'elena'
-                          }
-                          avatarUrl={expertMap.get(item.expertId)?.avatarUrl ?? item.authorAvatarUrl}
-                          alt={item.title}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
-                      )}
-                      <div
-                        className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
-                        aria-hidden="true"
-                      />
-                      <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1">
-                        <FileText className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
-                        {item.readTime}
-                      </span>
-                      <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
-                        <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
-                          {item.title}
-                        </p>
-                        <span className="px-3 py-1 rounded-full bg-white/95 text-[#0A131A] text-[10px] font-semibold shadow-md group-hover:scale-105 transition-transform">
-                          Read Insight
+                        <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1 tabular-nums">
+                          <Video className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+                          {video.duration}
                         </span>
+                        <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
+                          <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
+                            {video.title}
+                          </p>
+                          <span className="w-9 h-9 rounded-full bg-white/95 text-[#0A131A] flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
+                            <Play className="w-3.5 h-3.5 fill-current ml-0.5" aria-hidden="true" />
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+
+                    {profileVideos.length === 0 && (
+                      <div className="aspect-[3/4] rounded-[24px] border border-[#0A131A]/12 dark:border-white/10 flex flex-col items-center justify-center gap-2 px-4 text-center">
+                        <Video className="w-7 h-7 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                        <p className="text-xs font-semibold text-[#0A131A] dark:text-white">
+                          No demo videos yet
+                        </p>
+                        <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                          Your uploaded demo consultations will appear here.
+                        </p>
                       </div>
-                    </button>
-                  ))}
+                    )}
+                  </>
+                )}
+
+                {/* Posts: everything published from the composer (insights + feed videos) */}
+                {profileContentFilter === 'posts' && (
+                  <>
+                    {profilePosts.map((item) => {
+                      const cover =
+                        item.imageUrl ||
+                        item.mediaThumbnails?.find((thumb) => Boolean(thumb)) ||
+                        item.videoThumbnailUrl ||
+                        null;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setActiveInsightModal(item)}
+                          className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                        >
+                          {cover ? (
+                            <img
+                              src={cover}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <ExpertAvatar
+                              variant={
+                                expertMap.get(item.expertId)?.portraitVariant ||
+                                item.authorPortraitVariant ||
+                                'elena'
+                              }
+                              avatarUrl={expertMap.get(item.expertId)?.avatarUrl ?? item.authorAvatarUrl}
+                              alt={item.title}
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                          )}
+                          <div
+                            className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
+                            aria-hidden="true"
+                          />
+                          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1">
+                            {item.kind === 'video' ? (
+                              <>
+                                <Video className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+                                {item.videoDuration || 'Video'}
+                              </>
+                            ) : (
+                              <>
+                                <FileText className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+                                {item.readTime}
+                              </>
+                            )}
+                          </span>
+                          <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
+                            <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
+                              {item.title}
+                            </p>
+                            <span className="px-3 py-1 rounded-full bg-white/95 text-[#0A131A] text-[10px] font-semibold shadow-md group-hover:scale-105 transition-transform">
+                              {item.kind === 'video' ? 'Watch post' : 'Read Insight'}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {profilePosts.length === 0 && (
+                      <div className="col-span-2 rounded-[24px] border border-dashed border-[#0A131A]/20 dark:border-white/15 px-5 py-10 text-center">
+                        <SquarePen className="mx-auto w-7 h-7 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                        <p className="mt-3 text-sm font-semibold text-[#0A131A] dark:text-white">
+                          No posts yet
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          Use Publish to share an insight with the community.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => openComposer('post')}
+                          className="mt-4 min-h-[40px] px-5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
+                        >
+                          Create a post
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             </div>
 
@@ -2501,7 +2588,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             <div className="flex items-center justify-center">
               <button
                 type="button"
-                onClick={() => setShowComposer(true)}
+                onClick={() => openComposer('post')}
                 aria-label="Publish insight or demo video"
                 className={`w-11 h-11 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center hover:brightness-105 active:scale-95 transition-all cursor-pointer ${isDark
                   ? 'shadow-[0_4px_18px_rgba(115,235,255,0.34)]'
@@ -2569,13 +2656,14 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   <h2 id="mentor-composer-title" className="font-semibold text-[#0A131A] dark:text-white">
                     {user?.name || 'Mentor'}
                   </h2>
-                  <button
-                    type="button"
-                    className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1"
-                  >
-                    <span>Post to Anyone</span>
+                  <div className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1">
+                    <span>
+                      {composerMode === 'demo'
+                        ? 'Demo consultation · Profile only'
+                        : 'Post to Anyone'}
+                    </span>
                     <ChevronDown className="w-3 h-3" />
-                  </button>
+                  </div>
                 </div>
               </div>
               <button
@@ -2591,6 +2679,23 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             {/* Content Area */}
             <form onSubmit={handlePublish} className="flex-1 overflow-y-auto">
               <div className="px-6 py-4 space-y-4">
+                {composerMode === 'demo' && (
+                  <div className="flex items-start gap-3 rounded-xl border border-[#0070FF]/25 bg-[#0070FF]/8 px-4 py-3">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0070FF]/15 text-[#0070FF] dark:text-[#73EBFF]">
+                      <Video className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-semibold text-[#0A131A] dark:text-white">
+                        Add a demo consultation video
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                        Upload one short clip (up to 2 minutes). It appears in the Demo Consulting
+                        Videos section of your profile, not on the public feed.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 {/* Sector Selector - Minimal */}
                 <select
                   value={newSector}
@@ -2610,7 +2715,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   maxLength={160}
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Post title..."
+                  placeholder={composerMode === 'demo' ? 'Demo title...' : 'Post title...'}
                   className="w-full text-lg font-semibold px-0 py-2 bg-transparent border-none text-[#0A131A] dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
                 />
 
@@ -2621,7 +2726,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   maxLength={4000}
                   value={newBody}
                   onChange={(e) => setNewBody(e.target.value)}
-                  placeholder="Share your thoughts..."
+                  placeholder={
+                    composerMode === 'demo'
+                      ? 'What will clients learn from this demo session?'
+                      : 'Share your thoughts...'
+                  }
                   className="w-full px-0 py-2 bg-transparent border-none text-[#0A131A] dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none resize-none"
                 />
 
@@ -2715,7 +2824,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               <input
                 ref={attachmentInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                accept={
+                  composerMode === 'demo'
+                    ? 'video/mp4,video/webm,video/quicktime'
+                    : 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime'
+                }
                 multiple
                 className="sr-only"
                 onChange={(event) => {
@@ -2725,6 +2838,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   setPublishError('');
 
                   for (const file of files) {
+                    if (composerMode === 'demo' && !file.type.startsWith('video/')) {
+                      setPublishError('Demo consultations only accept video files.');
+                      continue;
+                    }
                     if (file.type.startsWith('image/')) {
                       if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
                         setPublishError('Images must be JPEG, PNG, or WebP.');
@@ -2742,7 +2859,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                           file,
                           type: 'image',
                           preview,
-                          purpose: 'feed',
+                          purpose: composerMode === 'demo' ? 'profile' : 'feed',
                           durationSeconds: null,
                           metaError: '',
                           isReading: false,
@@ -2804,7 +2921,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                           file,
                           type: 'video',
                           preview: videoPreview,
-                          purpose: 'feed',
+                          purpose: composerMode === 'demo' ? 'profile' : 'feed',
                           durationSeconds: null,
                           metaError: '',
                           isReading: true,
@@ -2820,36 +2937,52 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               {/* Bottom Toolbar */}
               <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <div className="flex items-center gap-1">
+                  {composerMode === 'post' && (
+                    <button
+                      type="button"
+                      onClick={() => attachmentInputRef.current?.click()}
+                      className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
+                      title="Add image"
+                    >
+                      <FileImage className="w-5 h-5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => attachmentInputRef.current?.click()}
                     className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
-                    title="Add image"
-                  >
-                    <FileImage className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => attachmentInputRef.current?.click()}
-                    className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
-                    title="Add video"
+                    title={composerMode === 'demo' ? 'Add demo video' : 'Add video'}
                   >
                     <Video className="w-5 h-5" />
                   </button>
-                  <button
-                    type="button"
-                    className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
-                    title="Add document"
-                  >
-                    <FileText className="w-5 h-5" />
-                  </button>
+                  {composerMode === 'post' && (
+                    <button
+                      type="button"
+                      className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors"
+                      title="Add document"
+                    >
+                      <FileText className="w-5 h-5" />
+                    </button>
+                  )}
                 </div>
                 <button
                   type="submit"
-                  disabled={isPublishing || !newTitle.trim() || !newBody.trim()}
+                  disabled={
+                    isPublishing ||
+                    !newTitle.trim() ||
+                    !newBody.trim() ||
+                    (composerMode === 'demo' &&
+                      !attachments.some((attachment) => attachment.type === 'video'))
+                  }
                   className="px-6 py-2 rounded-full bg-[#0070FF] hover:bg-[#0060DD] disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:cursor-not-allowed text-white font-semibold text-sm transition-colors"
                 >
-                  {isPublishing ? 'Posting…' : 'Post'}
+                  {isPublishing
+                    ? composerMode === 'demo'
+                      ? 'Publishing…'
+                      : 'Posting…'
+                    : composerMode === 'demo'
+                      ? 'Publish demo'
+                      : 'Post'}
                 </button>
               </div>
             </form>
@@ -3359,6 +3492,30 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   <X className="w-4 h-4" />
                 </button>
               </div>
+              {activeInsightModal.mediaUrls && activeInsightModal.mediaUrls.length > 0 ? (
+                <PostMediaCarousel
+                  mediaUrls={activeInsightModal.mediaUrls}
+                  mediaTypes={activeInsightModal.mediaTypes ?? []}
+                  mediaThumbnails={activeInsightModal.mediaThumbnails ?? []}
+                  mediaDurations={activeInsightModal.mediaDurations ?? []}
+                  altText={activeInsightModal.title}
+                  className="rounded-2xl overflow-hidden border border-[#0A131A]/12 dark:border-white/10"
+                />
+              ) : activeInsightModal.videoUrl ? (
+                <video
+                  src={activeInsightModal.videoUrl}
+                  poster={activeInsightModal.videoThumbnailUrl || undefined}
+                  controls
+                  playsInline
+                  className="w-full max-h-72 rounded-2xl bg-black object-contain"
+                />
+              ) : activeInsightModal.imageUrl ? (
+                <img
+                  src={activeInsightModal.imageUrl}
+                  alt=""
+                  className="w-full max-h-72 rounded-2xl object-contain bg-slate-100 dark:bg-slate-900"
+                />
+              ) : null}
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {activeInsightModal.excerpt}
               </p>

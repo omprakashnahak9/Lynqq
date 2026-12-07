@@ -65,7 +65,7 @@ import {
 } from '../lib/posts';
 
 type TabKey = 'feed' | 'experts' | 'messages' | 'profile';
-type ProfileContentFilter = 'all' | 'insights' | 'videos';
+type ProfileContentFilter = 'posts' | 'demos';
 
 interface DemoConsultingVideo {
   id: string;
@@ -152,7 +152,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     () => onboardingProfile?.photoDataUrl || null,
   );
   const [profileSection, setProfileSection] = useState<'sessions' | 'saved' | 'following'>('sessions');
-  const [profileContentFilter, setProfileContentFilter] = useState<ProfileContentFilter>('all');
+  const [profileContentFilter, setProfileContentFilter] = useState<ProfileContentFilter>('posts');
   const [contentDropdownOpen, setContentDropdownOpen] = useState(false);
   const [showBookPicker, setShowBookPicker] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -310,7 +310,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   );
 
   useEffect(() => {
-    setProfileContentFilter('all');
+    setProfileContentFilter('posts');
     setContentDropdownOpen(false);
   }, [selectedExpert?.id]);
 
@@ -1860,7 +1860,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         const isFollowingMentor = followedIds.includes(selectedExpert.id);
         const mentorPostList = posts.filter((p) => p.expertId === selectedExpert.id);
         const mentorVideos: DemoConsultingVideo[] = mentorPostList
-          .filter((p) => p.kind === 'video')
+          .filter((p) => p.kind === 'video' && p.videoPlacement === 'profile')
           .map((p) => ({
             id: p.id,
             expertId: p.expertId,
@@ -1872,9 +1872,11 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             videoUrl: p.videoUrl ?? null,
             thumbnailUrl: p.videoThumbnailUrl ?? null,
           }));
-        const mentorPosts = mentorPostList.filter((p) => p.kind !== 'video');
-        const showVideos = profileContentFilter === 'all' || profileContentFilter === 'videos';
-        const showInsights = profileContentFilter === 'all' || profileContentFilter === 'insights';
+        // Feed posts (insights and videos published to everyone) belong here;
+        // demo consultations are profile-only and live in the demos section.
+        const mentorPosts = mentorPostList.filter((p) => p.videoPlacement !== 'profile');
+        const showVideos = profileContentFilter === 'demos';
+        const showInsights = profileContentFilter === 'posts';
         const hasVisibleContent =
           (showVideos && mentorVideos.length > 0) || (showInsights && mentorPosts.length > 0);
         const followersDisplay =
@@ -2013,22 +2015,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               <div className="space-y-3.5 pt-1">
                 <div className="flex items-center justify-between gap-3 relative">
                   <h2 className="font-display text-lg text-[#0A131A] dark:text-white">
-                    {profileContentFilter === 'all' && (
-                      <>
-                        <span className="font-bold">Top</span>{' '}
-                        <span className="font-normal">Content</span>
-                      </>
-                    )}
-                    {profileContentFilter === 'insights' && (
-                      <>
-                        <span className="font-bold">Insights</span>{' '}
-                        <span className="font-normal">&amp; Posts</span>
-                      </>
-                    )}
-                    {profileContentFilter === 'videos' && (
-                      <>
-                        <span className="font-bold">Demo Consulting Videos</span>
-                      </>
+                    {profileContentFilter === 'posts' ? (
+                      <span className="font-bold">Posts</span>
+                    ) : (
+                      <span className="font-bold">Demo Consulting Videos</span>
                     )}
                   </h2>
 
@@ -2048,11 +2038,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                       className="relative z-30 min-h-[38px] px-3.5 rounded-full bg-white/90 dark:bg-[#0D1426]/90 backdrop-blur-md border border-[#0A131A]/25 dark:border-white/15 text-xs font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1.5 hover:border-[#0070FF] dark:hover:border-[#73EBFF]/60 shadow-xs transition-colors cursor-pointer"
                     >
                       <span>
-                        {profileContentFilter === 'all'
-                          ? 'All Content'
-                          : profileContentFilter === 'insights'
-                            ? 'Insights & Posts'
-                            : 'Demo Consulting Videos'}
+                        {profileContentFilter === 'posts' ? 'Posts' : 'Demo Consulting Videos'}
                       </span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 transition-transform duration-150 ${contentDropdownOpen ? 'rotate-180' : ''
@@ -2065,13 +2051,12 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                       <div
                         role="listbox"
                         aria-label="Filter mentor content"
-                        className="absolute right-0 mt-2 w-48 rounded-2xl bg-white dark:bg-[#0D1426] border border-[#0A131A]/20 dark:border-white/15 shadow-xl p-1.5 z-30 space-y-0.5"
+                        className="absolute right-0 mt-2 w-52 rounded-2xl bg-white dark:bg-[#0D1426] border border-[#0A131A]/20 dark:border-white/15 shadow-xl p-1.5 z-30 space-y-0.5"
                       >
                         {(
                           [
-                            { key: 'all', label: 'All Content' },
-                            { key: 'insights', label: 'Insights & Posts' },
-                            { key: 'videos', label: 'Demo Consulting Videos' },
+                            { key: 'posts', label: 'Posts' },
+                            { key: 'demos', label: 'Demo Consulting Videos' },
                           ] as const
                         ).map((option) => {
                           const isSelected = profileContentFilter === option.key;
@@ -2153,37 +2138,63 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                       ))}
 
                     {showInsights &&
-                      mentorPosts.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => setActiveProfileInsight(item)}
-                          className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
-                        >
-                          <ExpertPortrait
-                            variant={selectedExpert.portraitVariant}
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
-                          <div
-                            className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
-                            aria-hidden="true"
-                          />
+                      mentorPosts.map((item) => {
+                        const cover =
+                          item.imageUrl ||
+                          item.mediaThumbnails?.find((thumb) => Boolean(thumb)) ||
+                          item.videoThumbnailUrl ||
+                          null;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setActiveProfileInsight(item)}
+                            className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                          >
+                            {cover ? (
+                              <img
+                                src={cover}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              />
+                            ) : (
+                              <ExpertPortrait
+                                variant={selectedExpert.portraitVariant}
+                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              />
+                            )}
+                            <div
+                              className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
+                              aria-hidden="true"
+                            />
 
-                          <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1">
-                            <FileText className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
-                            {item.readTime}
-                          </span>
-
-                          <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
-                            <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
-                              {item.title}
-                            </p>
-                            <span className="px-3 py-1 rounded-full bg-white/95 text-[#0A131A] text-[10px] font-semibold shadow-md group-hover:scale-105 transition-transform">
-                              Read Insight
+                            <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1">
+                              {item.kind === 'video' ? (
+                                <>
+                                  <Video className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+                                  {item.videoDuration || 'Video'}
+                                </>
+                              ) : (
+                                <>
+                                  <FileText className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+                                  {item.readTime}
+                                </>
+                              )}
                             </span>
-                          </div>
-                        </button>
-                      ))}
+
+                            <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
+                              <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
+                                {item.title}
+                              </p>
+                              <span className="px-3 py-1 rounded-full bg-white/95 text-[#0A131A] text-[10px] font-semibold shadow-md group-hover:scale-105 transition-transform">
+                                {item.kind === 'video' ? 'Watch post' : 'Read Insight'}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
                   </div>
                 )}
               </div>
@@ -2546,6 +2557,31 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     <X className="w-4 h-4" />
                   </button>
                 </div>
+
+                {activeProfileInsight.mediaUrls && activeProfileInsight.mediaUrls.length > 0 ? (
+                  <PostMediaCarousel
+                    mediaUrls={activeProfileInsight.mediaUrls}
+                    mediaTypes={activeProfileInsight.mediaTypes ?? []}
+                    mediaThumbnails={activeProfileInsight.mediaThumbnails ?? []}
+                    mediaDurations={activeProfileInsight.mediaDurations ?? []}
+                    altText={activeProfileInsight.title}
+                    className="rounded-2xl overflow-hidden border border-[#0A131A]/12 dark:border-white/10"
+                  />
+                ) : activeProfileInsight.videoUrl ? (
+                  <video
+                    src={activeProfileInsight.videoUrl}
+                    poster={activeProfileInsight.videoThumbnailUrl || undefined}
+                    controls
+                    playsInline
+                    className="w-full max-h-72 rounded-2xl bg-black object-contain"
+                  />
+                ) : activeProfileInsight.imageUrl ? (
+                  <img
+                    src={activeProfileInsight.imageUrl}
+                    alt=""
+                    className="w-full max-h-72 rounded-2xl object-contain bg-slate-100 dark:bg-slate-900"
+                  />
+                ) : null}
 
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                   {activeProfileInsight.excerpt}
