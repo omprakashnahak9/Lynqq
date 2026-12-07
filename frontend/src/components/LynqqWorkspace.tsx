@@ -46,6 +46,7 @@ import { ExpertAvatar, ExpertPortrait } from './ExpertPortrait';
 import { LynqqLogo } from './LynqqLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 import { PostMediaCarousel } from './PostMediaCarousel';
+import { ProfilePostCard } from './ProfilePostCard';
 import {
   ApplyProfessionalScreen,
   type ProfessionalApplication,
@@ -1672,40 +1673,18 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="space-y-4">
                     {bookmarkedPosts.map((item) => {
                       const author = expertMap.get(item.expertId) ?? insightPostAuthor(item);
                       return (
-                        <article
+                        <ProfilePostCard
                           key={item.id}
-                          className="rounded-2xl border border-[#0A131A]/20 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 p-4 flex items-start justify-between gap-3"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setActiveProfileInsight(item)}
-                            className="min-w-0 flex-1 text-left cursor-pointer group"
-                          >
-                            <span className="text-[11px] font-semibold text-[#0070FF] dark:text-[#73EBFF]">
-                              {item.sector} · {item.readTime}
-                            </span>
-                            <h3 className="mt-0.5 font-display text-sm font-bold text-[#0A131A] dark:text-white group-hover:underline">
-                              {item.title}
-                            </h3>
-                            {author && (
-                              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                                By {author.name} · {author.company}
-                              </p>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleBookmark(item.id)}
-                            aria-label="Remove saved insight"
-                            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#0070FF] hover:bg-[#0070FF]/10 cursor-pointer shrink-0"
-                          >
-                            <Bookmark className="w-4 h-4 fill-current" aria-hidden="true" />
-                          </button>
-                        </article>
+                          post={item}
+                          author={author}
+                          onLike={() => void toggleLike(item.id)}
+                          onOpen={() => setActiveProfileInsight(item)}
+                          onBookmark={() => void toggleBookmark(item.id)}
+                        />
                       );
                     })}
                   </div>
@@ -2090,7 +2069,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     No content published in this category yet.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-3.5">
+                  <div className={showVideos ? 'grid grid-cols-2 gap-3.5' : 'space-y-4'}>
                     {showVideos &&
                       mentorVideos.map((video) => (
                         <button
@@ -2139,60 +2118,16 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
                     {showInsights &&
                       mentorPosts.map((item) => {
-                        const cover =
-                          item.imageUrl ||
-                          item.mediaThumbnails?.find((thumb) => Boolean(thumb)) ||
-                          item.videoThumbnailUrl ||
-                          null;
+                        const author = expertMap.get(item.expertId) ?? insightPostAuthor(item);
                         return (
-                          <button
+                          <ProfilePostCard
                             key={item.id}
-                            type="button"
-                            onClick={() => setActiveProfileInsight(item)}
-                            className="relative aspect-[3/4] rounded-[24px] overflow-hidden border border-[#0A131A]/20 dark:border-white/[0.14] shadow-[0_6px_22px_rgba(10,19,26,0.1)] dark:shadow-none text-left group cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
-                          >
-                            {cover ? (
-                              <img
-                                src={cover}
-                                alt=""
-                                loading="lazy"
-                                decoding="async"
-                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                              />
-                            ) : (
-                              <ExpertPortrait
-                                variant={selectedExpert.portraitVariant}
-                                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                              />
-                            )}
-                            <div
-                              className="absolute inset-0 bg-gradient-to-t from-[#030408]/92 via-[#030408]/25 to-transparent"
-                              aria-hidden="true"
-                            />
-
-                            <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-[#0A1020]/80 backdrop-blur-md text-[10px] font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1">
-                              {item.kind === 'video' ? (
-                                <>
-                                  <Video className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
-                                  {item.videoDuration || 'Video'}
-                                </>
-                              ) : (
-                                <>
-                                  <FileText className="w-3 h-3 text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
-                                  {item.readTime}
-                                </>
-                              )}
-                            </span>
-
-                            <div className="absolute inset-x-3 bottom-3 flex flex-col items-center text-center gap-2.5">
-                              <p className="font-display text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">
-                                {item.title}
-                              </p>
-                              <span className="px-3 py-1 rounded-full bg-white/95 text-[#0A131A] text-[10px] font-semibold shadow-md group-hover:scale-105 transition-transform">
-                                {item.kind === 'video' ? 'Watch post' : 'Read Insight'}
-                              </span>
-                            </div>
-                          </button>
+                            post={item}
+                            author={author}
+                            onLike={() => void toggleLike(item.id)}
+                            onOpen={() => setActiveProfileInsight(item)}
+                            onBookmark={() => void toggleBookmark(item.id)}
+                          />
                         );
                       })}
                   </div>
