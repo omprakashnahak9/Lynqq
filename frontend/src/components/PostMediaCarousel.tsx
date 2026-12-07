@@ -14,14 +14,17 @@ interface PostMediaCarouselProps {
 type PostMediaProps = PostMediaCarouselProps;
 
 /**
- * Entry point. Posts with more than 5 attachments use a LinkedIn-style grid,
- * everything else falls back to the swipeable carousel.
+ * Entry point.
+ * - 1 attachment  → inline player (no grid needed)
+ * - 2–5           → dedicated LinkedIn-style grid per count
+ * - 6+            → hero image + row of three with a "+N" overlay
  */
 export const PostMediaCarousel: React.FC<PostMediaCarouselProps> = (props) => {
-  if (props.mediaUrls.length > 5) {
-    return <LinkedInMediaGrid {...props} />;
-  }
-  return <MediaCarousel {...props} />;
+  const total = props.mediaUrls.length;
+
+  if (total === 0) return null;
+  if (total === 1) return <MediaCarousel {...props} />;
+  return <LinkedInMediaGrid {...props} />;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -258,10 +261,10 @@ const MediaCarousel: React.FC<PostMediaCarouselProps> = ({
 };
 
 /* -------------------------------------------------------------------------- */
-/*                         LinkedIn-style grid (>5 items)                     */
+/*                      LinkedIn-style grids (2–5 and 6+)                     */
 /* -------------------------------------------------------------------------- */
 
-const VISIBLE_TILES = 4; // 1 hero on top + 3 in the bottom row
+const VISIBLE_TILES = 4; // 1 hero on top + 3 in the bottom row (for 6+)
 
 const LinkedInMediaGrid: React.FC<PostMediaProps> = ({
   mediaUrls,
@@ -275,43 +278,78 @@ const LinkedInMediaGrid: React.FC<PostMediaProps> = ({
 
   const total = mediaUrls.length;
   const hiddenCount = Math.max(0, total - VISIBLE_TILES);
-  const bottomIndices = [1, 2, 3].filter((index) => index < total);
+
+  const tile = (index: number, aspectClass = 'aspect-square', overlayCount = 0) => (
+    <MediaGridTile
+      key={index}
+      index={index}
+      mediaUrls={mediaUrls}
+      mediaTypes={mediaTypes}
+      mediaThumbnails={mediaThumbnails}
+      mediaDurations={mediaDurations}
+      altText={altText}
+      aspectClass={aspectClass}
+      overlayCount={overlayCount}
+      onOpen={setLightboxIndex}
+    />
+  );
 
   return (
     <>
       <div className={`overflow-hidden rounded-2xl ${className}`}>
-        {/* Hero tile */}
-        <MediaGridTile
-          index={0}
-          mediaUrls={mediaUrls}
-          mediaTypes={mediaTypes}
-          mediaThumbnails={mediaThumbnails}
-          mediaDurations={mediaDurations}
-          altText={altText}
-          aspectClass="aspect-[2/1]"
-          onOpen={setLightboxIndex}
-        />
+        {/* 2 → two equal halves */}
+        {total === 2 && (
+          <div className="grid grid-cols-2 gap-0.5">
+            {tile(0, 'aspect-square')}
+            {tile(1, 'aspect-square')}
+          </div>
+        )}
 
-        {/* Bottom row of three */}
-        <div className="mt-0.5 grid grid-cols-3 gap-0.5">
-          {bottomIndices.map((index) => {
-            const isLast = index === bottomIndices[bottomIndices.length - 1];
-            return (
-              <MediaGridTile
-                key={index}
-                index={index}
-                mediaUrls={mediaUrls}
-                mediaTypes={mediaTypes}
-                mediaThumbnails={mediaThumbnails}
-                mediaDurations={mediaDurations}
-                altText={altText}
-                aspectClass="aspect-[4/3]"
-                overlayCount={isLast && hiddenCount > 0 ? hiddenCount : 0}
-                onOpen={setLightboxIndex}
-              />
-            );
-          })}
-        </div>
+        {/* 3 → one tall tile on the left, two stacked on the right */}
+        {total === 3 && (
+          <div className="grid grid-cols-2 gap-0.5">
+            <div className="row-span-2 h-full self-stretch">{tile(0, 'h-full')}</div>
+            {tile(1, 'aspect-square')}
+            {tile(2, 'aspect-square')}
+          </div>
+        )}
+
+        {/* 4 → 2×2 grid */}
+        {total === 4 && (
+          <div className="grid grid-cols-2 gap-0.5">
+            {tile(0, 'aspect-square')}
+            {tile(1, 'aspect-square')}
+            {tile(2, 'aspect-square')}
+            {tile(3, 'aspect-square')}
+          </div>
+        )}
+
+        {/* 5 → two on top, three on bottom */}
+        {total === 5 && (
+          <div>
+            <div className="grid grid-cols-2 gap-0.5">
+              {tile(0, 'aspect-[3/2]')}
+              {tile(1, 'aspect-[3/2]')}
+            </div>
+            <div className="mt-0.5 grid grid-cols-3 gap-0.5">
+              {tile(2, 'aspect-square')}
+              {tile(3, 'aspect-square')}
+              {tile(4, 'aspect-square')}
+            </div>
+          </div>
+        )}
+
+        {/* 6+ → hero image + row of three with a "+N" overlay */}
+        {total > 5 && (
+          <div>
+            {tile(0, 'aspect-[2/1]')}
+            <div className="mt-0.5 grid grid-cols-3 gap-0.5">
+              {tile(1, 'aspect-[4/3]')}
+              {tile(2, 'aspect-[4/3]')}
+              {tile(3, 'aspect-[4/3]', hiddenCount)}
+            </div>
+          </div>
+        )}
       </div>
 
       {lightboxIndex !== null && (
