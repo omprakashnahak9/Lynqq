@@ -65,6 +65,14 @@ import {
   type Post,
 } from '../lib/posts';
 import { fetchMentors, mentorToExpert } from '../lib/mentors';
+import {
+  createWalletOrder,
+  fetchWallet,
+  spendFromWallet,
+  verifyWalletTopUp,
+  type WalletSnapshot,
+} from '../lib/wallet';
+import { openRazorpayCheckout } from '../lib/razorpay';
 import { AddMoneyScreen } from './AddMoneyScreen';
 import { UserWalletPanel, type WalletTransaction } from './UserWalletPanel';
 import { WalletSupportScreen } from './WalletSupportScreen';
@@ -76,27 +84,10 @@ interface WalletState {
   transactions: WalletTransaction[];
 }
 
-const readStoredWallet = (storageKey: string): WalletState => {
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    if (!raw) return { balance: 0, transactions: [] };
-    const parsed = JSON.parse(raw) as {
-      balance?: unknown;
-      transactions?: unknown;
-    };
-    return {
-      balance:
-        typeof parsed.balance === 'number' && Number.isFinite(parsed.balance)
-          ? parsed.balance
-          : 0,
-      transactions: Array.isArray(parsed.transactions)
-        ? (parsed.transactions as WalletTransaction[])
-        : [],
-    };
-  } catch {
-    return { balance: 0, transactions: [] };
-  }
-};
+const mapWalletSnapshot = (snapshot: WalletSnapshot): WalletState => ({
+  balance: snapshot.balance,
+  transactions: snapshot.transactions,
+});
 
 type ProfileContentFilter = 'posts' | 'demos';
 
@@ -167,22 +158,17 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
   const [messageDraft, setMessageDraft] = useState('');
 
-  // Member wallet (persisted per account so top-ups survive a reload)
-  const walletStorageKey = `lynqq-wallet:${user?.id ?? 'guest'}`;
-  const [wallet, setWallet] = useState<WalletState>(() => readStoredWallet(walletStorageKey));
+  // Member wallet is server-backed so Razorpay credits and session spends
+  // survive reloads and cannot be edited from devtools.
+  const [wallet, setWallet] = useState<WalletState>({ balance: 0, transactions: [] });
+  const [walletStatus, setWalletStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [walletError, setWalletError] = useState('');
   const [showAddMoney, setShowAddMoney] = useState(false);
   const [showWalletSupport, setShowWalletSupport] = useState(false);
   const [showAllWalletTransactions, setShowAllWalletTransactions] = useState(false);
   const [walletNotice, setWalletNotice] = useState('');
   const [bookingError, setBookingError] = useState('');
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(walletStorageKey, JSON.stringify(wallet));
-    } catch {
-      // Wallet persistence is best-effort when storage is unavailable.
-    }
-  }, [wallet, walletStorageKey]);
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
 
   // Profile state
   const [profileName, setProfileName] = useState(() => user?.name || 'Alex Morgan');
@@ -243,6 +229,31 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     if (!user?.id) return;
     void loadMentors();
   }, [user?.id, loadMentors]);
+
+  const loadWallet = useCallback(async () => {
+    if (!user?.id) {
+      setWallet({ balance: 0, transactions: [] });
+      setWalletStatus('error');
+      setWalletError('Sign in to use your wallet.');
+      return;
+    }
+    setWalletStatus('loading');
+    setWalletError('');
+    try {
+      const snapshot = await fetchWallet();
+      setWallet(mapWalletSnapshot(snapshot));
+      setWalletStatus('ready');
+    } catch (error: unknown) {
+      setWalletStatus('error');
+      setWalletError(
+        error instanceof Error ? error.message : 'Could not load your wallet right now.',
+      );
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    void loadWallet();
+  }, [loadWallet]);
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;
@@ -630,9 +641,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     setBookingError('');
   };
 
-  const handleConfirmBooking = (e: React.FormEvent) => {
+  const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingExpert || !bookingSlot) return;
+    if (!bookingExpert || !bookingSlot || bookingSubmitting) return;
+
     const price =
       bookingDuration === 30 ? Math.round(bookingExpert.ratePerHour / 2) : bookingExpert.ratePerHour;
 
@@ -654,49 +666,60 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       status: 'Confirmed',
     };
 
-    const spendTransaction: WalletTransaction = {
-      id: `wtx-${Date.now()}`,
-      type: 'session',
-      title: `1-on-1 session with ${bookedExpert.name}`,
-      date: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      amount: price,
-      status: 'Completed',
-    };
-
-    setWallet((prev) => ({
-      balance: Math.max(0, prev.balance - price),
-      transactions: [spendTransaction, ...prev.transactions],
-    }));
-    setSessions((prev) => [newSession, ...prev]);
+    setBookingSubmitting(true);
     setBookingError('');
-    setBookingExpert(null);
-    setProfileSection('sessions');
-    setActiveTab('profile');
+    try {
+      const snapshot = await spendFromWallet(
+        price,
+        `1-on-1 session with ${bookedExpert.name}`,
+      );
+      setWallet(mapWalletSnapshot(snapshot));
+      setWalletStatus('ready');
+      setSessions((prev) => [newSession, ...prev]);
+      setBookingExpert(null);
+      setProfileSection('sessions');
+      setActiveTab('profile');
+    } catch (error: unknown) {
+      if (error instanceof ApiError) {
+        const shortfall = error.details?.shortfall;
+        if (typeof shortfall === 'number') {
+          setBookingError(
+            `Insufficient wallet balance. Add Rs ${shortfall.toLocaleString('en-US')} to confirm this session.`,
+          );
+        } else {
+          setBookingError(error.message);
+        }
+      } else {
+        setBookingError('Could not complete the booking. Please try again.');
+      }
+      void loadWallet();
+    } finally {
+      setBookingSubmitting(false);
+    }
   };
 
-  const handleAddMoney = (amount: number) => {
+  const handleAddMoney = async (amount: number): Promise<void> => {
     if (!Number.isFinite(amount) || amount <= 0) return;
-    const topUpTransaction: WalletTransaction = {
-      id: `wtx-${Date.now()}`,
-      type: 'topup',
-      title: 'Money added via wallet top-up',
-      date: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      amount,
-      status: 'Completed',
-    };
-    setWallet((prev) => ({
-      balance: prev.balance + amount,
-      transactions: [topUpTransaction, ...prev.transactions],
-    }));
-    setWalletNotice(`Rs ${amount.toLocaleString('en-US')} added to your wallet.`);
+
+    const order = await createWalletOrder(amount);
+    const payment = await openRazorpayCheckout({
+      keyId: order.keyId,
+      amount: order.amount,
+      currency: order.currency,
+      orderId: order.orderId,
+      userName: profileName,
+      userEmail: user?.email,
+    });
+
+    const snapshot = await verifyWalletTopUp({
+      orderId: payment.razorpay_order_id,
+      paymentId: payment.razorpay_payment_id,
+      signature: payment.razorpay_signature,
+    });
+
+    setWallet(mapWalletSnapshot(snapshot));
+    setWalletStatus('ready');
+    setWalletNotice(`Rs ${order.amount.toLocaleString('en-US')} added to your wallet.`);
     setBookingError('');
   };
 
@@ -1585,6 +1608,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             transactions={wallet.transactions}
             showAllTransactions={showAllWalletTransactions}
             notice={walletNotice}
+            status={walletStatus}
+            error={walletError}
+            onRetry={() => void loadWallet()}
             onDismissNotice={() => setWalletNotice('')}
             onAddMoney={() => setShowAddMoney(true)}
             onToggleTransactions={() => setShowAllWalletTransactions((prev) => !prev)}
@@ -2491,9 +2517,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               </button>
               <button
                 type="submit"
-                className="flex-1 min-h-[48px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                disabled={bookingSubmitting}
+                className="flex-1 min-h-[48px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
               >
-                Confirm Consultation
+                {bookingSubmitting ? 'Processing…' : 'Confirm Consultation'}
               </button>
             </div>
           </form>

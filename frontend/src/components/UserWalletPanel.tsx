@@ -24,6 +24,9 @@ interface UserWalletPanelProps {
   transactions: WalletTransaction[];
   showAllTransactions: boolean;
   notice: string;
+  status: 'loading' | 'ready' | 'error';
+  error: string;
+  onRetry: () => void;
   onDismissNotice: () => void;
   onAddMoney: () => void;
   onToggleTransactions: () => void;
@@ -44,6 +47,9 @@ export const UserWalletPanel: React.FC<UserWalletPanelProps> = ({
   transactions,
   showAllTransactions,
   notice,
+  status,
+  error,
+  onRetry,
   onDismissNotice,
   onAddMoney,
   onToggleTransactions,
@@ -118,6 +124,28 @@ export const UserWalletPanel: React.FC<UserWalletPanelProps> = ({
           </div>
         </div>
       </div>
+
+      {status === 'loading' && (
+        <p role="status" className="text-center text-xs font-medium text-slate-500 dark:text-slate-400">
+          Refreshing wallet…
+        </p>
+      )}
+
+      {status === 'error' && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-3 text-xs font-medium text-rose-700 dark:text-rose-300"
+        >
+          <span className="min-w-0">{error || 'Could not load your wallet.'}</span>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 font-semibold underline underline-offset-2 cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Quick Action Tiles */}
       <div>

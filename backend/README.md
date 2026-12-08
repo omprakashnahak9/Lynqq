@@ -33,6 +33,6 @@ backend/
 | `npm run lint` | Type-check without emitting |
 | `npm test` | Run the integration suite (isolated in-memory MongoDB, never touches Atlas) |
 
-Configuration: copy `.env.example` to `.env` and set `DATABASE_URL` and a 32+ byte `ACCESS_TOKEN_SECRET`. Profile photos require the three `CLOUDINARY_*` values; without them the avatar endpoint returns a clear `503`.
+Configuration: copy `.env.example` to `.env` and set `DATABASE_URL` and a 32+ byte `ACCESS_TOKEN_SECRET`. Profile photos require the three `CLOUDINARY_*` values; without them the avatar endpoint returns a clear `503`. Wallet top-ups require `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (use `rzp_test_*` keys in development); order creation returns a clear `503` until they are set.
 
 Full endpoint contract: [../docs/API.md](../docs/API.md).

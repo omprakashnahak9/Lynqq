@@ -1,42 +1,30 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
-  Building2,
   CheckCircle2,
   ChevronLeft,
-  CreditCard,
   Delete,
-  Smartphone,
+  Loader2,
+  ShieldCheck,
 } from 'lucide-react';
-
-type AddMoneyMethod = 'upi' | 'card' | 'netbanking';
 
 interface AddMoneyScreenProps {
   isOpen: boolean;
   userName: string;
   balance: number;
   onClose: () => void;
-  onConfirmAdd: (amount: number) => void;
+  /** Creates a Razorpay order, opens checkout, and resolves after verification. */
+  onConfirmAdd: (amount: number) => Promise<void>;
 }
 
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000] as const;
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 const MAX_TOPUP = 100_000;
 
-const METHODS: Array<{
-  id: AddMoneyMethod;
-  label: string;
-  description: string;
-  icon: React.FC<{ className?: string; 'aria-hidden'?: boolean }>;
-}> = [
-  { id: 'upi', label: 'UPI', description: 'Google Pay, PhonePe, Paytm', icon: Smartphone },
-  { id: 'card', label: 'Card', description: 'Debit or credit card', icon: CreditCard },
-  { id: 'netbanking', label: 'Netbanking', description: 'All major banks', icon: Building2 },
-];
-
 /**
- * Full-screen add-money flow for the member wallet, styled like the mentor
- * withdrawal screen but with top-up semantics and quick amount chips.
+ * Full-screen add-money flow for the member wallet. The amount is charged
+ * through Razorpay Checkout (test mode) and only credited after the server
+ * verifies the payment signature.
  */
 export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
   isOpen,
@@ -46,15 +34,15 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
   onConfirmAdd,
 }) => {
   const [amountInput, setAmountInput] = useState('');
-  const [method, setMethod] = useState<AddMoneyMethod>('upi');
   const [error, setError] = useState('');
+  const [processing, setProcessing] = useState(false);
   const [successAmount, setSuccessAmount] = useState<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setAmountInput('');
-      setMethod('upi');
       setError('');
+      setProcessing(false);
       setSuccessAmount(null);
     }
   }, [isOpen]);
@@ -85,18 +73,31 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
     setAmountInput((prev) => prev.slice(0, -1));
   };
 
-  const handleAddMoney = () => {
-    if (parsedAmount <= 0) {
-      setError('Enter an amount greater than Rs 0.');
+  const handleAddMoney = async () => {
+    if (processing) return;
+    if (parsedAmount < 1) {
+      setError('Enter an amount of at least Rs 1.');
       return;
     }
     if (parsedAmount > MAX_TOPUP) {
       setError(`You can add up to Rs ${MAX_TOPUP.toLocaleString('en-US')} at a time.`);
       return;
     }
+
     setError('');
-    setSuccessAmount(parsedAmount);
-    onConfirmAdd(parsedAmount);
+    setProcessing(true);
+    try {
+      await onConfirmAdd(parsedAmount);
+      setSuccessAmount(parsedAmount);
+    } catch (caught) {
+      setError(
+        caught instanceof Error && caught.message
+          ? caught.message
+          : 'Could not complete the payment. Please try again.',
+      );
+    } finally {
+      setProcessing(false);
+    }
   };
 
   if (successAmount !== null) {
@@ -118,7 +119,7 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
               <ChevronLeft className="w-5 h-5" aria-hidden="true" />
             </button>
             <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight truncate">
-              Money added
+              Payment successful
             </h1>
             <span className="w-11" aria-hidden="true" />
           </header>
@@ -136,7 +137,11 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
               </p>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              New balance: <span className="font-semibold tabular-nums">Rs {balance.toLocaleString('en-US')}</span>
+              New balance:{' '}
+              <span className="font-semibold tabular-nums">Rs {balance.toLocaleString('en-US')}</span>
+            </p>
+            <p className="max-w-xs text-xs text-slate-500 dark:text-slate-400">
+              Payment verified by Razorpay. A receipt is available in your transaction history.
             </p>
           </div>
 
@@ -181,32 +186,16 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
         </header>
 
         <div className="space-y-5">
-          <div>
-            <p className="text-xs font-medium text-[#0A131A]/75 dark:text-white/80 mb-2">
-              Pay using
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {METHODS.map(({ id, label, description, icon: Icon }) => {
-                const selected = method === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setMethod(id)}
-                    aria-pressed={selected}
-                    className={`rounded-2xl border px-2.5 py-3 text-left transition-colors cursor-pointer ${selected
-                      ? 'border-[#0070FF] bg-[#0070FF]/10 dark:bg-[#0070FF]/20'
-                      : 'border-[#0A131A]/14 dark:border-white/[0.1] bg-white dark:bg-[#141720] hover:border-[#0A131A]/30 dark:hover:border-white/25'
-                      }`}
-                  >
-                    <Icon className="w-4 h-4 mb-1.5" aria-hidden={true} />
-                    <span className="block text-xs font-semibold truncate">{label}</span>
-                    <span className="block text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                      {description}
-                    </span>
-                  </button>
-                );
-              })}
+          <div className="flex items-start gap-3 rounded-2xl border border-[#0A131A]/12 dark:border-white/[0.1] bg-white dark:bg-[#141720] px-4 py-3.5">
+            <span className="w-10 h-10 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Secure payment with Razorpay</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                UPI, cards, netbanking, and wallets. You&apos;ll confirm the payment in Razorpay
+                test mode.
+              </p>
             </div>
           </div>
 
@@ -230,7 +219,7 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
               />
             </div>
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Adding as {userName} · {METHODS.find((item) => item.id === method)?.label}
+              Adding as {userName} · Payment handled by Razorpay
             </p>
           </div>
 
@@ -243,7 +232,8 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
                   setError('');
                   setAmountInput(String(amount));
                 }}
-                className="min-h-[40px] rounded-full border border-[#0A131A]/15 dark:border-white/[0.12] bg-white dark:bg-[#141720] text-xs font-semibold tabular-nums hover:border-[#0070FF] hover:text-[#0070FF] dark:hover:text-[#73EBFF] transition-colors cursor-pointer"
+                disabled={processing}
+                className="min-h-[40px] rounded-full border border-[#0A131A]/15 dark:border-white/[0.12] bg-white dark:bg-[#141720] text-xs font-semibold tabular-nums hover:border-[#0070FF] hover:text-[#0070FF] dark:hover:text-[#73EBFF] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 +Rs {amount.toLocaleString('en-US')}
               </button>
@@ -251,7 +241,10 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
           </div>
 
           {error && (
-            <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-300">
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-600 dark:text-rose-300"
+            >
               {error}
             </p>
           )}
@@ -264,7 +257,8 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
                 key={digit}
                 type="button"
                 onClick={() => appendChar(digit)}
-                className="min-h-[56px] rounded-2xl bg-white dark:bg-[#141720] border border-[#0A131A]/12 dark:border-white/[0.1] font-display text-xl font-semibold tabular-nums hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer"
+                disabled={processing}
+                className="min-h-[56px] rounded-2xl bg-white dark:bg-[#141720] border border-[#0A131A]/12 dark:border-white/[0.1] font-display text-xl font-semibold tabular-nums hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 {digit}
               </button>
@@ -272,22 +266,25 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
             <button
               type="button"
               onClick={() => appendChar('.')}
-              className="min-h-[56px] rounded-2xl bg-white dark:bg-[#141720] border border-[#0A131A]/12 dark:border-white/[0.1] font-display text-xl font-semibold hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer"
+              disabled={processing}
+              className="min-h-[56px] rounded-2xl bg-white dark:bg-[#141720] border border-[#0A131A]/12 dark:border-white/[0.1] font-display text-xl font-semibold hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               .
             </button>
             <button
               type="button"
               onClick={() => appendChar('0')}
-              className="min-h-[56px] rounded-2xl bg-white dark:bg-[#141720] border border-[#0A131A]/12 dark:border-white/[0.1] font-display text-xl font-semibold tabular-nums hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer"
+              disabled={processing}
+              className="min-h-[56px] rounded-2xl bg-white dark:bg-[#141720] border border-[#0A131A]/12 dark:border-white/[0.1] font-display text-xl font-semibold tabular-nums hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               0
             </button>
             <button
               type="button"
               onClick={handleDelete}
+              disabled={processing}
               aria-label="Delete last digit"
-              className="min-h-[56px] rounded-2xl bg-white dark:bg-[#141720] border border-[#0A131A]/12 dark:border-white/[0.1] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer"
+              className="min-h-[56px] rounded-2xl bg-white dark:bg-[#141720] border border-[#0A131A]/12 dark:border-white/[0.1] flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Delete className="w-5 h-5" aria-hidden="true" />
             </button>
@@ -295,14 +292,24 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
 
           <button
             type="button"
-            onClick={handleAddMoney}
-            disabled={parsedAmount <= 0}
-            className="w-full min-h-[52px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-sm font-semibold hover:brightness-105 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+            onClick={() => void handleAddMoney()}
+            disabled={parsedAmount <= 0 || processing}
+            className="w-full min-h-[52px] rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-sm font-semibold hover:brightness-105 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer inline-flex items-center justify-center gap-2"
           >
-            {parsedAmount > 0
-              ? `Add Rs ${parsedAmount.toLocaleString('en-US')}`
-              : 'Add money'}
+            {processing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                Opening Razorpay…
+              </>
+            ) : parsedAmount > 0 ? (
+              `Pay Rs ${parsedAmount.toLocaleString('en-US')}`
+            ) : (
+              'Add money'
+            )}
           </button>
+          <p className="text-center text-[11px] text-slate-400 dark:text-slate-500">
+            Test mode · No real money is charged.
+          </p>
         </div>
       </div>
     </div>

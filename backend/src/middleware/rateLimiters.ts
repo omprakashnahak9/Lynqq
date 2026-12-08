@@ -70,6 +70,12 @@ export const postLimiter = limiter({
   limit: dev(30, 300),
 });
 
+/** Wallet payment orders and verification: 20 per hour per IP. */
+export const paymentLimiter = limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: dev(20, 200),
+});
+
 /** Likes, bookmarks, and comments: generous but bounded. */
 export const interactionLimiter = limiter({
   windowMs: 5 * 60 * 1000,

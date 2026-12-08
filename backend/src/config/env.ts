@@ -65,6 +65,11 @@ const envSchema = z
     CLOUDINARY_API_KEY: z.string().trim().optional(),
     CLOUDINARY_API_SECRET: z.string().trim().optional(),
 
+    // Razorpay wallet top-ups. Use rzp_test_* keys in development. Without
+    // these values the wallet still loads, but top-up orders return 503.
+    RAZORPAY_KEY_ID: z.string().trim().optional(),
+    RAZORPAY_KEY_SECRET: z.string().trim().optional(),
+
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   })
   .superRefine((value, ctx) => {
@@ -102,6 +107,14 @@ const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ['COOKIE_SAMESITE'],
         message: 'COOKIE_SAMESITE=none requires COOKIE_SECURE=true',
+      });
+    }
+
+    if (Boolean(value.RAZORPAY_KEY_ID) !== Boolean(value.RAZORPAY_KEY_SECRET)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['RAZORPAY_KEY_ID'],
+        message: 'RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must be set together',
       });
     }
 
@@ -145,6 +158,7 @@ export const env = {
   cloudinaryConfigured: Boolean(
     raw.CLOUDINARY_CLOUD_NAME && raw.CLOUDINARY_API_KEY && raw.CLOUDINARY_API_SECRET,
   ),
+  razorpayConfigured: Boolean(raw.RAZORPAY_KEY_ID && raw.RAZORPAY_KEY_SECRET),
   // Development gets an ephemeral secret so the service still boots, but every
   // restart invalidates access tokens (refresh cookies keep working).
   accessTokenSecret:

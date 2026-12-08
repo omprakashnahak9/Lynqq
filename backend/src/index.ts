@@ -3,10 +3,16 @@ import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { ProfessionalApplication } from './models/ProfessionalApplication.js';
+import { Wallet } from './models/Wallet.js';
+import { WalletOrder } from './models/WalletOrder.js';
 
 async function bootstrap(): Promise<void> {
   await connectDatabase();
-  await ProfessionalApplication.createIndexes();
+  await Promise.all([
+    ProfessionalApplication.createIndexes(),
+    Wallet.createIndexes(),
+    WalletOrder.createIndexes(),
+  ]);
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {

@@ -18,6 +18,7 @@ import { adminRouter } from './admin.routes.js';
 import { authRouter } from './auth.routes.js';
 import { mentorRouter } from './mentor.routes.js';
 import { postRouter } from './post.routes.js';
+import { walletRouter } from './wallet.routes.js';
 
 export const apiRouter = Router();
 
@@ -25,6 +26,7 @@ apiRouter.use('/auth', authRouter);
 apiRouter.use('/admin', adminRouter);
 apiRouter.use('/mentors', mentorRouter);
 apiRouter.use('/posts', postRouter);
+apiRouter.use('/wallet', walletRouter);
 
 apiRouter.post(
   '/applications',
