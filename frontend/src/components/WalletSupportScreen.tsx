@@ -58,14 +58,6 @@ export const WalletSupportScreen: React.FC<WalletSupportScreenProps> = ({
 
   const recentTransactions = useMemo(() => transactions.slice(0, 4), [transactions]);
 
-  if (!isOpen) return null;
-
-  const handleSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    const suffix = Date.now().toString().slice(-6);
-    setReference(`LYN-${suffix}`);
-  };
-
   const mailtoHref = useMemo(() => {
     const subject = `Wallet support · ${reason}`;
     const body = [
@@ -83,6 +75,14 @@ export const WalletSupportScreen: React.FC<WalletSupportScreenProps> = ({
       .join('\n');
     return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   }, [message, reason, selectedTransactionId, userName]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const suffix = Date.now().toString().slice(-6);
+    setReference(`LYN-${suffix}`);
+  };
 
   if (reference) {
     return (
