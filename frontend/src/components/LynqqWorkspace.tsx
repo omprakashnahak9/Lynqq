@@ -27,6 +27,7 @@ import {
   User,
   Users,
   Video,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -64,8 +65,38 @@ import {
   type Post,
 } from '../lib/posts';
 import { fetchMentors, mentorToExpert } from '../lib/mentors';
+import { AddMoneyScreen } from './AddMoneyScreen';
+import { UserWalletPanel, type WalletTransaction } from './UserWalletPanel';
 
-type TabKey = 'feed' | 'experts' | 'messages' | 'profile';
+type TabKey = 'feed' | 'experts' | 'messages' | 'wallet' | 'profile';
+
+interface WalletState {
+  balance: number;
+  transactions: WalletTransaction[];
+}
+
+const readStoredWallet = (storageKey: string): WalletState => {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return { balance: 0, transactions: [] };
+    const parsed = JSON.parse(raw) as {
+      balance?: unknown;
+      transactions?: unknown;
+    };
+    return {
+      balance:
+        typeof parsed.balance === 'number' && Number.isFinite(parsed.balance)
+          ? parsed.balance
+          : 0,
+      transactions: Array.isArray(parsed.transactions)
+        ? (parsed.transactions as WalletTransaction[])
+        : [],
+    };
+  } catch {
+    return { balance: 0, transactions: [] };
+  }
+};
+
 type ProfileContentFilter = 'posts' | 'demos';
 
 interface DemoConsultingVideo {
@@ -134,6 +165,22 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [bookingTopic, setBookingTopic] = useState('');
 
   const [messageDraft, setMessageDraft] = useState('');
+
+  // Member wallet (persisted per account so top-ups survive a reload)
+  const walletStorageKey = `lynqq-wallet:${user?.id ?? 'guest'}`;
+  const [wallet, setWallet] = useState<WalletState>(() => readStoredWallet(walletStorageKey));
+  const [showAddMoney, setShowAddMoney] = useState(false);
+  const [showAllWalletTransactions, setShowAllWalletTransactions] = useState(false);
+  const [walletNotice, setWalletNotice] = useState('');
+  const [bookingError, setBookingError] = useState('');
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(walletStorageKey, JSON.stringify(wallet));
+    } catch {
+      // Wallet persistence is best-effort when storage is unavailable.
+    }
+  }, [wallet, walletStorageKey]);
 
   // Profile state
   const [profileName, setProfileName] = useState(() => user?.name || 'Alex Morgan');
@@ -578,6 +625,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     setBookingDuration(30);
     setBookingSlot(expert.availableSlots[0] || '');
     setBookingTopic('');
+    setBookingError('');
   };
 
   const handleConfirmBooking = (e: React.FormEvent) => {
@@ -585,19 +633,69 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     if (!bookingExpert || !bookingSlot) return;
     const price =
       bookingDuration === 30 ? Math.round(bookingExpert.ratePerHour / 2) : bookingExpert.ratePerHour;
+
+    if (wallet.balance < price) {
+      setBookingError(
+        `Insufficient wallet balance. Add Rs ${(price - wallet.balance).toLocaleString('en-US')} to confirm this session.`,
+      );
+      return;
+    }
+
+    const bookedExpert = bookingExpert;
     const newSession: ConsultationSession = {
       id: `ses-${Date.now()}`,
-      expertId: bookingExpert.id,
+      expertId: bookedExpert.id,
       topic: bookingTopic.trim() || '1-on-1 Advisory & Idea Validation',
       durationMinutes: bookingDuration,
       slot: bookingSlot,
       price,
       status: 'Confirmed',
     };
+
+    const spendTransaction: WalletTransaction = {
+      id: `wtx-${Date.now()}`,
+      type: 'session',
+      title: `1-on-1 session with ${bookedExpert.name}`,
+      date: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      amount: price,
+      status: 'Completed',
+    };
+
+    setWallet((prev) => ({
+      balance: Math.max(0, prev.balance - price),
+      transactions: [spendTransaction, ...prev.transactions],
+    }));
     setSessions((prev) => [newSession, ...prev]);
+    setBookingError('');
     setBookingExpert(null);
     setProfileSection('sessions');
     setActiveTab('profile');
+  };
+
+  const handleAddMoney = (amount: number) => {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const topUpTransaction: WalletTransaction = {
+      id: `wtx-${Date.now()}`,
+      type: 'topup',
+      title: 'Money added via wallet top-up',
+      date: new Date().toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      amount,
+      status: 'Completed',
+    };
+    setWallet((prev) => ({
+      balance: prev.balance + amount,
+      transactions: [topUpTransaction, ...prev.transactions],
+    }));
+    setWalletNotice(`Rs ${amount.toLocaleString('en-US')} added to your wallet.`);
+    setBookingError('');
   };
 
   const openDirectMessage = (expertId: string) => {
@@ -679,6 +777,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 { key: 'feed', label: 'Home' },
                 { key: 'experts', label: 'Specialists' },
                 { key: 'messages', label: 'Messages' },
+                { key: 'wallet', label: 'Wallet' },
                 { key: 'profile', label: 'Profile' },
               ] as const
             ).map((item) => (
@@ -1475,7 +1574,23 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
           </section>
         )}
 
-        {/* TAB 4: MEMBER PROFILE (User-tailored identity, consultations, saved insights, following) */}
+        {/* TAB 4: MEMBER WALLET (Top up balance and review session spend) */}
+        {activeTab === 'wallet' && (
+          <UserWalletPanel
+            isDark={isDark}
+            userName={profileName}
+            balance={wallet.balance}
+            transactions={wallet.transactions}
+            showAllTransactions={showAllWalletTransactions}
+            notice={walletNotice}
+            onDismissNotice={() => setWalletNotice('')}
+            onAddMoney={() => setShowAddMoney(true)}
+            onToggleTransactions={() => setShowAllWalletTransactions((prev) => !prev)}
+            onFindMentor={() => setActiveTab('experts')}
+          />
+        )}
+
+        {/* TAB 5: MEMBER PROFILE (User-tailored identity, consultations, saved insights, following) */}
         {activeTab === 'profile' && (
           <section
             className="max-w-lg mx-auto space-y-5"
@@ -1869,7 +1984,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
           aria-label="Primary mobile navigation"
           className="pointer-events-auto max-w-md mx-auto rounded-[28px] bg-transparent dark:bg-[#080E1E]/72 backdrop-blur-xl backdrop-saturate-150 border-0 px-2 py-1.5"
         >
-          <div className="grid grid-cols-4 h-12 items-center gap-1">
+          <div className="grid grid-cols-5 h-12 items-center gap-1">
             <button
               type="button"
               onClick={() => setActiveTab('feed')}
@@ -1904,6 +2019,18 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 }`}
             >
               <MessageCircle className={`w-5 h-5 ${activeTab === 'messages' ? 'stroke-[2.3]' : ''}`} aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('wallet')}
+              aria-label="Wallet"
+              className={`flex items-center justify-center min-h-[44px] rounded-2xl transition-all cursor-pointer ${activeTab === 'wallet'
+                ? 'bg-[#0A131A]/[0.07] dark:bg-white/[0.12] text-[#0A131A] dark:text-white'
+                : 'text-[#0A131A]/45 dark:text-white/45 hover:text-[#0A131A]/75 dark:hover:text-white/75'
+                }`}
+            >
+              <Wallet className={`w-5 h-5 ${activeTab === 'wallet' ? 'stroke-[2.3]' : ''}`} aria-hidden="true" />
             </button>
 
             <button
@@ -2315,6 +2442,41 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 className="w-full min-h-[44px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
               />
             </div>
+
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/70 dark:bg-white/[0.04] px-4 py-3">
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+                <Wallet className="w-4 h-4" aria-hidden="true" />
+                Wallet balance
+              </span>
+              <div className="flex items-center gap-2.5">
+                <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white tabular-nums">
+                  Rs {wallet.balance.toLocaleString('en-US')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAddMoney(true)}
+                  className="text-xs font-semibold text-[#0070FF] dark:text-[#73EBFF] hover:underline cursor-pointer"
+                >
+                  Add money
+                </button>
+              </div>
+            </div>
+
+            {bookingError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-3 text-xs font-medium text-rose-700 dark:text-rose-300"
+              >
+                <span className="flex-1 leading-relaxed">{bookingError}</span>
+                <button
+                  type="button"
+                  onClick={() => setShowAddMoney(true)}
+                  className="shrink-0 font-semibold underline underline-offset-2 cursor-pointer"
+                >
+                  Add money
+                </button>
+              </div>
+            )}
 
             <div className="pt-1 flex items-center gap-2.5 pb-safe sm:pb-0">
               <button
@@ -2911,6 +3073,13 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
           setProfessionalApplication(null);
         }}
         onClose={() => setShowApplyProfessionalModal(false)}
+      />
+      <AddMoneyScreen
+        isOpen={showAddMoney}
+        userName={profileName}
+        balance={wallet.balance}
+        onClose={() => setShowAddMoney(false)}
+        onConfirmAdd={handleAddMoney}
       />
     </div>
   );
