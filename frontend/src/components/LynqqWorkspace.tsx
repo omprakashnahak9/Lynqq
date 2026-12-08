@@ -67,6 +67,7 @@ import {
 import { fetchMentors, mentorToExpert } from '../lib/mentors';
 import { AddMoneyScreen } from './AddMoneyScreen';
 import { UserWalletPanel, type WalletTransaction } from './UserWalletPanel';
+import { WalletSupportScreen } from './WalletSupportScreen';
 
 type TabKey = 'feed' | 'experts' | 'messages' | 'wallet' | 'profile';
 
@@ -170,6 +171,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const walletStorageKey = `lynqq-wallet:${user?.id ?? 'guest'}`;
   const [wallet, setWallet] = useState<WalletState>(() => readStoredWallet(walletStorageKey));
   const [showAddMoney, setShowAddMoney] = useState(false);
+  const [showWalletSupport, setShowWalletSupport] = useState(false);
   const [showAllWalletTransactions, setShowAllWalletTransactions] = useState(false);
   const [walletNotice, setWalletNotice] = useState('');
   const [bookingError, setBookingError] = useState('');
@@ -1586,7 +1588,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             onDismissNotice={() => setWalletNotice('')}
             onAddMoney={() => setShowAddMoney(true)}
             onToggleTransactions={() => setShowAllWalletTransactions((prev) => !prev)}
-            onFindMentor={() => setActiveTab('experts')}
+            onContactSupport={() => setShowWalletSupport(true)}
           />
         )}
 
@@ -3080,6 +3082,12 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         balance={wallet.balance}
         onClose={() => setShowAddMoney(false)}
         onConfirmAdd={handleAddMoney}
+      />
+      <WalletSupportScreen
+        isOpen={showWalletSupport}
+        userName={profileName}
+        transactions={wallet.transactions}
+        onClose={() => setShowWalletSupport(false)}
       />
     </div>
   );

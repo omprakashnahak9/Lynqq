@@ -2,8 +2,8 @@ import React from 'react';
 import {
   ArrowDownToLine,
   ArrowUpRight,
-  Calendar,
   CreditCard,
+  Headphones,
   Wallet,
   X,
 } from 'lucide-react';
@@ -27,7 +27,7 @@ interface UserWalletPanelProps {
   onDismissNotice: () => void;
   onAddMoney: () => void;
   onToggleTransactions: () => void;
-  onFindMentor: () => void;
+  onContactSupport: () => void;
 }
 
 const currency = (value: number) =>
@@ -47,7 +47,7 @@ export const UserWalletPanel: React.FC<UserWalletPanelProps> = ({
   onDismissNotice,
   onAddMoney,
   onToggleTransactions,
-  onFindMentor,
+  onContactSupport,
 }) => {
   const visibleTransactions = showAllTransactions ? transactions : transactions.slice(0, 4);
 
@@ -142,18 +142,18 @@ export const UserWalletPanel: React.FC<UserWalletPanelProps> = ({
 
           <button
             type="button"
-            onClick={onFindMentor}
-            aria-label="Find a mentor to book"
+            onClick={onContactSupport}
+            aria-label="Contact customer care"
             className="h-[66px] sm:h-[72px] rounded-[22px] border flex items-center justify-center transition-all cursor-pointer bg-[#0A131A]/90 dark:bg-white/[0.08] border-[#0A131A]/20 dark:border-white/[0.12] text-white hover:bg-[#0A131A] dark:hover:bg-white/[0.14]"
           >
-            <Calendar className="w-5 h-5" aria-hidden="true" />
+            <Headphones className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         <div className="grid grid-cols-3 gap-2.5 mt-1.5 text-center text-[11px] font-medium text-[#0A131A]/70 dark:text-white/60">
           <span>Add money</span>
           <span>Transactions</span>
-          <span>Book session</span>
+          <span>Customer care</span>
         </div>
       </div>
 
