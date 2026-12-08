@@ -21,10 +21,20 @@ interface RazorpayCheckoutOptions {
   prefill: {
     name?: string;
     email?: string;
+    contact?: string;
   };
   notes?: Record<string, string>;
   theme: {
     color: string;
+  };
+  /**
+   * Razorpay shows its own "Contact details" step when the phone number is not
+   * prefilled. The app signs members in with email only, so hide the phone
+   * field instead of asking for it mid-payment.
+   */
+  hidden?: {
+    contact?: boolean;
+    email?: boolean;
   };
   handler: (response: RazorpaySuccessResponse) => void;
   modal: {
@@ -79,11 +89,14 @@ export interface OpenRazorpayCheckoutInput {
   orderId: string;
   userName?: string;
   userEmail?: string;
+  /** E.164 phone number, if the app collected one. */
+  userContact?: string;
 }
 
 /**
- * Opens the Razorpay test checkout and resolves with the signed payment
- * response. The caller must still verify that response on the server.
+ * Opens the Razorpay test checkout as an in-page overlay (never a redirect)
+ * and resolves with the signed payment response. The caller must still verify
+ * that response on the server.
  */
 export async function openRazorpayCheckout(
   input: OpenRazorpayCheckoutInput,
@@ -114,7 +127,9 @@ export async function openRazorpayCheckout(
       prefill: {
         name: input.userName,
         email: input.userEmail,
+        contact: input.userContact,
       },
+      ...(input.userContact ? {} : { hidden: { contact: true } }),
       notes: { purpose: 'wallet_topup' },
       theme: { color: '#0070FF' },
       handler: (response) => {
