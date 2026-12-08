@@ -711,11 +711,19 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       userEmail: user?.email,
     });
 
-    const snapshot = await verifyWalletTopUp({
-      orderId: payment.razorpay_order_id,
-      paymentId: payment.razorpay_payment_id,
-      signature: payment.razorpay_signature,
-    });
+    let snapshot;
+    try {
+      snapshot = await verifyWalletTopUp({
+        orderId: payment.razorpay_order_id,
+        paymentId: payment.razorpay_payment_id,
+        signature: payment.razorpay_signature,
+      });
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : 'Verification failed.';
+      throw new Error(
+        `Payment was received but the wallet could not be verified (${reason}). Contact customer care with payment id ${payment.razorpay_payment_id}.`,
+      );
+    }
 
     setWallet(mapWalletSnapshot(snapshot));
     setWalletStatus('ready');
