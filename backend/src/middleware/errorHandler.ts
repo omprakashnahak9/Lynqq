@@ -1,7 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { ZodError } from 'zod';
-import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { AppError } from '../utils/AppError.js';
 
@@ -77,13 +76,14 @@ export function errorHandler(
     return;
   }
 
+  // Never expose stack traces or internal error text in an API response. The
+  // full error is already logged above and can be correlated via requestId.
   res.status(normalized.statusCode).json({
     error: {
       code: normalized.code,
       message: normalized.expose ? normalized.message : 'Something went wrong on our side.',
       ...(normalized.details ? { details: normalized.details } : {}),
       requestId: req.id,
-      ...(env.isProduction ? {} : { stack: error instanceof Error ? error.stack : undefined }),
     },
   });
 }
