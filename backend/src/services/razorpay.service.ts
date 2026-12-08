@@ -58,15 +58,18 @@ export async function createRazorpayOrder(input: {
   }
 
   if (!response.ok) {
-    let description = 'Razorpay could not create this payment order.';
+    let description = 'Unknown Razorpay error';
     try {
       const body = (await response.json()) as RazorpayErrorBody;
       if (body.error?.description) description = body.error.description;
     } catch {
-      // Keep the generic message when Razorpay returns a non-JSON body.
+      // Keep the generic log message when Razorpay returns a non-JSON body.
     }
     logger.warn({ status: response.status, description }, 'Razorpay order rejected');
-    throw AppError.serviceUnavailable(description);
+    // Never surface provider or configuration details to the member.
+    throw AppError.serviceUnavailable(
+      'We could not start the payment. Please try again in a moment.',
+    );
   }
 
   return (await response.json()) as RazorpayOrder;

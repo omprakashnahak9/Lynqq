@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
 import { Wallet, type IWallet, type WalletTransactionType } from '../models/Wallet.js';
 import { WalletOrder } from '../models/WalletOrder.js';
 import { AppError } from '../utils/AppError.js';
@@ -21,10 +22,9 @@ export interface PublicWallet {
 const toRupees = (paise: number): number => Math.round(paise) / 100;
 
 function razorpayNotConfigured(): AppError {
+  logger.warn('Razorpay top-up requested but RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET are not set');
   return AppError.serviceUnavailable(
-    env.isProduction
-      ? 'Wallet top-ups are temporarily unavailable. Please try again later.'
-      : 'Razorpay is not configured. Add test keys to the backend .env file.',
+    'Wallet top-ups are temporarily unavailable. Please try again later.',
   );
 }
 
