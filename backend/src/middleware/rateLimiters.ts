@@ -1,5 +1,19 @@
-import rateLimit, { type Options } from 'express-rate-limit';
-import type { Request, Response } from 'express';
+// express-rate-limit ships conditional type exports that Vercel's TS build
+// resolves to the namespace type (TS2349, same as helmet). Namespace-import,
+// unwrap the callable, and type it locally instead of relying on the
+// package's exported types under any resolution mode.
+import * as rateLimitNamespace from 'express-rate-limit';
+import type { NextFunction, Request, Response } from 'express';
+
+type RateLimitFn = (
+  options?: Record<string, unknown>,
+) => (req: Request, res: Response, next: NextFunction) => void;
+
+const rateLimit = (
+  (rateLimitNamespace as unknown as { default?: unknown }).default ??
+  (rateLimitNamespace as unknown as { rateLimit?: unknown }).rateLimit ??
+  rateLimitNamespace
+) as unknown as RateLimitFn;
 import { env } from '../config/env.js';
 
 // Production limits follow the API docs; development is relaxed so local
@@ -17,7 +31,7 @@ function tooManyRequests(_req: Request, res: Response): void {
   });
 }
 
-function limiter(options: Partial<Options>) {
+function limiter(options: Record<string, unknown>) {
   return rateLimit({
     standardHeaders: 'draft-7',
     legacyHeaders: false,

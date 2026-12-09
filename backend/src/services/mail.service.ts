@@ -1,5 +1,21 @@
-import nodemailer, { type Transporter } from 'nodemailer';
+// nodemailer's conditional exports carry no "types" condition, which some
+// builders (Vercel's @vercel/node TS compile) resolve to an unusable
+// namespace type — same failure class as helmet/express-rate-limit.
+// Namespace-import, unwrap, and type locally.
+import * as nodemailerNamespace from 'nodemailer';
 import { env } from '../config/env.js';
+
+interface MailTransporter {
+  sendMail(options: Record<string, unknown>): Promise<unknown>;
+}
+
+const nodemailer = (
+  (nodemailerNamespace as unknown as { default?: unknown }).default ?? nodemailerNamespace
+) as unknown as {
+  createTransport(options: Record<string, unknown>): MailTransporter;
+};
+
+type Transporter = MailTransporter;
 import { logger } from '../config/logger.js';
 import { AppError } from '../utils/AppError.js';
 
