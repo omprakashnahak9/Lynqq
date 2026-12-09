@@ -12,6 +12,7 @@ import { globalLimiter } from './middleware/rateLimiters.js';
 import { rejectDangerousKeys } from './middleware/rejectDangerousKeys.js';
 import { requestId } from './middleware/requestId.js';
 import { apiRouter } from './routes/index.js';
+import { rankingRouter } from './routes/ranking.routes.js';
 import { AppError } from './utils/AppError.js';
 
 const corsOptions: CorsOptions = {
@@ -91,6 +92,7 @@ export function createApp(): express.Express {
   });
 
   app.use('/api/v1', apiRouter);
+  app.use('/api/rankings', rankingRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
