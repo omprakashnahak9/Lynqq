@@ -193,12 +193,48 @@ function priceFor(rateRupees: number, durationMinutes: 30 | 60): number {
   return durationMinutes === 30 ? Math.round(rateRupees / 2) : Math.round(rateRupees);
 }
 
+/**
+ * Cancels (and refunds) pending requests whose join window has fully passed.
+ * Without this, an abandoned pending booking — e.g. an instant-connect the
+ * mentor never answered — would block the member and mentor forever, since
+ * pending holds participate in the overlap check below.
+ */
+async function expireStalePending(input: { memberId: string; mentorId: string }): Promise<void> {
+  const now = Date.now();
+  const stale = await Consultation.find({
+    $or: [{ mentorId: input.mentorId }, { memberId: input.memberId }],
+    status: 'pending',
+    scheduledAt: { $lt: new Date(now) },
+  });
+
+  for (const doc of stale) {
+    const closesAt =
+      doc.scheduledAt.getTime() +
+      doc.durationMinutes * 60 * 1000 +
+      env.MEETING_JOIN_LATE_MINUTES * 60 * 1000;
+    if (closesAt > now) continue;
+
+    try {
+      await refundMember(doc);
+      doc.status = 'cancelled';
+      doc.cancelledAt = new Date(now);
+      doc.cancelReason = 'Request expired before the mentor accepted.';
+      await doc.save();
+      logger.info({ consultationId: String(doc._id) }, 'Expired stale pending consultation');
+    } catch (error) {
+      logger.error({ error, consultationId: String(doc._id) }, 'Failed to expire stale pending consultation');
+    }
+  }
+}
+
 async function assertSlotFree(input: {
   memberId: string;
   mentorId: string;
   scheduledAt: Date;
   durationMinutes: number;
 }) {
+  await expireStalePending(input);
+
   const startsAt = input.scheduledAt;
   const endsAt = new Date(startsAt.getTime() + input.durationMinutes * 60 * 1000);
 
@@ -212,9 +248,14 @@ async function assertSlotFree(input: {
         startsAt,
       ],
     },
-  }).select('_id');
+  }).select('_id memberId');
 
   if (overlap) {
+    if (String(overlap.memberId) === input.memberId) {
+      throw AppError.conflict(
+        'You already have a pending or active session at that time. Wait for the mentor to respond, or cancel it from your sessions.',
+      );
+    }
     throw AppError.conflict('That time is already booked. Please pick another slot.');
   }
 }

@@ -390,6 +390,49 @@ describe('consultations: lifecycle', () => {
     assert.equal(conflict.body.error.code, 'CONFLICT');
   });
 
+  it('expires a stale pending instant request instead of blocking forever', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const first = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Instant help please',
+        durationMinutes: 30,
+        scheduledAt: new Date().toISOString(),
+        instant: true,
+      })
+      .expect(201);
+    const firstId = first.body.data.consultation.id as string;
+
+    // Simulate the mentor never answering: backdate well past the join window.
+    const { Consultation } = await import('../src/models/Consultation.js');
+    await Consultation.findByIdAndUpdate(firstId, {
+      scheduledAt: new Date(Date.now() - 3 * 60 * 60 * 1000),
+    });
+
+    // A fresh instant request now succeeds (previously: 409 forever)...
+    await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Instant help again',
+        durationMinutes: 30,
+        scheduledAt: new Date().toISOString(),
+        instant: true,
+      })
+      .expect(201);
+
+    // ...and the stale booking was cancelled (its hold refunded by the service).
+    const stale = await Consultation.findById(firstId).select('status');
+    assert.equal(stale?.status, 'cancelled');
+  });
+
   it('rejects booking without an approved mentor rate', async () => {
     const member = await signup();
     const mentor = await createMentor();
