@@ -1,16 +1,22 @@
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors, { type CorsOptions } from 'cors';
-import express, { type Request } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 // helmet@8 ships CJS types whose default export is not callable under every
-// compiler configuration (e.g. Vercel's @vercel/node build resolves the
-// default import to the namespace type). Import the namespace and unwrap
-// `.default` so the callable is typed the same everywhere.
+// compiler configuration (Vercel's @vercel/node build resolves it to the
+// namespace type: TS2349). Don't depend on helmet's exported types at all:
+// namespace-import, unwrap `.default`, and cast through `unknown` to a local
+// structural type so the call is typed identically under any resolution mode.
 import * as helmetNamespace from 'helmet';
 
-const helmet: typeof helmetNamespace.default = (
+type HelmetOptions = Record<string, unknown>;
+type HelmetFn = (
+  options?: HelmetOptions,
+) => (req: Request, res: Response, next: NextFunction) => void;
+
+const helmet = (
   (helmetNamespace as unknown as { default?: unknown }).default ?? helmetNamespace
-) as typeof helmetNamespace.default;
+) as unknown as HelmetFn;
 import { pinoHttp } from 'pino-http';
 import { isDatabaseReady } from './config/database.js';
 import { env } from './config/env.js';
