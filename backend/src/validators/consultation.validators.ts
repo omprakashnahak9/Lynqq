@@ -11,12 +11,21 @@ export const createConsultationSchema = z
     topic: z.string().trim().min(2, 'Describe what you want to cover.').max(160),
     durationMinutes: z.union([z.literal(30), z.literal(60)]),
     scheduledAt: z.coerce.date(),
+    // Instant Connect: the client sends "now"; the 5-minute lead rule below
+    // only applies to scheduled bookings.
+    instant: z.boolean().optional(),
   })
   .strict()
-  .refine((value) => value.scheduledAt.getTime() > Date.now() + 5 * 60 * 1000, {
-    path: ['scheduledAt'],
-    message: 'Pick a time at least 5 minutes from now.',
-  });
+  .refine(
+    (value) =>
+      value.instant
+        ? Math.abs(value.scheduledAt.getTime() - Date.now()) <= 10 * 60 * 1000
+        : value.scheduledAt.getTime() > Date.now() + 5 * 60 * 1000,
+    {
+      path: ['scheduledAt'],
+      message: 'Pick a time at least 5 minutes from now.',
+    },
+  );
 
 export const consultationIdSchema = z
   .object({

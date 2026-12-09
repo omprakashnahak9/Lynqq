@@ -1,7 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { X, Video, Calendar, Clock, Zap, Loader2 } from 'lucide-react';
 import { bookConsultation } from '../lib/consultations';
-import { apiUrl } from '../lib/api';
+import { apiUrl, ApiError } from '../lib/api';
+
+/** Turns a 422's per-field details into "topic: …, scheduledAt: …" lines. */
+function fieldErrors(err: unknown): Record<string, string> {
+  if (err instanceof ApiError && err.details) {
+    return Object.fromEntries(
+      Object.entries(err.details).filter(([, v]) => typeof v === 'string'),
+    ) as Record<string, string>;
+  }
+  return {};
+}
+
+function errorText(err: unknown, fallback: string): string {
+  const fields = fieldErrors(err);
+  const lines = Object.values(fields);
+  if (lines.length > 0) return lines.join('\n');
+  return err instanceof Error ? err.message : fallback;
+}
 
 interface Mentor {
   id: string;
@@ -38,16 +55,23 @@ export function BookConsultationModal({
   const [duration, setDuration] = useState<30 | 60>(30);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (isOpen) {
+      console.log('📋 BookConsultationModal opened with mentor:', {
+        name: mentor.name,
+        isOnline: mentor.isOnline,
+        availabilitySlots: mentor.availabilitySlots.length,
+      });
       setMode('choose');
       setSelectedSlot('');
       setTopic('');
       setDuration(30);
       setError('');
+      setErrors({});
     }
-  }, [isOpen]);
+  }, [isOpen, mentor]);
 
   if (!isOpen) return null;
 
@@ -59,6 +83,7 @@ export function BookConsultationModal({
 
     setIsLoading(true);
     setError('');
+    setErrors({});
 
     try {
       // Create consultation with immediate scheduled time
@@ -67,13 +92,15 @@ export function BookConsultationModal({
         topic: topic.trim(),
         durationMinutes: duration,
         scheduledAt: new Date(), // Instant = now
+        instant: true,
       });
 
       // Trigger instant connect notification via socket with consultation ID
       onInstantConnect(consultation.id);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send instant connect request');
+      setErrors(fieldErrors(err));
+      setError(errorText(err, 'Failed to send instant connect request'));
     } finally {
       setIsLoading(false);
     }
@@ -92,6 +119,7 @@ export function BookConsultationModal({
 
     setIsLoading(true);
     setError('');
+    setErrors({});
 
     try {
       const scheduledAt = new Date(selectedSlot);
@@ -105,7 +133,8 @@ export function BookConsultationModal({
       onBooked(consultation.id);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to book consultation');
+      setErrors(fieldErrors(err));
+      setError(errorText(err, 'Failed to book consultation'));
     } finally {
       setIsLoading(false);
     }
@@ -246,7 +275,8 @@ export function BookConsultationModal({
                   onChange={(e) => setTopic(e.target.value)}
                   placeholder="E.g., Need advice on product strategy for my startup..."
                   rows={3}
-                  className="w-full px-4 py-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-green-500"
+                  aria-invalid={!!errors.topic}
+                  className={`w-full px-4 py-3 rounded-lg border bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 ${errors.topic ? 'border-red-500 focus:ring-red-500' : 'border-slate-300 dark:border-slate-600 focus:ring-green-500'}`}
                   disabled={isLoading}
                 />
               </div>
@@ -259,8 +289,8 @@ export function BookConsultationModal({
                   <button
                     onClick={() => setDuration(30)}
                     className={`flex-1 px-4 py-3 rounded-lg border-2 font-medium transition-colors ${duration === 30
-                        ? 'border-green-500 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400'
-                        : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-green-500'
+                      ? 'border-green-500 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-green-500'
                       }`}
                     disabled={isLoading}
                   >
@@ -269,8 +299,8 @@ export function BookConsultationModal({
                   <button
                     onClick={() => setDuration(60)}
                     className={`flex-1 px-4 py-3 rounded-lg border-2 font-medium transition-colors ${duration === 60
-                        ? 'border-green-500 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400'
-                        : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-green-500'
+                      ? 'border-green-500 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-green-500'
                       }`}
                     disabled={isLoading}
                   >
@@ -280,7 +310,7 @@ export function BookConsultationModal({
               </div>
 
               {error && (
-                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-400">
+                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-400 whitespace-pre-line">
                   {error}
                 </div>
               )}
@@ -330,8 +360,8 @@ export function BookConsultationModal({
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Choose a time slot
+                <label className={`block text-sm font-medium mb-2 ${errors.scheduledAt ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-300'}`}>
+                  Choose a time slot{errors.scheduledAt ? ' — pick a time at least 5 minutes from now' : ''}
                 </label>
                 <div className="space-y-2 max-h-64 overflow-y-auto">
                   {mentor.availabilitySlots.length === 0 ? (
@@ -350,8 +380,8 @@ export function BookConsultationModal({
                           onClick={() => setSelectedSlot(slot)}
                           disabled={isPast || isLoading}
                           className={`w-full px-4 py-3 rounded-lg border-2 text-left transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${isSelected
-                              ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                              : 'border-slate-300 dark:border-slate-600 hover:border-blue-500'
+                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
+                            : 'border-slate-300 dark:border-slate-600 hover:border-blue-500'
                             }`}
                         >
                           <div className="flex items-center gap-3">
@@ -387,8 +417,8 @@ export function BookConsultationModal({
                   <button
                     onClick={() => setDuration(30)}
                     className={`flex-1 px-4 py-3 rounded-lg border-2 font-medium transition-colors ${duration === 30
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
-                        : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-blue-500'
+                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-blue-500'
                       }`}
                     disabled={isLoading}
                   >
@@ -397,8 +427,8 @@ export function BookConsultationModal({
                   <button
                     onClick={() => setDuration(60)}
                     className={`flex-1 px-4 py-3 rounded-lg border-2 font-medium transition-colors ${duration === 60
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
-                        : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-blue-500'
+                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
+                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-blue-500'
                       }`}
                     disabled={isLoading}
                   >
@@ -408,7 +438,7 @@ export function BookConsultationModal({
               </div>
 
               {error && (
-                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-400">
+                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-400 whitespace-pre-line">
                   {error}
                 </div>
               )}

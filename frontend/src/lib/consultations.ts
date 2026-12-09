@@ -70,6 +70,8 @@ export interface BookConsultationInput {
   topic: string;
   durationMinutes: 30 | 60;
   scheduledAt: Date;
+  /** Instant Connect: bypasses the scheduled-booking 5-minute lead rule. */
+  instant?: boolean;
 }
 
 export async function listConsultations(options: {
@@ -97,6 +99,7 @@ export async function bookConsultation(input: BookConsultationInput): Promise<Co
     topic: input.topic,
     durationMinutes: input.durationMinutes,
     scheduledAt: input.scheduledAt.toISOString(),
+    ...(input.instant ? { instant: true } : {}),
   });
   return result.consultation;
 }
