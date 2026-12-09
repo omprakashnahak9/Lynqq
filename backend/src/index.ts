@@ -2,25 +2,48 @@ import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
+import { Consultation } from './models/Consultation.js';
 import { ProfessionalApplication } from './models/ProfessionalApplication.js';
 import { Wallet } from './models/Wallet.js';
 import { WalletOrder } from './models/WalletOrder.js';
+import { attachSocketServer } from './realtime/socket.js';
 
 async function bootstrap(): Promise<void> {
+  console.log('🚀 Starting LYNQQ backend...');
+  console.log('📦 Connecting to MongoDB...');
+
   await connectDatabase();
+
+  console.log('✅ MongoDB connected successfully!');
+  console.log('🔍 Creating database indexes...');
+
   await Promise.all([
     ProfessionalApplication.createIndexes(),
     Wallet.createIndexes(),
     WalletOrder.createIndexes(),
+    Consultation.createIndexes(),
   ]);
+
+  console.log('✅ Indexes created');
+  console.log('🌐 Starting HTTP server...');
 
   const app = createApp();
   const server = app.listen(env.PORT, () => {
+    console.log(`\n✅ LYNQQ API Server is running!`);
+    console.log(`📍 URL: http://localhost:${env.PORT}`);
+    console.log(`🌍 Environment: ${env.NODE_ENV}`);
+    console.log(`🔗 Allowed Origins: ${env.allowedOrigins.join(', ')}`);
+    console.log(`\n🎉 Server ready to accept connections!\n`);
+
     logger.info(
       { port: env.PORT, env: env.NODE_ENV, origins: env.allowedOrigins },
       'LYNQQ API listening',
     );
   });
+
+  console.log('🔌 Attaching Socket.IO server...');
+  const io = attachSocketServer(server);
+  console.log('✅ Socket.IO attached');
 
   let shuttingDown = false;
 
@@ -37,6 +60,7 @@ async function bootstrap(): Promise<void> {
 
     server.close(async () => {
       try {
+        io.close();
         await disconnectDatabase();
       } finally {
         clearTimeout(forceExit);

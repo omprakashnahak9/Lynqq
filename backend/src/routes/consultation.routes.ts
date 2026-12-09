@@ -1,0 +1,113 @@
+import { Router } from 'express';
+import * as consultationController from '../controllers/consultation.controller.js';
+import { authenticate, requireRole } from '../middleware/authenticate.js';
+import { authenticateRecorder } from '../middleware/authenticateRecorder.js';import { consultationLimiter, recordingLimiter } from '../middleware/rateLimiters.js';
+import { recordingUpload } from '../middleware/recordingUpload.js';
+import { validate } from '../middleware/validate.js';
+import { verifyOrigin } from '../middleware/verifyOrigin.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import {
+  cancelConsultationSchema,
+  consultationIdSchema,
+  createConsultationSchema,
+  listConsultationsSchema,
+  recordingUploadSchema,
+} from '../validators/consultation.validators.js';
+
+export const consultationRouter = Router();
+
+consultationRouter.get(
+  '/',
+  authenticate,
+  validate({ query: listConsultationsSchema }),
+  asyncHandler(consultationController.list),
+);
+
+consultationRouter.post(
+  '/',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ body: createConsultationSchema }),
+  asyncHandler(consultationController.create),
+);
+
+consultationRouter.get(
+  '/:id',
+  authenticate,
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.get),
+);
+
+consultationRouter.post(
+  '/:id/accept',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.accept),
+);
+
+consultationRouter.post(
+  '/:id/decline',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.decline),
+);
+
+consultationRouter.post(
+  '/:id/cancel',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema, body: cancelConsultationSchema }),
+  asyncHandler(consultationController.cancel),
+);
+
+consultationRouter.post(
+  '/:id/complete',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.complete),
+);
+
+consultationRouter.post(
+  '/:id/join',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.join),
+);
+
+// Admin/manual kick-off for the recording agent.
+consultationRouter.post(
+  '/:id/recording/start',
+  authenticate,
+  requireRole('admin'),
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.startRecording),
+);
+
+// Recording agent upload (recorder token, not a user token).
+consultationRouter.post(
+  '/:id/recording',
+  authenticateRecorder,
+  recordingLimiter,
+  recordingUpload.single('recording'),
+  validate({ params: consultationIdSchema, body: recordingUploadSchema }),
+  asyncHandler(consultationController.uploadRecording),
+);
+
+// Playback of a local recording using a short-lived media token in the query.
+consultationRouter.get(
+  '/:id/recording',
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.streamRecording),
+);

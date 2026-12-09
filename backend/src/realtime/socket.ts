@@ -1,0 +1,386 @@
+import type { Server as HttpServer } from 'node:http';
+import { Server, type Socket } from 'socket.io';
+import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
+import { Consultation } from '../models/Consultation.js';
+import { User } from '../models/User.js';
+import { verifyRecorderToken } from '../services/meeting.service.js';
+import { iceServers } from '../services/meeting.service.js';
+import { verifyAccessToken } from '../services/token.service.js';
+
+interface SocketData {
+  kind: 'user' | 'recorder' | 'presence';
+  consultationId: string;
+  userId: string | null;
+  name: string;
+}
+
+interface SignalPayload {
+  to?: unknown;
+  description?: unknown;
+  candidate?: unknown;
+}
+
+const ROOMS = new Map<string, Set<string>>();
+const ONLINE_USERS = new Map<string, string>(); // userId -> socketId
+let io: Server | null = null;
+
+function roomName(consultationId: string): string {
+  return `consultation:${consultationId}`;
+}
+
+function recorderTimers(): Map<string, NodeJS.Timeout> {
+  if (!io) return new Map();
+  const holder = io as unknown as { __recorderTimers?: Map<string, NodeJS.Timeout> };
+  holder.__recorderTimers ??= new Map();
+  return holder.__recorderTimers;
+}
+
+function participantSockets(consultationId: string): Socket[] {
+  if (!io) return [];
+  const ids = ROOMS.get(consultationId) ?? new Set<string>();
+  return [...ids]
+    .map((id) => io!.sockets.sockets.get(id))
+    .filter((socket): socket is Socket => Boolean(socket));
+}
+
+function broadcast(consultationId: string, event: string, payload: unknown): void {
+  io?.to(roomName(consultationId)).emit(event, payload);
+}
+
+function stopRecordingFor(consultationId: string): void {
+  broadcast(consultationId, 'stop-recording', { reason: 'ended' });
+}
+
+function scheduleRecorderLimit(consultationId: string): void {
+  const timers = recorderTimers();
+  if (timers.has(consultationId)) return;
+  const timer = setTimeout(() => {
+    logger.info({ consultationId }, 'Recording reached its maximum duration');
+    stopRecordingFor(consultationId);
+  }, env.RECORDER_MAX_MINUTES * 60_000);
+  timer.unref();
+  timers.set(consultationId, timer);
+}
+
+function clearRecorderLimit(consultationId: string): void {
+  const timers = recorderTimers();
+  const timer = timers.get(consultationId);
+  if (timer) {
+    clearTimeout(timer);
+    timers.delete(consultationId);
+  }
+}
+
+async function authenticateSocket(socket: Socket): Promise<SocketData> {
+  const auth = (socket.handshake.auth ?? {}) as {
+    token?: unknown;
+    kind?: unknown;
+    consultationId?: unknown;
+  };
+  const token = typeof auth.token === 'string' ? auth.token : '';
+  if (!token) throw new Error('Missing meeting token.');
+
+  if (auth.kind === 'recorder') {
+    const claims = await verifyRecorderToken(token);
+    const consultation = await Consultation.findById(claims.consultationId).select(
+      'status recording.status',
+    );
+    if (!consultation) throw new Error('Session not found.');
+    if (!['accepted', 'in_progress'].includes(consultation.status)) {
+      throw new Error('This session is not live.');
+    }
+    return {
+      kind: 'recorder',
+      consultationId: String(claims.consultationId),
+      userId: null,
+      name: 'LYNQQ Recorder',
+    };
+  }
+
+  const claims = await verifyAccessToken(token);
+  const user = await User.findById(claims.userId).select('name role tokenVersion').lean();
+  if (!user) throw new Error('Account no longer exists.');
+  if (user.tokenVersion !== claims.tokenVersion || user.role !== claims.role) {
+    throw new Error('Your session is no longer valid.');
+  }
+
+  const consultationId =
+    typeof auth.consultationId === 'string' ? auth.consultationId.trim() : '';
+  if (!consultationId) throw new Error('Missing session identifier.');
+
+  const consultation = await Consultation.findById(consultationId).select(
+    'memberId mentorId status',
+  );
+  if (!consultation) throw new Error('Session not found.');
+  const userId = String(user._id);
+  const isParticipant =
+    String(consultation.memberId) === userId || String(consultation.mentorId) === userId;
+  if (!isParticipant) throw new Error('You are not part of this session.');
+  if (!['accepted', 'in_progress'].includes(consultation.status)) {
+    throw new Error('This session is not live.');
+  }
+
+  return { kind: 'user', consultationId, userId, name: user.name };
+}
+
+export function attachSocketServer(server: HttpServer): Server {
+  io = new Server(server, {
+    cors: {
+      origin: env.allowedOrigins,
+      credentials: true,
+    },
+    maxHttpBufferSize: 1_000_000,
+    pingTimeout: 25_000,
+    pingInterval: 20_000,
+  });
+
+  // Main namespace for presence and instant connect
+  const mainNamespace = io.of('/');
+
+  mainNamespace.use(async (socket, next) => {
+    try {
+      const token = socket.handshake.auth.token as string | undefined;
+      if (!token) throw new Error('Missing auth token');
+
+      const claims = await verifyAccessToken(token);
+      const user = await User.findById(claims.userId).select('name role tokenVersion').lean();
+      if (!user) throw new Error('Account no longer exists.');
+      if (user.tokenVersion !== claims.tokenVersion || user.role !== claims.role) {
+        throw new Error('Your session is no longer valid.');
+      }
+
+      socket.data.userId = String(user._id);
+      socket.data.userName = user.name;
+      socket.data.userRole = user.role;
+      next();
+    } catch (error) {
+      next(new Error(error instanceof Error ? error.message : 'Unauthorised'));
+    }
+  });
+
+  mainNamespace.on('connection', async (socket) => {
+    const userId = socket.data.userId as string;
+    const userName = socket.data.userName as string;
+
+    // Track online status
+    ONLINE_USERS.set(userId, socket.id);
+    await User.findByIdAndUpdate(userId, {
+      isOnline: true,
+      lastSeenAt: new Date(),
+      socketId: socket.id,
+    });
+
+    logger.info({ userId, socketId: socket.id }, 'User connected');
+
+    // Handle instant connect request
+    socket.on('instant-connect-request', async (data: { mentorId: string; consultationId: string }) => {
+      try {
+        const mentorSocketId = ONLINE_USERS.get(data.mentorId);
+        if (!mentorSocketId) {
+          socket.emit('instant-connect-error', { message: 'Mentor is not online' });
+          return;
+        }
+
+        const requestId = data.consultationId; // Use consultation ID as request ID
+
+        // Send notification to mentor
+        io?.to(mentorSocketId).emit('instant-connect-notification', {
+          requestId,
+          consultationId: data.consultationId,
+          from: {
+            id: userId,
+            name: userName,
+          },
+          timestamp: new Date().toISOString(),
+        });
+
+        logger.info({ userId, mentorId: data.mentorId, requestId, consultationId: data.consultationId }, 'Instant connect request sent');
+
+        socket.emit('instant-connect-sent', { requestId, consultationId: data.consultationId });
+      } catch (error) {
+        logger.error({ error, userId }, 'Failed to send instant connect request');
+        socket.emit('instant-connect-error', { message: 'Failed to send request' });
+      }
+    });
+
+    // Handle mentor accepting instant connect
+    socket.on('instant-connect-accept', async (data: { requestId: string; userId: string }) => {
+      try {
+        const userSocketId = ONLINE_USERS.get(data.userId);
+        if (!userSocketId) {
+          socket.emit('instant-connect-error', { message: 'User is no longer online' });
+          return;
+        }
+
+        // Extract consultation ID from requestId if it was embedded
+        // Or lookup the consultation that was just created
+        const consultationId = data.requestId.replace('instant-', '');
+
+        // Notify user that mentor accepted with the consultation ID
+        io?.to(userSocketId).emit('instant-connect-accepted', {
+          requestId: data.requestId,
+          mentorId: userId,
+          consultationId,
+        });
+
+        // Also notify the mentor with the consultation ID
+        socket.emit('instant-connect-accepted', {
+          requestId: data.requestId,
+          userId: data.userId,
+          consultationId,
+        });
+
+        logger.info({ mentorId: userId, userId: data.userId, requestId: data.requestId, consultationId }, 'Instant connect accepted');
+      } catch (error) {
+        logger.error({ error, userId }, 'Failed to accept instant connect');
+        socket.emit('instant-connect-error', { message: 'Failed to accept request' });
+      }
+    });
+
+    // Handle mentor declining instant connect
+    socket.on('instant-connect-decline', async (data: { requestId: string; userId: string }) => {
+      try {
+        const userSocketId = ONLINE_USERS.get(data.userId);
+        if (userSocketId) {
+          io?.to(userSocketId).emit('instant-connect-declined', {
+            requestId: data.requestId,
+          });
+        }
+
+        logger.info({ mentorId: userId, userId: data.userId, requestId: data.requestId }, 'Instant connect declined');
+      } catch (error) {
+        logger.error({ error, userId }, 'Failed to decline instant connect');
+      }
+    });
+
+    socket.on('disconnect', async () => {
+      ONLINE_USERS.delete(userId);
+      await User.findByIdAndUpdate(userId, {
+        isOnline: false,
+        lastSeenAt: new Date(),
+        socketId: null,
+      });
+
+      logger.info({ userId, socketId: socket.id }, 'User disconnected');
+    });
+  });
+
+  // Meeting namespace (existing functionality)
+  const meetingNamespace = io.of('/meeting');
+
+  meetingNamespace.use(async (socket, next) => {
+    try {
+      socket.data.session = await authenticateSocket(socket);
+      next();
+    } catch (error) {
+      next(new Error(error instanceof Error ? error.message : 'Unauthorised meeting.'));
+    }
+  });
+
+  meetingNamespace.on('connection', (socket) => {
+    const session = socket.data.session as SocketData;
+    const room = roomName(session.consultationId);
+
+    socket.join(room);
+    const members = ROOMS.get(session.consultationId) ?? new Set<string>();
+    members.add(socket.id);
+    ROOMS.set(session.consultationId, members);
+
+    const peers = [...members]
+      .filter((id) => id !== socket.id)
+      .map((id) => {
+        const peer = meetingNamespace.sockets.get(id);
+        const peerSession = peer?.data.session as SocketData | undefined;
+        return {
+          socketId: id,
+          kind: peerSession?.kind ?? 'user',
+          name: peerSession?.name ?? 'Participant',
+        };
+      });
+
+    socket.emit('peers', { peers });
+    socket.emit('ice-servers', { iceServers: iceServers() });
+    socket.to(room).emit('peer-joined', {
+      socketId: socket.id,
+      kind: session.kind,
+      name: session.name,
+    });
+
+    logger.info(
+      { consultationId: session.consultationId, socketId: socket.id, kind: session.kind },
+      'Meeting socket joined',
+    );
+
+    socket.on('signal', (payload: SignalPayload) => {
+      const to = typeof payload?.to === 'string' ? payload.to : '';
+      if (!to) return;
+      const target = meetingNamespace.sockets.get(to);
+      const targetSession = target?.data.session as SocketData | undefined;
+      if (!target || targetSession?.consultationId !== session.consultationId) return;
+
+      target.emit('signal', {
+        from: socket.id,
+        description: payload.description ?? null,
+        candidate: payload.candidate ?? null,
+      });
+    });
+
+    socket.on('recorder-ready', () => {
+      if (session.kind !== 'recorder') return;
+      scheduleRecorderLimit(session.consultationId);
+      broadcast(session.consultationId, 'recording-state', { status: 'recording' });
+    });
+
+    socket.on('recorder-finished', () => {
+      if (session.kind !== 'recorder') return;
+      clearRecorderLimit(session.consultationId);
+      broadcast(session.consultationId, 'recording-state', { status: 'processing' });
+    });
+
+    socket.on('disconnect', (reason) => {
+      members.delete(socket.id);
+      if (members.size === 0) ROOMS.delete(session.consultationId);
+
+      socket.to(room).emit('peer-left', { socketId: socket.id });
+
+      if (session.kind === 'recorder') {
+        clearRecorderLimit(session.consultationId);
+      }
+
+      const remainingUsers = participantSockets(session.consultationId).filter(
+        (peer) => (peer.data.session as SocketData).kind === 'user',
+      );
+      if (remainingUsers.length === 0) {
+        // Nobody is left to record; ask the recorder to wrap up and upload.
+        stopRecordingFor(session.consultationId);
+      }
+
+      logger.info(
+        { consultationId: session.consultationId, socketId: socket.id, reason },
+        'Meeting socket left',
+      );
+    });
+  });
+
+  return io;
+}
+
+/** Sends a control event into a consultation room if anyone is connected. */
+export function broadcastConsultation(
+  consultationId: string,
+  event: string,
+  payload: unknown,
+): void {
+  broadcast(consultationId, event, payload);
+}
+
+/** Stops recording when a session is completed, cancelled or declined. */
+export function endMeetingRoom(consultationId: string, status: string): void {
+  broadcast(consultationId, 'consultation-updated', { status });
+  if (status !== 'accepted' && status !== 'in_progress') {
+    stopRecordingFor(consultationId);
+    clearRecorderLimit(consultationId);
+    broadcast(consultationId, 'meeting-ended', { status });
+  }
+}

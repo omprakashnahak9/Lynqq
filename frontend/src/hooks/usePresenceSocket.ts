@@ -1,0 +1,146 @@
+import { useEffect, useRef, useState } from 'react';
+import { io, type Socket } from 'socket.io-client';
+import { getAccessToken, apiUrl } from '../lib/api';
+
+interface InstantConnectNotification {
+  requestId: string;
+  consultationId: string;
+  from: {
+    id: string;
+    name: string;
+  };
+  timestamp: string;
+}
+
+interface UsePresenceSocketReturn {
+  isConnected: boolean;
+  sendInstantConnectRequest: (mentorId: string, topic: string) => void;
+  acceptInstantConnect: (requestId: string, userId: string) => void;
+  declineInstantConnect: (requestId: string, userId: string) => void;
+  instantConnectNotifications: InstantConnectNotification[];
+  clearNotification: (requestId: string) => void;
+  onInstantConnectAccepted: (callback: (data: { requestId: string; mentorId: string }) => void) => void;
+  onInstantConnectDeclined: (callback: (data: { requestId: string }) => void) => void;
+}
+
+export function usePresenceSocket(): UsePresenceSocketReturn {
+  const socketRef = useRef<Socket | null>(null);
+  const [isConnected, setIsConnected] = useState(false);
+  const [notifications, setNotifications] = useState<InstantConnectNotification[]>([]);
+  const acceptedCallbackRef = useRef<((data: { requestId: string; mentorId: string }) => void) | null>(null);
+  const declinedCallbackRef = useRef<((data: { requestId: string }) => void) | null>(null);
+
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!token) return;
+
+    // Connect to main namespace for presence
+    const socket = io(apiUrl('/'), {
+      auth: { token },
+      withCredentials: true,
+      transports: ['websocket', 'polling'],
+    });
+
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      console.log('✅ Presence socket connected');
+      setIsConnected(true);
+    });
+
+    socket.on('disconnect', () => {
+      console.log('❌ Presence socket disconnected');
+      setIsConnected(false);
+    });
+
+    socket.on('instant-connect-notification', (data: InstantConnectNotification) => {
+      console.log('🔔 Instant connect request received:', data);
+      setNotifications((prev) => [...prev, data]);
+
+      // Show browser notification if permitted
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(`${data.from.name} wants to connect`, {
+          body: 'Instant connect request',
+          icon: '/icon-192.png',
+          tag: data.requestId,
+        });
+      }
+    });
+
+    socket.on('instant-connect-sent', (data: { requestId: string }) => {
+      console.log('✅ Instant connect request sent:', data.requestId);
+    });
+
+    socket.on('instant-connect-accepted', (data: { requestId: string; mentorId: string }) => {
+      console.log('✅ Mentor accepted instant connect:', data);
+      if (acceptedCallbackRef.current) {
+        acceptedCallbackRef.current(data);
+      }
+    });
+
+    socket.on('instant-connect-declined', (data: { requestId: string }) => {
+      console.log('❌ Mentor declined instant connect:', data);
+      if (declinedCallbackRef.current) {
+        declinedCallbackRef.current(data);
+      }
+    });
+
+    socket.on('instant-connect-error', (data: { message: string }) => {
+      console.error('❌ Instant connect error:', data.message);
+      alert(data.message);
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, []);
+
+  const sendInstantConnectRequest = (mentorId: string, consultationId: string) => {
+    if (!socketRef.current?.connected) {
+      console.error('Socket not connected');
+      return;
+    }
+    socketRef.current.emit('instant-connect-request', { mentorId, consultationId });
+  };
+
+  const acceptInstantConnect = (requestId: string, userId: string) => {
+    if (!socketRef.current?.connected) {
+      console.error('Socket not connected');
+      return;
+    }
+    socketRef.current.emit('instant-connect-accept', { requestId, userId });
+    setNotifications((prev) => prev.filter((n) => n.requestId !== requestId));
+  };
+
+  const declineInstantConnect = (requestId: string, userId: string) => {
+    if (!socketRef.current?.connected) {
+      console.error('Socket not connected');
+      return;
+    }
+    socketRef.current.emit('instant-connect-decline', { requestId, userId });
+    setNotifications((prev) => prev.filter((n) => n.requestId !== requestId));
+  };
+
+  const clearNotification = (requestId: string) => {
+    setNotifications((prev) => prev.filter((n) => n.requestId !== requestId));
+  };
+
+  const onInstantConnectAccepted = (callback: (data: { requestId: string; mentorId: string }) => void) => {
+    acceptedCallbackRef.current = callback;
+  };
+
+  const onInstantConnectDeclined = (callback: (data: { requestId: string }) => void) => {
+    declinedCallbackRef.current = callback;
+  };
+
+  return {
+    isConnected,
+    sendInstantConnectRequest,
+    acceptInstantConnect,
+    declineInstantConnect,
+    instantConnectNotifications: notifications,
+    clearNotification,
+    onInstantConnectAccepted,
+    onInstantConnectDeclined,
+  };
+}

@@ -22,6 +22,7 @@ import { multipartApplicationSchema } from '../validators/application.validators
 
 import { adminRouter } from './admin.routes.js';
 import { authRouter } from './auth.routes.js';
+import { consultationRouter } from './consultation.routes.js';
 import { mentorRouter } from './mentor.routes.js';
 import { postRouter } from './post.routes.js';
 import { walletRouter } from './wallet.routes.js';
@@ -43,6 +44,7 @@ apiRouter.use('/posts', postRouter);
 
 // Wallet
 apiRouter.use('/wallet', walletRouter);
+apiRouter.use('/consultations', consultationRouter);
 
 // Mentor Ranking
 apiRouter.use('/rankings', rankingRouter);

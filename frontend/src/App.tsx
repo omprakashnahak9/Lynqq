@@ -14,6 +14,7 @@ import {
 import { LynqqWorkspace } from './components/LynqqWorkspace';
 import { MentorWorkspace } from './components/MentorWorkspace';
 import { AdminDashboard } from './components/AdminDashboard';
+import { RecorderPage } from './components/RecorderPage';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { isRunningAsInstalledPWA } from './hooks/usePWAInstall';
 import { AuthProvider, useAuth } from './auth/AuthContext';
@@ -46,6 +47,13 @@ function resolveInitialScreen(): AppScreen {
 }
 
 export default function App() {
+  if (
+    typeof window !== 'undefined' &&
+    window.location.pathname.replace(/\/+$/, '') === '/recorder'
+  ) {
+    return <RecorderPage />;
+  }
+
   return (
     <AuthProvider>
       <AppShell />

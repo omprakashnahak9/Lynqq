@@ -70,6 +70,19 @@ import {
   type Post,
 } from '../lib/posts';
 import type { ProfessionalApplication } from './ApplyProfessionalScreen';
+import {
+  acceptConsultation,
+  completeConsultation,
+  declineConsultation,
+  formatSessionTime,
+  isJoinWindowOpen,
+  listConsultations,
+  type Consultation,
+} from '../lib/consultations';
+import { MeetingRoom } from './MeetingRoom';
+import { InstantConnectNotifications } from './InstantConnectNotifications';
+import { usePresenceSocket } from '../hooks/usePresenceSocket';
+import { joinConsultation } from '../lib/consultations';
 
 type MentorTabKey = 'feed' | 'requests' | 'earnings' | 'profile';
 type RequestsSubTab = 'bookings' | 'messages';
@@ -116,6 +129,7 @@ interface ClientRequest {
   durationMinutes: 30 | 60;
   fee: number;
   status: 'Pending' | 'Confirmed' | 'Completed';
+  canJoin?: boolean;
 }
 
 interface ClientMessageItem {
@@ -123,9 +137,7 @@ interface ClientMessageItem {
   sender: 'me' | 'client';
   text: string;
   timestamp: string;
-}
-
-interface ClientThread {
+}interface ClientThread {
   clientId: string;
   clientName: string;
   clientInitials: string;
@@ -190,6 +202,34 @@ const INITIAL_CLIENT_REQUESTS: ClientRequest[] = [
     status: 'Completed',
   },
 ];
+
+function initialsForClient(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'M';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function consultationToRequest(consultation: Consultation): ClientRequest {
+  const status: ClientRequest['status'] =
+    consultation.status === 'pending'
+      ? 'Pending'
+      : consultation.status === 'completed'
+        ? 'Completed'
+        : 'Confirmed';
+  return {
+    id: consultation.id,
+    clientName: consultation.member.name,
+    clientInitials: initialsForClient(consultation.member.name),
+    clientRole: 'LYNQQ member',
+    topic: consultation.topic,
+    slot: formatSessionTime(consultation.scheduledAt),
+    durationMinutes: consultation.durationMinutes,
+    fee: consultation.price,
+    status,
+    canJoin: consultation.canJoin && consultation.status !== 'completed',
+  };
+}
 
 const INITIAL_CLIENT_THREADS: ClientThread[] = [
   {
@@ -301,7 +341,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [requestStatusFilter, setRequestStatusFilter] = useState<RequestStatusFilter>('All');
 
-  const [requests, setRequests] = useState<ClientRequest[]>(INITIAL_CLIENT_REQUESTS);
+  const [requests, setRequests] = useState<ClientRequest[]>([]);
+  const [requestsStatus, setRequestsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [requestsError, setRequestsError] = useState('');
+  const [meetingConsultation, setMeetingConsultation] = useState<Consultation | null>(null);
+  const [meetingClock, setMeetingClock] = useState(() => Date.now());
   const [threads, setThreads] = useState<ClientThread[]>(INITIAL_CLIENT_THREADS);
   const [activeClientId, setActiveClientId] = useState<string>('client-1');
   const [showChatOverlay, setShowChatOverlay] = useState(false);
@@ -375,6 +419,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const likeInFlight = useRef<Set<string>>(new Set());
   const bookmarkInFlight = useRef<Set<string>>(new Set());
   const commentSubmitting = useRef(false);
+  const consultationsRef = useRef<Map<string, Consultation>>(new Map());
 
   // Mentor profile & availability state — seeded from the signed-in account and
   // the approved professional application so the profile shows real data.
@@ -576,6 +621,37 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     }
   }, [nextCursor, isLoadingMore, mergePosts]);
 
+  const loadRequests = useCallback(async () => {
+    if (!user?.id) return;
+    setRequestsStatus('loading');
+    setRequestsError('');
+    try {
+      const items = await listConsultations({ scope: 'mentor' });
+      const active = items.filter(
+        (item) => item.status !== 'declined' && item.status !== 'cancelled',
+      );
+      consultationsRef.current = new Map(active.map((item) => [item.id, item]));
+      setRequests(active.map(consultationToRequest));
+      setRequestsStatus('ready');
+    } catch (error: unknown) {
+      setRequestsStatus('error');
+      setRequestsError(
+        error instanceof Error ? error.message : 'Could not load booking requests.',
+      );
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void loadRequests();
+  }, [user?.id, loadRequests]);
+
+  // Keeps the mentor's join buttons in sync with the room window.
+  useEffect(() => {
+    const timer = window.setInterval(() => setMeetingClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // Demo consultations are profile-only videos. Feed videos stay in the feed,
   // so the profile gallery never shows posts that were published to everyone.
   const profileVideos = useMemo<MentorDemoVideo[]>(() => {
@@ -655,33 +731,67 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     return threads.find((t) => t.clientId === activeClientId) || threads[0];
   }, [threads, activeClientId]);
 
-  const handleUpdateRequestStatus = (
+  const handleUpdateRequestStatus = async (
     requestId: string,
     nextStatus: 'Confirmed' | 'Completed',
   ) => {
-    const target = requests.find((r) => r.id === requestId);
-    setRequests((prev) =>
-      prev.map((req) => (req.id === requestId ? { ...req, status: nextStatus } : req)),
-    );
-    if (nextStatus === 'Completed' && target && target.status !== 'Completed') {
-      setAvailableBalance((prev) => prev + target.fee);
-      setPayoutHistory((prev) => [
-        {
-          id: `pay-${Date.now()}`,
-          type: 'session',
-          title: target.topic,
-          subtitle: `${target.clientName} · ${target.durationMinutes} min 1-on-1`,
-          amount: target.fee,
-          date: 'Just now',
-          status: 'Settled',
-        },
-        ...prev,
-      ]);
+    setRequestsError('');
+    try {
+      const updated =
+        nextStatus === 'Confirmed'
+          ? await acceptConsultation(requestId)
+          : await completeConsultation(requestId);
+      consultationsRef.current.set(updated.id, updated);
+
+      if (nextStatus === 'Completed') {
+        setRequests((prev) =>
+          prev.map((req) => (req.id === requestId ? { ...req, status: 'Completed' } : req)),
+        );
+        setAvailableBalance((prev) => prev + updated.price);
+        setPayoutHistory((prev) => [
+          {
+            id: `pay-${Date.now()}`,
+            type: 'session',
+            title: updated.topic,
+            subtitle: `${updated.member.name} · ${updated.durationMinutes} min 1-on-1`,
+            amount: updated.price,
+            date: 'Just now',
+            status: 'Settled',
+          },
+          ...prev,
+        ]);
+      } else {
+        setRequests((prev) =>
+          prev.map((req) =>
+            req.id === requestId
+              ? { ...req, status: 'Confirmed', canJoin: updated.canJoin }
+              : req,
+          ),
+        );
+      }
+    } catch (error: unknown) {
+      setRequestsError(
+        error instanceof Error ? error.message : 'Could not update the booking request.',
+      );
     }
   };
 
-  const handleDeclineRequest = (requestId: string) => {
-    setRequests((prev) => prev.filter((req) => req.id !== requestId));
+  const handleDeclineRequest = async (requestId: string) => {
+    setRequestsError('');
+    try {
+      await declineConsultation(requestId);
+      consultationsRef.current.delete(requestId);
+      setRequests((prev) => prev.filter((req) => req.id !== requestId));
+    } catch (error: unknown) {
+      setRequestsError(
+        error instanceof Error ? error.message : 'Could not decline this request.',
+      );
+    }
+  };
+
+  const handleJoinRequest = (requestId: string) => {
+    const consultation = consultationsRef.current.get(requestId);
+    if (consultation) setMeetingConsultation(consultation);
   };
 
   const openClientMessage = (clientName: string, clientInitials: string, clientRole: string) => {
@@ -1780,84 +1890,123 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   ))}
                 </div>
 
+                {requestsError && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-600 dark:text-rose-300"
+                  >
+                    {requestsError}
+                  </div>
+                )}
+
+                {requestsStatus === 'loading' && requests.length === 0 && (
+                  <div className="rounded-3xl border border-[#0A131A]/15 dark:border-slate-800 bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                    Loading booking requests…
+                  </div>
+                )}
+
+                {requestsStatus === 'ready' && filteredRequests.length === 0 && (
+                  <div className="rounded-3xl border border-[#0A131A]/15 dark:border-slate-800 bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                    No booking requests match this view yet.
+                  </div>
+                )}
+
                 <section className="grid grid-cols-1 md:grid-cols-2 gap-5" aria-label="Client booking requests">
-                  {filteredRequests.map((req) => (
-                    <article
-                      key={req.id}
-                      className="rounded-3xl border border-[#0A131A]/25 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-6 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none flex flex-col justify-between gap-4"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-11 h-11 rounded-2xl bg-lynqq-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
-                              {req.clientInitials}
-                            </span>
-                            <div className="min-w-0">
-                              <h2 className="font-display text-base font-bold text-[#0A131A] dark:text-white truncate">
-                                {req.clientName}
-                              </h2>
-                              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                                {req.clientRole}
-                              </p>
+                  {filteredRequests.map((req) => {
+                    const linked = consultationsRef.current.get(req.id);
+                    const canJoin = linked
+                      ? isJoinWindowOpen(linked, meetingClock)
+                      : req.canJoin;
+                    return (
+                      <article
+                        key={req.id}
+                        className="rounded-3xl border border-[#0A131A]/25 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-6 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none flex flex-col justify-between gap-4"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="w-11 h-11 rounded-2xl bg-lynqq-cta-gradient text-[#0A131A] font-display text-xs font-bold flex items-center justify-center shrink-0">
+                                {req.clientInitials}
+                              </span>
+                              <div className="min-w-0">
+                                <h2 className="font-display text-base font-bold text-[#0A131A] dark:text-white truncate">
+                                  {req.clientName}
+                                </h2>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                  {req.clientRole}
+                                </p>
+                              </div>
                             </div>
+                            <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white tabular-nums">
+                              Rs {req.fee}
+                            </span>
                           </div>
-                          <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white tabular-nums">
-                            Rs {req.fee}
-                          </span>
+
+                          <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            <Clock className="w-3.5 h-3.5 text-[#0070FF] dark:text-[#66B2FF]" aria-hidden="true" />
+                            <span>
+                              {req.slot} · {req.durationMinutes} min · {req.status}
+                            </span>
+                          </div>
+
+                          <p className="mt-2.5 text-sm text-[#0A131A] dark:text-slate-200 leading-relaxed">
+                            {req.topic}
+                          </p>
                         </div>
 
-                        <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                          <Clock className="w-3.5 h-3.5 text-[#0070FF] dark:text-[#66B2FF]" aria-hidden="true" />
-                          <span>
-                            {req.slot} · {req.durationMinutes} min · {req.status}
-                          </span>
-                        </div>
-
-                        <p className="mt-2.5 text-sm text-[#0A131A] dark:text-slate-200 leading-relaxed">
-                          {req.topic}
-                        </p>
-                      </div>
-
-                      <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
-                        {req.status === 'Pending' && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateRequestStatus(req.id, 'Confirmed')}
-                              className="flex-1 min-h-[42px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer"
-                            >
-                              Accept Booking
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeclineRequest(req.id)}
-                              className="min-h-[42px] px-4 rounded-full border border-[#0A131A]/35 dark:border-slate-700 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer"
-                            >
-                              Decline
-                            </button>
-                          </>
-                        )}
-                        {req.status === 'Confirmed' && (
+                        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                          {req.status === 'Pending' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateRequestStatus(req.id, 'Confirmed')}
+                                className="flex-1 min-h-[42px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 cursor-pointer"
+                              >
+                                Accept Booking
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeclineRequest(req.id)}
+                                className="min-h-[42px] px-4 rounded-full border border-[#0A131A]/35 dark:border-slate-700 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                              >
+                                Decline
+                              </button>
+                            </>
+                          )}
+                          {req.status === 'Confirmed' && (
+                            <>
+                              {canJoin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleJoinRequest(req.id)}
+                                  className="flex-1 min-h-[42px] rounded-full bg-[#0070FF] text-white text-xs font-semibold hover:brightness-110 cursor-pointer inline-flex items-center justify-center gap-1.5"
+                                >
+                                  <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                                  Join Room
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateRequestStatus(req.id, 'Completed')}
+                                className="flex-1 min-h-[42px] rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-500/20 cursor-pointer"
+                              >
+                                Mark Completed
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
-                            onClick={() => handleUpdateRequestStatus(req.id, 'Completed')}
-                            className="flex-1 min-h-[42px] rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-500/20 cursor-pointer"
+                            onClick={() =>
+                              openClientMessage(req.clientName, req.clientInitials, req.clientRole)
+                            }
+                            className="min-h-[42px] px-4 rounded-full border border-[#0A131A]/40 dark:border-slate-700 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] transition-colors cursor-pointer"
                           >
-                            Mark Completed
+                            Message
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openClientMessage(req.clientName, req.clientInitials, req.clientRole)
-                          }
-                          className="min-h-[42px] px-4 rounded-full border border-[#0A131A]/40 dark:border-slate-700 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] transition-colors cursor-pointer"
-                        >
-                          Message
-                        </button>
-                      </div>
-                    </article>
-                  ))}
+                        </div>
+                      </article>
+                    );
+                  })}
                 </section>
               </div>
             ) : (
@@ -3989,6 +4138,47 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
           );
         })()
       }
+
+      {meetingConsultation && user?.id && (
+        <MeetingRoom
+          consultation={meetingConsultation}
+          userId={user.id}
+          userName={mentorName}
+          isMentor
+          onClose={() => {
+            setMeetingConsultation(null);
+            void loadRequests();
+          }}
+          onEnded={(updated) => {
+            consultationsRef.current.set(updated.id, updated);
+            setRequests((prev) =>
+              prev.map((req) =>
+                req.id === updated.id
+                  ? { ...req, status: 'Completed', canJoin: false }
+                  : req,
+              ),
+            );
+          }}
+        />
+      )}
+
+      {/* Instant Connect Notifications */}
+      {user?.id && (
+        <InstantConnectNotifications
+          onJoinCall={async (consultationId, roomId, iceServers) => {
+            // Fetch the consultation and open meeting room
+            const consultations = Array.from(consultationsRef.current.values());
+            const consultation = consultations.find(c => c.id === consultationId);
+            if (consultation) {
+              setMeetingConsultation(consultation);
+            } else {
+              // Reload consultations if not found
+              await loadRequests();
+            }
+          }}
+        />
+      )}
+
     </div >
   );
 };

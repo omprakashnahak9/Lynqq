@@ -28,6 +28,9 @@ export interface IUser {
   lockedUntil: Date | null;
   lastLoginAt: Date | null;
   tokenVersion: number;
+  isOnline: boolean;
+  lastSeenAt: Date | null;
+  socketId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -105,6 +108,9 @@ const userSchema = new Schema<IUser>(
     lockedUntil: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },
     tokenVersion: { type: Number, default: 0, min: 0 },
+    isOnline: { type: Boolean, default: false, index: true },
+    lastSeenAt: { type: Date, default: null },
+    socketId: { type: String, default: null, select: false },
   },
   {
     timestamps: true,
@@ -140,6 +146,7 @@ export interface PublicUser {
   location: string | null;
   onboardingCompleted: boolean;
   emailVerified: boolean;
+  isOnline: boolean;
   createdAt: Date;
 }
 
@@ -160,6 +167,7 @@ type PublicUserSource = Pick<
   | 'location'
   | 'onboardingCompleted'
   | 'emailVerified'
+  | 'isOnline'
   | 'createdAt'
 > & { _id: unknown };
 
@@ -181,6 +189,7 @@ export function toPublicUser(user: PublicUserSource): PublicUser {
     location: user.location ?? null,
     onboardingCompleted: user.onboardingCompleted ?? false,
     emailVerified: user.emailVerified,
+    isOnline: user.isOnline ?? false,
     createdAt: user.createdAt,
   };
 }
@@ -196,6 +205,7 @@ export interface PublicProfile {
   persona: string | null;
   industries: string[];
   topics: string[];
+  isOnline: boolean;
   createdAt: Date;
 }
 
@@ -212,6 +222,7 @@ export function toPublicProfile(user: PublicUserSource): PublicProfile {
     persona: user.persona ?? null,
     industries: user.industries ?? [],
     topics: user.topics ?? [],
+    isOnline: user.isOnline ?? false,
     createdAt: user.createdAt,
   };
 }

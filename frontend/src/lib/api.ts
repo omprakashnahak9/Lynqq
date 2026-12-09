@@ -60,6 +60,30 @@ function url(path: string): string {
   return `${API_BASE}${API_PREFIX}${path}`;
 }
 
+/** Absolute URL for a raw fetch (recordings, uploads) outside the JSON client. */
+export function apiUrl(path: string): string {
+  // Cloudinary (or any external storage) returns absolute URLs that must not be
+  // prefixed with the API base.
+  if (/^https?:\/\//i.test(path)) return path;
+  return url(path);
+}
+
+/**
+ * Origin used by Socket.IO. Dev proxies `/socket.io` to the API; production
+ * uses the configured API origin.
+ */
+export function socketBaseUrl(): string {
+  if (API_BASE) {
+    try {
+      return new URL(API_BASE, window.location.origin).origin;
+    } catch {
+      return window.location.origin;
+    }
+  }
+  return window.location.origin;
+}
+
+
 function timeoutSignal(external?: AbortSignal): AbortSignal | undefined {
   if (typeof AbortSignal === 'undefined') return external;
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);

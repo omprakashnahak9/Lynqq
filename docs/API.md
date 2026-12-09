@@ -448,6 +448,49 @@ Comment author, post author, or admin. **Response 204.**
 
 ---
 
+### Consultations (1-on-1 Sessions)
+
+Server-persisted bookings with wallet escrow, a private WebRTC room, automatic recording, and an AI summary. Prices come from the mentor's approved application: 30 minutes is half the hourly rate, 60 minutes is the full rate. The member's wallet is debited when the booking is created and refunded if the mentor declines or the member cancels before the session goes live.
+
+#### `POST /api/v1/consultations`
+**Body** `{ "mentorId": ObjectId, "topic": string (2–160), "durationMinutes": 30|60, "scheduledAt": ISO date }`. The time must be at least 5 minutes in the future and must not overlap an active session for either participant. **Response 201** `{ "data": { "consultation": PublicConsultation } }`.
+
+#### `GET /api/v1/consultations`
+**Query:** `status`, `scope` (`member` | `mentor`). Defaults to the viewer's role scope. **Response** `{ "data": { "consultations": PublicConsultation[] } }`.
+
+#### `GET /api/v1/consultations/:id`
+Participant or admin. **Response** `{ "data": { "consultation": PublicConsultation } }`.
+
+#### `POST /api/v1/consultations/:id/accept`
+Mentor only. Moves a `pending` booking to `accepted`. **Response** `{ "data": { "consultation": PublicConsultation } }`.
+
+#### `POST /api/v1/consultations/:id/decline`
+Mentor only. Refunds the member and marks the booking `declined`.
+
+#### `POST /api/v1/consultations/:id/cancel`
+Participant or admin. Refunds the member while the booking is `pending` or `accepted`. **Body** `{ "reason"?: string }`.
+
+#### `POST /api/v1/consultations/:id/complete`
+Mentor only. Ends a live session, credits the mentor's wallet with the session fee, and stops the recorder.
+
+#### `POST /api/v1/consultations/:id/join`
+Participant only. Opens the WebRTC room during the join window (`MEETING_JOIN_EARLY_MINUTES` before to `MEETING_JOIN_LATE_MINUTES` after), marks the session `in_progress`, and starts the recording agent on the first join. **Response** `{ "data": { "consultation", "roomId", "iceServers", "recorder" } }`.
+
+#### `GET /api/v1/consultations/:id/recording?t=<mediaToken>`
+Participant only. Streams the private local recording with HTTP range support. The short-lived media token is issued inside `PublicConsultation.recording.url`; the long-lived access token is never placed in a media URL.
+
+#### `POST /api/v1/consultations/:id/recording`
+Recording agent only, using a recorder-scoped JWT. Multipart form: `recording` (WebM/MP4), `durationSeconds`, `mimeType`. Stores the full session, marks it `ready`, and queues the Gemini summary.
+
+#### `POST /api/v1/consultations/:id/recording/start`
+Admin only. Re-launches the recording agent for a live session.
+
+**Meeting realtime:** Socket.IO on the same origin, authenticated with the member's access token and `consultationId`, or with a recorder token from the agent. Events: `peers`, `peer-joined`, `peer-left`, `signal` (SDP/ICE), `recording-state`, `stop-recording`, `meeting-ended`.
+
+**Recording & privacy:** the agent joins every call as a read-only participant, composites both feeds to a canvas, and uploads the whole WebM as a backup. Anti-recording measures are deterrence and traceability only: in-room watermarks, a blackout when the tab loses focus, blocked downloads, and participant-scoped playback. Operating-system or hardware screen capture cannot be blocked by a browser.
+
+---
+
 ### Earnings (Mentor)
 
 #### `GET /api/v1/earnings/summary`

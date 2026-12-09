@@ -1,0 +1,198 @@
+import { api, apiUrl } from './api';
+
+export type ConsultationStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled';
+
+export type RecordingStatus = 'none' | 'recording' | 'processing' | 'ready' | 'failed';
+export type SummaryStatus = 'pending' | 'ready' | 'failed' | 'unavailable';
+
+export interface ConsultationParticipant {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface Consultation {
+  id: string;
+  viewerRole: 'member' | 'mentor' | 'admin';
+  topic: string;
+  durationMinutes: 30 | 60;
+  scheduledAt: string;
+  price: number;
+  currency: 'INR';
+  status: ConsultationStatus;
+  member: ConsultationParticipant;
+  mentor: ConsultationParticipant;
+  roomId: string | null;
+  canJoin: boolean;
+  joinOpensAt: string;
+  joinClosesAt: string;
+  recording: {
+    status: RecordingStatus;
+    url: string | null;
+    durationSeconds: number;
+    startedAt: string | null;
+    endedAt: string | null;
+    error: string | null;
+  };
+  summary: {
+    status: SummaryStatus;
+    text: string | null;
+    transcript: string | null;
+    highlights: string[];
+    actionItems: string[];
+    generatedAt: string | null;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IceServerConfig {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface JoinResult {
+  consultation: Consultation;
+  roomId: string;
+  iceServers: IceServerConfig[];
+  recorder: boolean;
+}
+
+export interface BookConsultationInput {
+  mentorId: string;
+  topic: string;
+  durationMinutes: 30 | 60;
+  scheduledAt: Date;
+}
+
+export async function listConsultations(options: {
+  scope?: 'member' | 'mentor';
+  status?: ConsultationStatus;
+} = {}): Promise<Consultation[]> {
+  const params = new URLSearchParams();
+  if (options.scope) params.set('scope', options.scope);
+  if (options.status) params.set('status', options.status);
+  const query = params.toString();
+  const result = await api.get<{ consultations: Consultation[] }>(
+    `/consultations${query ? `?${query}` : ''}`,
+  );
+  return result.consultations;
+}
+
+export async function getConsultation(id: string): Promise<Consultation> {
+  const result = await api.get<{ consultation: Consultation }>(`/consultations/${id}`);
+  return result.consultation;
+}
+
+export async function bookConsultation(input: BookConsultationInput): Promise<Consultation> {
+  const result = await api.post<{ consultation: Consultation }>('/consultations', {
+    mentorId: input.mentorId,
+    topic: input.topic,
+    durationMinutes: input.durationMinutes,
+    scheduledAt: input.scheduledAt.toISOString(),
+  });
+  return result.consultation;
+}
+
+export async function acceptConsultation(id: string): Promise<Consultation> {
+  const result = await api.post<{ consultation: Consultation }>(
+    `/consultations/${id}/accept`,
+  );
+  return result.consultation;
+}
+
+export async function declineConsultation(id: string): Promise<Consultation> {
+  const result = await api.post<{ consultation: Consultation }>(
+    `/consultations/${id}/decline`,
+  );
+  return result.consultation;
+}
+
+export async function cancelConsultation(id: string, reason?: string): Promise<Consultation> {
+  const result = await api.post<{ consultation: Consultation }>(`/consultations/${id}/cancel`, {
+    reason,
+  });
+  return result.consultation;
+}
+
+export async function completeConsultation(id: string): Promise<Consultation> {
+  const result = await api.post<{ consultation: Consultation }>(
+    `/consultations/${id}/complete`,
+  );
+  return result.consultation;
+}
+
+export async function joinConsultation(id: string): Promise<JoinResult> {
+  return api.post<JoinResult>(`/consultations/${id}/join`);
+}
+
+/**
+ * Downloads an authorised recording as a blob. The short-lived media token is
+ * already embedded in `url` by the API, so the long-lived access token never
+ * appears in a media URL.
+ */
+export async function fetchRecordingBlob(url: string): Promise<Blob> {
+  const response = await fetch(apiUrl(url), {
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    throw new Error('Could not load the recording. Please try again.');
+  }
+  return response.blob();
+}
+
+export function formatSessionTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Time to be confirmed';
+  return date.toLocaleString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+/**
+ * Client-side mirror of the server join window, so a button appears as soon as
+ * the room opens without reloading. The server remains the source of truth.
+ */
+export function isJoinWindowOpen(
+  consultation: Pick<Consultation, 'status' | 'canJoin' | 'joinOpensAt' | 'joinClosesAt'>,
+  now: number = Date.now(),
+): boolean {
+  if (consultation.status !== 'accepted' && consultation.status !== 'in_progress') {
+    return false;
+  }
+  const opens = Date.parse(consultation.joinOpensAt);
+  const closes = Date.parse(consultation.joinClosesAt);
+  if (Number.isNaN(opens) || Number.isNaN(closes)) return consultation.canJoin;
+  return now >= opens && now <= closes;
+}
+
+export function consultationStatusLabel(status: ConsultationStatus): string {
+  switch (status) {
+    case 'pending':
+      return 'Awaiting mentor';
+    case 'accepted':
+      return 'Confirmed';
+    case 'in_progress':
+      return 'In progress';
+    case 'completed':
+      return 'Completed';
+    case 'declined':
+      return 'Declined';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return status;
+  }
+}

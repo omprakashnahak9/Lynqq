@@ -1,0 +1,433 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import type { Express } from 'express';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import request from 'supertest';
+
+process.env.NODE_ENV = 'test';
+process.env.ACCESS_TOKEN_SECRET = 'test-secret-that-is-at-least-32-bytes-long!!';
+process.env.COOKIE_SECURE = 'false';
+process.env.COOKIE_SAMESITE = 'lax';
+process.env.BCRYPT_COST = '10';
+process.env.LOG_LEVEL = 'silent';
+process.env.REQUIRE_EMAIL_VERIFICATION = 'false';
+process.env.FRONTEND_URL = 'http://localhost:3000';
+process.env.SMTP_HOST = '';
+process.env.CLOUDINARY_CLOUD_NAME = '';
+process.env.CLOUDINARY_API_KEY = '';
+process.env.CLOUDINARY_API_SECRET = '';
+// Never launch a browser in tests.
+process.env.RECORDER_ENABLED = 'false';
+process.env.MEETING_JOIN_EARLY_MINUTES = '10';
+process.env.MEETING_JOIN_LATE_MINUTES = '20';
+
+let mongod: MongoMemoryServer;
+let app: Express;
+let disconnect: () => Promise<void>;
+
+const password = 'TestPass123';
+let counter = 0;
+function nextEmail(): string {
+  counter += 1;
+  return `consult.${Date.now()}.${counter}@example.com`;
+}
+
+interface Session {
+  agent: ReturnType<typeof request.agent>;
+  email: string;
+  token: string;
+  userId: string;
+}
+
+async function signup(role: 'user' | 'mentor' = 'user'): Promise<Session> {
+  const agent = request.agent(app);
+  const email = nextEmail();
+  const response = await agent
+    .post('/api/v1/auth/signup')
+    .send({ name: 'Consult Tester', email, password, role })
+    .expect(201);
+
+  return {
+    agent,
+    email,
+    token: response.body.data.accessToken as string,
+    userId: response.body.data.user.id as string,
+  };
+}
+
+/** Signup starts as `user`; promote in the database then log in again so the
+ * fresh access token carries the mentor role claim. */
+async function createMentor(): Promise<Session> {
+  const session = await signup();
+  const { User } = await import('../src/models/User.js');
+  await User.updateOne({ _id: session.userId }, { $set: { role: 'mentor' } }).exec();
+
+  const login = await session.agent
+    .post('/api/v1/auth/login')
+    .send({ email: session.email, password })
+    .expect(200);
+
+  return { ...session, token: login.body.data.accessToken as string };
+}
+
+async function publishRate(mentorId: string, hourlyRate = 200): Promise<void> {
+  const { ProfessionalApplication } = await import(
+    '../src/models/ProfessionalApplication.js'
+  );
+  await ProfessionalApplication.create({
+    userId: mentorId,
+    roleTitle: 'Principal Engineer',
+    company: 'LYNQQ',
+    headlineRole: 'Principal Engineer at LYNQQ',
+    sector: 'Product & AI',
+    experienceYears: '8–12 years',
+    hourlyRate,
+    expertise: ['System design'],
+    availabilitySlots: ['Weekday evenings'],
+    portfolioUrl: '',
+    pitch: 'I help teams design reliable distributed systems and grow senior engineers.',
+    documents: [
+      {
+        id: 'gov_id',
+        label: 'Government ID',
+        required: true,
+        fileName: 'id.pdf',
+        fileSize: '10 KB',
+        cloudinaryUrl: 'https://example.com/id.pdf',
+        cloudinaryPublicId: 'test/id',
+        cloudinaryResourceType: 'raw',
+        fileFormat: 'pdf',
+      },
+      {
+        id: 'role_proof',
+        label: 'Proof of role',
+        required: true,
+        fileName: 'role.pdf',
+        fileSize: '10 KB',
+        cloudinaryUrl: 'https://example.com/role.pdf',
+        cloudinaryPublicId: 'test/role',
+        cloudinaryResourceType: 'raw',
+        fileFormat: 'pdf',
+      },
+    ],
+    status: 'Approved',
+    submittedAt: new Date(),
+    reviewedAt: new Date(),
+  });
+}
+
+async function fundWallet(userId: string, balancePaise = 50_000): Promise<void> {
+  const { Wallet } = await import('../src/models/Wallet.js');
+  await Wallet.create({ userId, balancePaise, transactions: [] });
+}
+
+function auth(token: string) {
+  return { Authorization: `Bearer ${token}` };
+}
+
+function scheduledAt(minutesFromNow: number): string {
+  return new Date(Date.now() + minutesFromNow * 60 * 1000).toISOString();
+}
+
+before(async () => {
+  mongod = await MongoMemoryServer.create({ instance: { dbName: 'lynqq-consult-test' } });
+  process.env.DATABASE_URL = mongod.getUri('lynqq-consult-test');
+
+  const database = await import('../src/config/database.js');
+  const { createApp } = await import('../src/app.js');
+
+  await database.connectDatabase(process.env.DATABASE_URL);
+  app = createApp();
+  disconnect = database.disconnectDatabase;
+});
+
+after(async () => {
+  await disconnect();
+  await mongod.stop();
+});
+
+describe('meeting tokens', () => {
+  it('scopes recorder and media tokens to a single room and audience', async () => {
+    const {
+      signRecorderToken,
+      verifyRecorderToken,
+      signMediaToken,
+      verifyMediaToken,
+    } = await import('../src/services/meeting.service.js');
+
+    const recorderToken = await signRecorderToken('room-1');
+    assert.deepEqual(await verifyRecorderToken(recorderToken), {
+      consultationId: 'room-1',
+    });
+    await assert.rejects(() => verifyMediaToken(recorderToken));
+
+    const mediaToken = await signMediaToken('room-1', 'member-1');
+    assert.deepEqual(await verifyMediaToken(mediaToken), {
+      consultationId: 'room-1',
+      userId: 'member-1',
+    });
+    await assert.rejects(() => verifyRecorderToken(mediaToken));
+  });
+});
+
+describe('consultations: lifecycle', () => {
+  it('books a session, holds the fee, and accepts it as the mentor', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Designing a resilient event pipeline',
+        durationMinutes: 30,
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(201);
+
+    const consultation = created.body.data.consultation;
+    assert.equal(consultation.status, 'pending');
+    assert.equal(consultation.price, 100);
+    assert.equal(consultation.mentor.id, mentor.userId);
+
+    const wallet = await request(app)
+      .get('/api/v1/wallet')
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(wallet.body.data.balance, 400);
+
+    const accepted = await request(app)
+      .post(`/api/v1/consultations/${consultation.id}/accept`)
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(accepted.body.data.consultation.status, 'accepted');
+
+    // The member cannot accept their own booking.
+    await request(app)
+      .post(`/api/v1/consultations/${consultation.id}/accept`)
+      .set(auth(member.token))
+      .expect(403);
+  });
+
+  it('only lets participants read a session', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    const stranger = await signup();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Positioning for a first fundraise',
+        durationMinutes: 30,
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(201);
+
+    const id = created.body.data.consultation.id;
+    await request(app).get(`/api/v1/consultations/${id}`).set(auth(member.token)).expect(200);
+    await request(app).get(`/api/v1/consultations/${id}`).set(auth(mentor.token)).expect(200);
+    await request(app).get(`/api/v1/consultations/${id}`).set(auth(stranger.token)).expect(403);
+  });
+
+  it('joins the room, credits the mentor, and resolves the summary', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Scaling a design system',
+        durationMinutes: 30,
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id;
+
+    await request(app)
+      .post(`/api/v1/consultations/${id}/accept`)
+      .set(auth(mentor.token))
+      .expect(200);
+
+    const joined = await request(app)
+      .post(`/api/v1/consultations/${id}/join`)
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(joined.body.data.consultation.status, 'in_progress');
+    assert.ok(Array.isArray(joined.body.data.iceServers));
+    assert.equal(typeof joined.body.data.roomId, 'string');
+
+    const completed = await request(app)
+      .post(`/api/v1/consultations/${id}/complete`)
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(completed.body.data.consultation.status, 'completed');
+    // No recording exists in the test, so the summary is resolved immediately.
+    assert.equal(completed.body.data.consultation.summary.status, 'unavailable');
+
+    const { Wallet } = await import('../src/models/Wallet.js');
+    const mentorWallet = await Wallet.findOne({ userId: mentor.userId }).lean();
+    const earning = mentorWallet?.transactions.find(
+      (transaction) => transaction.reference === `consultation:${id}:earning`,
+    );
+    assert.ok(earning, 'mentor earning transaction exists');
+    assert.equal(earning?.amountPaise, 10_000);
+  });
+
+  it('refunds the member when the mentor declines', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Hiring your first designer',
+        durationMinutes: 30,
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id;
+
+    await request(app)
+      .post(`/api/v1/consultations/${id}/decline`)
+      .set(auth(mentor.token))
+      .expect(200);
+
+    const wallet = await request(app)
+      .get('/api/v1/wallet')
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(wallet.body.data.balance, 500);
+
+    // Declining twice stays idempotent and never double-refunds.
+    await request(app)
+      .post(`/api/v1/consultations/${id}/decline`)
+      .set(auth(mentor.token))
+      .expect(200);
+    const afterSecond = await request(app)
+      .get('/api/v1/wallet')
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(afterSecond.body.data.balance, 500);
+  });
+
+  it('refunds the member when they cancel before the session starts', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Preparing for a staff interview',
+        durationMinutes: 30,
+        scheduledAt: scheduledAt(30),
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id;
+
+    const cancelled = await request(app)
+      .post(`/api/v1/consultations/${id}/cancel`)
+      .set(auth(member.token))
+      .send({ reason: 'Schedule changed' })
+      .expect(200);
+    assert.equal(cancelled.body.data.consultation.status, 'cancelled');
+
+    const wallet = await request(app)
+      .get('/api/v1/wallet')
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(wallet.body.data.balance, 500);
+  });
+
+  it('rejects overlapping bookings for the same mentor', async () => {
+    const member = await signup();
+    const otherMember = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+    await fundWallet(otherMember.userId);
+
+    const slot = scheduledAt(60);
+    await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'First booking',
+        durationMinutes: 60,
+        scheduledAt: slot,
+      })
+      .expect(201);
+
+    const conflict = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(otherMember.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Second booking',
+        durationMinutes: 30,
+        scheduledAt: slot,
+      })
+      .expect(409);
+    assert.equal(conflict.body.error.code, 'CONFLICT');
+  });
+
+  it('rejects booking without an approved mentor rate', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await fundWallet(member.userId);
+
+    const response = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Unpriced session',
+        durationMinutes: 30,
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(422);
+    assert.equal(response.body.error.code, 'VALIDATION_ERROR');
+  });
+
+  it('rejects joining before the mentor accepts', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Pending session',
+        durationMinutes: 30,
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(201);
+
+    await request(app)
+      .post(`/api/v1/consultations/${created.body.data.consultation.id}/join`)
+      .set(auth(member.token))
+      .expect(409);
+  });
+});

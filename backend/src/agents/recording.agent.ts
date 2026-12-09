@@ -1,0 +1,151 @@
+import { chromium, type Browser } from 'playwright-core';
+import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
+import { Consultation } from '../models/Consultation.js';
+import { failRecording, markRecordingStarted } from '../services/consultation.service.js';
+import { signRecorderToken } from '../services/meeting.service.js';
+import { AppError } from '../utils/AppError.js';
+
+const RUNNING = new Map<string, Browser>();
+
+function recorderUrl(consultationId: string, token: string): string {
+  const base = (env.RECORDER_URL_BASE ?? env.FRONTEND_URL).replace(/\/+$/, '');
+  const params = new URLSearchParams({ consultationId, token });
+  // The token lives in the hash so it never reaches an HTTP access log.
+  return `${base}/recorder#${params.toString()}`;
+}
+
+async function launchBrowser(): Promise<Browser> {
+  const commonArgs = [
+    '--autoplay-policy=no-user-gesture-required',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--no-sandbox',
+  ];
+
+  if (env.RECORDER_BROWSER_EXECUTABLE) {
+    return chromium.launch({
+      executablePath: env.RECORDER_BROWSER_EXECUTABLE,
+      headless: true,
+      args: commonArgs,
+    });
+  }
+
+  const channels = env.RECORDER_BROWSER_CHANNEL
+    ? [env.RECORDER_BROWSER_CHANNEL]
+    : ['chrome', 'msedge'];
+
+  for (const channel of channels) {
+    try {
+      return await chromium.launch({ channel, headless: true, args: commonArgs });
+    } catch (error) {
+      logger.warn({ channel, err: error }, 'Recorder browser channel unavailable');
+    }
+  }
+
+  // Last resort: a Chromium bundled with Playwright, if one is installed.
+  return chromium.launch({ headless: true, args: commonArgs });
+}
+
+/**
+ * Launches the headless recording agent for one consultation. The agent joins
+ * the WebRTC room as a read-only participant, captures the composite feed and
+ * uploads the finished WebM with its short-lived recorder token.
+ */
+export async function startRecordingAgent(
+  consultationId: string,
+  options: { force?: boolean } = {},
+): Promise<boolean> {
+  if (!env.RECORDER_ENABLED) return false;
+
+  const existing = RUNNING.get(consultationId);
+  if (existing) return true;
+
+  const consultation = await Consultation.findById(consultationId).select(
+    'status recording.status',
+  );
+  if (!consultation) throw AppError.notFound('Session not found.');
+  if (!['accepted', 'in_progress'].includes(consultation.status)) {
+    throw AppError.conflict('The recorder can only join an accepted or live session.');
+  }
+  if (consultation.recording.status === 'ready' && !options.force) return false;
+
+  let browser: Browser | null = null;
+  try {
+    const token = await signRecorderToken(consultationId);
+    browser = await launchBrowser();
+    RUNNING.set(consultationId, browser);
+
+    const context = await browser.newContext({
+      permissions: [],
+      acceptDownloads: false,
+    });
+    const page = await context.newPage();
+    page.on('console', (message) => {
+      if (message.type() === 'error') {
+        logger.warn(
+          { consultationId, text: message.text().slice(0, 400) },
+          'Recorder page console error',
+        );
+      }
+    });
+    page.on('pageerror', (error) => {
+      logger.warn({ consultationId, err: error }, 'Recorder page crashed');
+    });
+
+    await markRecordingStarted(consultationId);
+    await page.goto(recorderUrl(consultationId, token), {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
+
+    // A synthetic gesture unlocks autoplay and the Web Audio context in
+    // headless Chromium, which has no real user input.
+    await page.mouse.click(20, 20).catch(() => undefined);
+
+    const finished = page.waitForFunction(
+      () => (window as unknown as { __LYNQQ_RECORDER_DONE__?: boolean }).__LYNQQ_RECORDER_DONE__ === true,
+      undefined,
+      { timeout: (env.RECORDER_MAX_MINUTES + 3) * 60_000 },
+    );
+
+    void finished
+      .catch(() => {
+        logger.warn({ consultationId }, 'Recorder did not finish cleanly');
+      })
+      .finally(async () => {
+        await browser?.close().catch(() => undefined);
+        RUNNING.delete(consultationId);
+
+        const latest = await Consultation.findById(consultationId)
+          .select('recording.status')
+          .lean<{ recording: { status: string } } | null>();
+        if (latest?.recording.status === 'recording') {
+          await failRecording(
+            consultationId,
+            'The recording agent finished without uploading a recording.',
+          );
+        }
+      });
+
+    logger.info({ consultationId }, 'Recording agent started');
+    return true;
+  } catch (error) {
+    RUNNING.delete(consultationId);
+    await browser?.close().catch(() => undefined);
+    await failRecording(
+      consultationId,
+      error instanceof Error ? error.message : 'Could not start the recording agent.',
+    );
+    logger.error({ err: error, consultationId }, 'Could not start recording agent');
+    return false;
+  }
+}
+
+/** Forcefully closes the agent (does not upload a partial recording). */
+export async function stopRecordingAgent(consultationId: string): Promise<void> {
+  const browser = RUNNING.get(consultationId);
+  if (!browser) return;
+  RUNNING.delete(consultationId);
+  await browser.close().catch(() => undefined);
+}

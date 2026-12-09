@@ -19,6 +19,7 @@ export interface Mentor {
   verified: boolean;
   postCount: number;
   joinedAt: string | null;
+  isOnline: boolean;
 }
 
 export async function fetchMentors(): Promise<Mentor[]> {
@@ -57,5 +58,6 @@ export function mentorToExpert(mentor: Mentor): Expert {
     avatarUrl: mentor.avatarUrl,
     experienceYears: mentor.experienceYears,
     postCount: mentor.postCount,
+    isOnline: mentor.isOnline,
   };
 }

@@ -1,0 +1,518 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { io, type Socket } from 'socket.io-client';
+import { getAccessToken, socketBaseUrl } from '../lib/api';
+import {
+  completeConsultation,
+  consultationStatusLabel,
+  joinConsultation,
+  type Consultation,
+  type IceServerConfig,
+} from '../lib/consultations';
+import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff } from 'lucide-react';
+
+interface MeetingRoomProps {
+  consultation: Consultation;
+  userId: string;
+  userName: string;
+  isMentor: boolean;
+  onClose: () => void;
+  onEnded?: (consultation: Consultation) => void;
+}
+
+interface PeerInfo {
+  socketId: string;
+  kind: 'user' | 'recorder';
+  name: string;
+}
+
+interface SignalMessage {
+  from: string;
+  description: RTCSessionDescriptionInit | null;
+  candidate: RTCIceCandidateInit | null;
+}
+
+interface PeerConnectionState {
+  pc: RTCPeerConnection;
+  pendingCandidates: RTCIceCandidateInit[];
+}
+
+const FALLBACK_ICE: IceServerConfig[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+
+export function MeetingRoom({
+  consultation: initialConsultation,
+  userId,
+  userName,
+  isMentor,
+  onClose,
+  onEnded,
+}: MeetingRoomProps) {
+  const [consultation, setConsultation] = useState(initialConsultation);
+  const [status, setStatus] = useState<'connecting' | 'live' | 'ended' | 'error'>('connecting');
+  const [error, setError] = useState('');
+  const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [recordingState, setRecordingState] = useState<string>(
+    initialConsultation.recording.status,
+  );
+  const [muted, setMuted] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
+  const [blackout, setBlackout] = useState(false);
+  const [clock, setClock] = useState(() => new Date().toLocaleTimeString());
+
+  const socketRef = useRef<Socket | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const connectionsRef = useRef<Map<string, PeerConnectionState>>(new Map());
+  const iceRef = useRef<IceServerConfig[]>(FALLBACK_ICE);
+  const startedRef = useRef(false);
+
+  const cleanup = useCallback(() => {
+    connectionsRef.current.forEach(({ pc }) => pc.close());
+    connectionsRef.current.clear();
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+    localStreamRef.current?.getTracks().forEach((track) => track.stop());
+    localStreamRef.current = null;
+  }, []);
+
+  const attachLocalStream = useCallback((stream: MediaStream) => {
+    localStreamRef.current = stream;
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = stream;
+    }
+  }, []);
+
+  const closePeer = useCallback((socketId: string) => {
+    const entry = connectionsRef.current.get(socketId);
+    if (entry) {
+      entry.pc.close();
+      connectionsRef.current.delete(socketId);
+    }
+    setRemoteStreams((current) => {
+      if (!(socketId in current)) return current;
+      const next = { ...current };
+      delete next[socketId];
+      return next;
+    });
+    setPeers((current) => current.filter((peer) => peer.socketId !== socketId));
+  }, []);
+
+  const ensurePeer = useCallback(
+    (peerId: string): PeerConnectionState => {
+      const existing = connectionsRef.current.get(peerId);
+      if (existing) return existing;
+
+      const pc = new RTCPeerConnection({ iceServers: iceRef.current });
+      const entry: PeerConnectionState = { pc, pendingCandidates: [] };
+      connectionsRef.current.set(peerId, entry);
+
+      localStreamRef.current?.getTracks().forEach((track) => {
+        pc.addTrack(track, localStreamRef.current!);
+      });
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          socketRef.current?.emit('signal', { to: peerId, candidate: event.candidate });
+        }
+      };
+      pc.ontrack = (event) => {
+        const [stream] = event.streams;
+        if (stream) {
+          setRemoteStreams((current) => ({ ...current, [peerId]: stream }));
+        }
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          closePeer(peerId);
+        }
+      };
+
+      return entry;
+    },
+    [closePeer],
+  );
+
+  const makeOffer = useCallback(
+    async (peerId: string) => {
+      const entry = ensurePeer(peerId);
+      try {
+        const offer = await entry.pc.createOffer();
+        await entry.pc.setLocalDescription(offer);
+        socketRef.current?.emit('signal', { to: peerId, description: offer });
+      } catch (caught) {
+        console.warn('Could not create WebRTC offer', caught);
+      }
+    },
+    [ensurePeer],
+  );
+
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+
+    let cancelled = false;
+
+    const run = async () => {
+      try {
+        const joined = await joinConsultation(initialConsultation.id);
+        if (cancelled) return;
+        iceRef.current = joined.iceServers.length > 0 ? joined.iceServers : FALLBACK_ICE;
+        setConsultation(joined.consultation);
+        setRecordingState(joined.consultation.recording.status);
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: {
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            frameRate: { ideal: 24, max: 30 },
+          },
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        attachLocalStream(stream);
+
+        const token = getAccessToken();
+        if (!token) throw new Error('Your session expired. Please sign in again.');
+
+        const socket = io(socketBaseUrl(), {
+          auth: { token, kind: 'user', consultationId: initialConsultation.id },
+          transports: ['websocket', 'polling'],
+          reconnectionAttempts: 3,
+          timeout: 15_000,
+        });
+        socketRef.current = socket;
+
+        socket.on('connect', () => setStatus('live'));
+        socket.on('connect_error', (socketError) => {
+          setError(socketError.message || 'Could not join the meeting room.');
+          setStatus('error');
+        });
+
+        socket.on('peers', ({ peers: list }: { peers: PeerInfo[] }) => {
+          setPeers(list.filter((peer) => peer.kind === 'user'));
+          for (const peer of list) {
+            void makeOffer(peer.socketId);
+          }
+        });
+
+        socket.on('peer-joined', (peer: PeerInfo) => {
+          if (peer.kind === 'user') {
+            setPeers((current) =>
+              current.some((item) => item.socketId === peer.socketId)
+                ? current
+                : [...current, peer],
+            );
+          }
+        });
+
+        socket.on('peer-left', ({ socketId }: { socketId: string }) => closePeer(socketId));
+
+        socket.on('signal', async (message: SignalMessage) => {
+          const entry = ensurePeer(message.from);
+          try {
+            if (message.description) {
+              await entry.pc.setRemoteDescription(message.description);
+              for (const candidate of entry.pendingCandidates.splice(0)) {
+                await entry.pc.addIceCandidate(candidate).catch(() => undefined);
+              }
+              if (message.description.type === 'offer') {
+                const answer = await entry.pc.createAnswer();
+                await entry.pc.setLocalDescription(answer);
+                socket.emit('signal', { to: message.from, description: answer });
+              }
+            }
+            if (message.candidate) {
+              if (entry.pc.remoteDescription) {
+                await entry.pc.addIceCandidate(message.candidate).catch(() => undefined);
+              } else {
+                entry.pendingCandidates.push(message.candidate);
+              }
+            }
+          } catch (caught) {
+            console.warn('WebRTC signal failed', caught);
+          }
+        });
+
+        socket.on('recording-state', ({ status: recordingStatus }: { status: string }) => {
+          setRecordingState(recordingStatus);
+        });
+
+        socket.on('meeting-ended', () => {
+          setStatus('ended');
+          cleanup();
+        });
+
+        socket.on('disconnect', () => {
+          if (!cancelled) setStatus((current) => (current === 'ended' ? current : 'error'));
+        });
+      } catch (caught) {
+        if (cancelled) return;
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'Could not start the meeting. Check your camera and microphone permissions.',
+        );
+        setStatus('error');
+      }
+    };
+
+    void run();
+
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
+  }, [attachLocalStream, cleanup, closePeer, ensurePeer, initialConsultation.id, makeOffer]);
+
+  // Deterrence: hide the call the moment the tab loses focus, so casual screen
+  // capture does not capture the room. OS-level capture cannot be blocked.
+  useEffect(() => {
+    const hide = () => setBlackout(true);
+    const show = () => setBlackout(false);
+    const onVisibility = () => setBlackout(document.visibilityState === 'hidden');
+    window.addEventListener('blur', hide);
+    window.addEventListener('focus', show);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', hide);
+      window.removeEventListener('focus', show);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setClock(new Date().toLocaleTimeString()),
+      30_000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const toggleMute = () => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    const next = !muted;
+    stream.getAudioTracks().forEach((track) => {
+      track.enabled = !next;
+    });
+    setMuted(next);
+  };
+
+  const toggleCamera = () => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    const next = !cameraOff;
+    stream.getVideoTracks().forEach((track) => {
+      track.enabled = !next;
+    });
+    setCameraOff(next);
+  };
+
+  const handleLeave = async () => {
+    if (isMentor) {
+      try {
+        const updated = await completeConsultation(consultation.id);
+        onEnded?.(updated);
+      } catch (caught) {
+        setError(
+          caught instanceof Error ? caught.message : 'Could not wrap up the session cleanly.',
+        );
+      }
+    }
+    cleanup();
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex flex-col bg-[#030408] text-white"
+      onContextMenu={(event) => event.preventDefault()}
+    >
+      {blackout && (
+        <div className="absolute inset-0 z-[90] flex flex-col items-center justify-center gap-3 bg-black px-8 text-center">
+          <ShieldCheck className="h-10 w-10 text-[#73EBFF]" aria-hidden="true" />
+          <p className="font-display text-lg font-bold">Session hidden</p>
+          <p className="max-w-sm text-sm text-white/60">
+            This private session is watermarked and monitored. Return to this tab to continue.
+          </p>
+        </div>
+      )}
+
+      {status === 'ended' && (
+        <div className="absolute inset-0 z-[95] flex flex-col items-center justify-center gap-3 bg-black/95 px-8 text-center">
+          <p className="font-display text-lg font-bold">Session ended</p>
+          <p className="max-w-sm text-sm text-white/60">
+            The recording will be saved privately. The summary appears on your session card when
+            it is ready.
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-2 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-xs font-bold text-[#0A131A] hover:bg-white/90 cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      )}
+
+      <header className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="truncate font-display text-sm font-bold sm:text-base">
+            {consultation.topic}
+          </h1>
+          <p className="truncate text-xs text-white/55">
+            {consultation.mentor.name} · {consultation.durationMinutes} min ·{' '}
+            {consultationStatusLabel(consultation.status)}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${
+              recordingState === 'recording'
+                ? 'bg-rose-500/15 text-rose-300'
+                : 'bg-white/10 text-white/70'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                recordingState === 'recording' ? 'animate-pulse bg-rose-400' : 'bg-white/50'
+              }`}
+            />
+            {recordingState === 'recording'
+              ? 'Recording'
+              : recordingState === 'processing'
+                ? 'Saving recording'
+                : 'Secure room'}
+          </span>
+          <span className="hidden rounded-full bg-white/5 px-3 py-1 text-[11px] text-white/60 sm:inline">
+            {clock}
+          </span>
+        </div>
+      </header>
+
+      <main className="relative flex-1 overflow-hidden p-3 sm:p-4">
+        <div className="grid h-full gap-3 sm:grid-cols-2">
+          <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black">
+            <video
+              ref={(element) => {
+                localVideoRef.current = element;
+                if (element && localStreamRef.current) {
+                  element.srcObject = localStreamRef.current;
+                }
+              }}
+              autoPlay
+              muted
+              playsInline
+              className="h-full w-full object-cover"
+            />
+            <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium">
+              {userName} (you)
+            </span>
+            {cameraOff && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-sm text-white/60">
+                Camera off
+              </div>
+            )}
+          </div>
+
+          {peers.length === 0 && (
+            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-6 text-center">
+              <span className="text-sm font-semibold text-white/80">
+                {status === 'connecting' ? 'Connecting to the secure room…' : 'Waiting for the other participant'}
+              </span>
+              <span className="text-xs text-white/50">
+                The automatic recording agent joins when the call begins.
+              </span>
+            </div>
+          )}
+
+          {peers.map((peer) => {
+            const stream = remoteStreams[peer.socketId];
+            return (
+              <div
+                key={peer.socketId}
+                className="relative overflow-hidden rounded-2xl border border-white/10 bg-black"
+              >
+                {stream ? (
+                  <video
+                    autoPlay
+                    playsInline
+                    ref={(element) => {
+                      if (element && element.srcObject !== stream) {
+                        element.srcObject = stream;
+                        void element.play().catch(() => undefined);
+                      }
+                    }}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full min-h-40 items-center justify-center text-xs text-white/50">
+                    Connecting video…
+                  </div>
+                )}
+                <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium">
+                  {peer.name}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Deterrence watermark: carries the participant id and a timestamp. */}
+        <div className="pointer-events-none absolute inset-0 flex items-end justify-end p-5">
+          <span className="rotate-[-12deg] text-[10px] font-semibold tracking-widest text-white/25">
+            LYNQQ · {userId.slice(-6)} · {clock}
+          </span>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="absolute inset-x-4 bottom-4 rounded-2xl border border-rose-500/30 bg-rose-500/15 px-4 py-3 text-xs text-rose-100"
+          >
+            {error}
+          </div>
+        )}
+      </main>
+
+      <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-white/10 px-4 py-4 pb-safe">
+        <button
+          type="button"
+          onClick={toggleMute}
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 text-xs font-semibold hover:bg-white/10"
+        >
+          {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          {muted ? 'Unmute' : 'Mute'}
+        </button>
+        <button
+          type="button"
+          onClick={toggleCamera}
+          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 text-xs font-semibold hover:bg-white/10"
+        >
+          {cameraOff ? <VideoOff className="h-4 w-4" /> : <Video className="h-4 w-4" />}
+          {cameraOff ? 'Start video' : 'Stop video'}
+        </button>
+        <button
+          type="button"
+          onClick={() => void handleLeave()}
+          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-rose-500 px-5 text-xs font-bold text-white hover:bg-rose-600"
+        >
+          <PhoneOff className="h-4 w-4" />
+          {isMentor ? 'End & wrap up' : 'Leave session'}
+        </button>
+      </footer>
+
+      <p className="px-4 pb-3 text-center text-[10px] leading-relaxed text-white/35">
+        This session is recorded by the LYNQQ agent for both participants and is watermarked with
+        your account id. Screen recording or sharing is not permitted.
+      </p>
+    </div>
+  );
+}

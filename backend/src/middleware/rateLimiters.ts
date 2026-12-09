@@ -81,3 +81,15 @@ export const interactionLimiter = limiter({
   windowMs: 5 * 60 * 1000,
   limit: dev(120, 1200),
 });
+
+/** Booking, accepting, joining and finishing sessions. */
+export const consultationLimiter = limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: dev(60, 600),
+});
+
+/** Recording-agent uploads: one or two per session, never abusive. */
+export const recordingLimiter = limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: dev(10, 100),
+});

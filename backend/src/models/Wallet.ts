@@ -1,6 +1,6 @@
 import mongoose, { Schema, type Model, type Types } from 'mongoose';
 
-export type WalletTransactionType = 'topup' | 'session';
+export type WalletTransactionType = 'topup' | 'session' | 'refund' | 'earning';
 export type WalletTransactionStatus = 'Completed' | 'Pending';
 
 export interface IWalletTransaction {
@@ -27,7 +27,7 @@ const walletTransactionSchema = new Schema<IWalletTransaction>(
   {
     type: {
       type: String,
-      enum: ['topup', 'session'],
+      enum: ['topup', 'session', 'refund', 'earning'],
       required: true,
     },
     title: {
@@ -65,8 +65,9 @@ const walletTransactionSchema = new Schema<IWalletTransaction>(
   },
 );
 
-// Sparse keeps session spends (which have no reference) out of the index while
-// guaranteeing a Razorpay payment can only ever be credited to one wallet.
+// Sparse keeps legacy transactions without a reference out of the index while
+// guaranteeing a Razorpay payment, booking debit, refund or mentor earning can
+// only ever be applied to one wallet.
 walletTransactionSchema.index({ reference: 1 }, { unique: true, sparse: true });
 
 const walletSchema = new Schema<IWallet>(

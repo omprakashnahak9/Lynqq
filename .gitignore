@@ -9,6 +9,9 @@ coverage/
 .env*
 !.env.example
 
+# Local session recordings (private, never commit)
+backend/storage/
+
 # Kiro IDE configuration
 .kiro/
 

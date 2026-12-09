@@ -19,6 +19,9 @@ declare global {
         role: UserRole;
         tokenVersion: number;
       };
+      recorder?: {
+        consultationId: string;
+      };
     }
   }
 }

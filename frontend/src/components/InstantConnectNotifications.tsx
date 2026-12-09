@@ -1,0 +1,98 @@
+import React from 'react';
+import { Video, X, Check } from 'lucide-react';
+import { usePresenceSocket } from '../hooks/usePresenceSocket';
+import { acceptConsultation, joinConsultation, getConsultation } from '../lib/consultations';
+
+interface InstantConnectNotificationsProps {
+  onJoinCall: (consultationId: string, roomId: string, iceServers: any[]) => void;
+}
+
+export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotificationsProps) {
+  const {
+    instantConnectNotifications,
+    acceptInstantConnect,
+    declineInstantConnect,
+    clearNotification,
+  } = usePresenceSocket();
+
+  const handleAccept = async (notification: any) => {
+    try {
+      const consultationId = notification.consultationId;
+
+      // Send acceptance through socket
+      acceptInstantConnect(notification.requestId, notification.from.id);
+
+      // Fetch the consultation details
+      const consultation = await getConsultation(consultationId);
+
+      // Accept the consultation
+      await acceptConsultation(consultationId);
+
+      // Join the meeting
+      const joinData = await joinConsultation(consultationId);
+
+      // Notify parent to open meeting room
+      onJoinCall(consultationId, joinData.roomId, joinData.iceServers);
+
+      clearNotification(notification.requestId);
+    } catch (error) {
+      console.error('Failed to accept instant connect:', error);
+      alert('Failed to start meeting. Please try again.');
+    }
+  };
+
+  const handleDecline = (notification: any) => {
+    declineInstantConnect(notification.requestId, notification.from.id);
+  };
+
+  if (instantConnectNotifications.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="fixed top-20 right-6 z-50 space-y-3 max-w-sm">
+      {instantConnectNotifications.map((notification) => (
+        <div
+          key={notification.requestId}
+          className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl border-2 border-green-500 p-4 animate-in slide-in-from-right"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
+              <Video className="w-5 h-5 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="font-bold text-slate-900 dark:text-white truncate">
+                  {notification.from.name}
+                </h3>
+                <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse flex-shrink-0" />
+              </div>
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+                wants to connect instantly
+              </p>
+              <p className="text-sm text-slate-700 dark:text-slate-300 mt-2 font-medium">
+                Instant consultation request
+              </p>
+              <div className="flex items-center gap-2 mt-3">
+                <button
+                  onClick={() => handleAccept(notification)}
+                  className="flex-1 px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  Accept
+                </button>
+                <button
+                  onClick={() => handleDecline(notification)}
+                  className="flex-1 px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-300 text-sm font-medium transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <X className="w-4 h-4" />
+                  Decline
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

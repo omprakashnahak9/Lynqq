@@ -197,18 +197,39 @@ export async function verifyTopUp(
   return toPublicWallet(updated);
 }
 
-/** Debits a session fee. The balance guard keeps the wallet from going negative. */
-export async function spendFromWallet(
+function isDuplicateKey(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: number }).code === 11000
+  );
+}
+
+async function hasReference(userId: string, reference: string): Promise<boolean> {
+  const existing = await Wallet.exists({ userId, 'transactions.reference': reference });
+  return Boolean(existing);
+}
+
+/**
+ * Debits a wallet atomically. Passing a reference makes the debit idempotent, so
+ * a retried booking request can never charge the member twice.
+ */
+export async function debitWallet(
   userId: string,
-  amountRupees: number,
+  amountPaise: number,
   title: string,
+  options: { reference?: string; type?: WalletTransactionType } = {},
 ): Promise<PublicWallet> {
-  const amountPaise = Math.round(amountRupees * 100);
-  if (amountPaise < 100) {
+  if (!Number.isInteger(amountPaise) || amountPaise < 100) {
     throw AppError.validation('Session price must be at least Rs 1.');
   }
 
   const wallet = await findOrCreateWallet(userId);
+
+  if (options.reference && (await hasReference(userId, options.reference))) {
+    return toPublicWallet(wallet);
+  }
+
   if (wallet.balancePaise < amountPaise) {
     throw AppError.conflict('Insufficient wallet balance.', {
       balance: toRupees(wallet.balancePaise),
@@ -217,35 +238,107 @@ export async function spendFromWallet(
     });
   }
 
-  const updated = await Wallet.findOneAndUpdate(
-    {
-      _id: wallet._id,
-      balancePaise: { $gte: amountPaise },
-    },
-    {
-      $inc: { balancePaise: -amountPaise },
-      $push: {
-        transactions: {
-          type: 'session',
-          title,
-          amountPaise,
-          status: 'Completed',
-          createdAt: new Date(),
+  try {
+    const updated = await Wallet.findOneAndUpdate(
+      {
+        _id: wallet._id,
+        balancePaise: { $gte: amountPaise },
+        ...(options.reference
+          ? { 'transactions.reference': { $ne: options.reference } }
+          : {}),
+      },
+      {
+        $inc: { balancePaise: -amountPaise },
+        $push: {
+          transactions: {
+            type: options.type ?? 'session',
+            title,
+            amountPaise,
+            status: 'Completed',
+            ...(options.reference ? { reference: options.reference } : {}),
+            createdAt: new Date(),
+          },
         },
       },
-    },
-    { new: true },
-  );
+      { new: true },
+    );
 
-  if (!updated) {
-    const fresh = await Wallet.findOne({ _id: wallet._id });
-    const balance = fresh ? toRupees(fresh.balancePaise) : 0;
-    throw AppError.conflict('Insufficient wallet balance.', {
-      balance,
-      required: toRupees(amountPaise),
-      shortfall: Math.max(0, toRupees(amountPaise) - balance),
-    });
+    if (updated) return toPublicWallet(updated);
+  } catch (error) {
+    if (isDuplicateKey(error) && options.reference) {
+      return getWallet(userId);
+    }
+    throw error;
   }
 
-  return toPublicWallet(updated);
+  const fresh = await Wallet.findOne({ _id: wallet._id });
+  if (options.reference && (await hasReference(userId, options.reference))) {
+    return getWallet(userId);
+  }
+  const balance = fresh ? toRupees(fresh.balancePaise) : 0;
+  throw AppError.conflict('Insufficient wallet balance.', {
+    balance,
+    required: toRupees(amountPaise),
+    shortfall: Math.max(0, toRupees(amountPaise) - balance),
+  });
+}
+
+/**
+ * Credits a wallet atomically. A reference makes the credit idempotent so a
+ * retried refund or mentor earning is applied exactly once.
+ */
+export async function creditWallet(
+  userId: string,
+  amountPaise: number,
+  title: string,
+  options: { reference: string; type?: WalletTransactionType },
+): Promise<PublicWallet> {
+  if (!Number.isInteger(amountPaise) || amountPaise < 1) {
+    throw AppError.validation('Credit amount must be at least 1 paisa.');
+  }
+
+  const wallet = await findOrCreateWallet(userId);
+  if (await hasReference(userId, options.reference)) {
+    return toPublicWallet(wallet);
+  }
+
+  try {
+    const updated = await Wallet.findOneAndUpdate(
+      {
+        _id: wallet._id,
+        'transactions.reference': { $ne: options.reference },
+      },
+      {
+        $inc: { balancePaise: amountPaise },
+        $push: {
+          transactions: {
+            type: options.type ?? 'refund',
+            title,
+            amountPaise,
+            status: 'Completed',
+            reference: options.reference,
+            createdAt: new Date(),
+          },
+        },
+      },
+      { new: true },
+    );
+
+    if (updated) return toPublicWallet(updated);
+    return getWallet(userId);
+  } catch (error) {
+    if (isDuplicateKey(error)) {
+      return getWallet(userId);
+    }
+    throw error;
+  }
+}
+
+/** Debits a session fee. The balance guard keeps the wallet from going negative. */
+export async function spendFromWallet(
+  userId: string,
+  amountRupees: number,
+  title: string,
+): Promise<PublicWallet> {
+  return debitWallet(userId, Math.round(amountRupees * 100), title, { type: 'session' });
 }

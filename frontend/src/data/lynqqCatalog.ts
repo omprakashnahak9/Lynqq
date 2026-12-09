@@ -27,6 +27,8 @@ export interface Expert {
   bio: string;
   expertise: string[];
   availableSlots: string[];
+  isOnline?: boolean;
+  photoUrl?: string | null;
 }
 
 export interface PostComment {

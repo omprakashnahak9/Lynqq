@@ -70,6 +70,36 @@ const envSchema = z
     RAZORPAY_KEY_ID: z.string().trim().optional(),
     RAZORPAY_KEY_SECRET: z.string().trim().optional(),
 
+    // WebRTC meetings. MEETING_TOKEN_SECRET signs short-lived recorder tokens;
+    // it falls back to ACCESS_TOKEN_SECRET when unset.
+    MEETING_TOKEN_SECRET: z.string().min(32).optional(),
+    MEETING_JOIN_EARLY_MINUTES: z.coerce.number().int().min(0).max(60).default(10),
+    MEETING_JOIN_LATE_MINUTES: z.coerce.number().int().min(0).max(120).default(20),
+    STUN_URLS: csv,
+    TURN_URL: z.string().trim().optional(),
+    TURN_USERNAME: z.string().trim().optional(),
+    TURN_CREDENTIAL: z.string().trim().optional(),
+
+    // Recording agent. Playwright drives a headless browser that joins the room
+    // as a recorder. Install Chrome/Edge or set the executable/channel.
+    RECORDER_ENABLED: booleanString(true),
+    RECORDER_BROWSER_CHANNEL: z.string().trim().optional(),
+    RECORDER_BROWSER_EXECUTABLE: z.string().trim().optional(),
+    RECORDER_MAX_MINUTES: z.coerce.number().int().min(1).max(240).default(90),
+    // Where the agent should open the recorder page. Falls back to FRONTEND_URL.
+    RECORDER_URL_BASE: z.string().url().optional(),
+
+    // Session recordings. Local storage works for development; point the
+    // deployment at Cloudinary (or mount a durable volume) for production.
+    RECORDING_STORAGE: z.enum(['local', 'cloudinary']).default('local'),
+    RECORDING_DIR: z.string().trim().default('storage/recordings'),
+    RECORDING_MAX_BYTES: z.coerce.number().int().min(1).default(500 * 1024 * 1024),
+
+    // Server-side transcript and summary generation. Without a key the
+    // recording is still stored, and the summary is marked unavailable.
+    GEMINI_API_KEY: z.string().trim().optional(),
+    GEMINI_MODEL: z.string().trim().default('gemini-2.0-flash'),
+
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   })
   .superRefine((value, ctx) => {
@@ -149,6 +179,27 @@ const allowedOrigins = Array.from(
   new Set([...raw.FRONTEND_ORIGINS, raw.FRONTEND_URL, ...(isProduction ? [] : defaultOrigins)]),
 );
 
+// Development gets an ephemeral secret so the service still boots, but every
+// restart invalidates access tokens (refresh cookies keep working).
+const accessTokenSecret =
+  raw.ACCESS_TOKEN_SECRET ?? 'development-only-insecure-secret-change-me-please-000000';
+const meetingTokenSecret = raw.MEETING_TOKEN_SECRET ?? accessTokenSecret;
+
+const iceServers: Array<{
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}> = [
+  { urls: raw.STUN_URLS.length > 0 ? raw.STUN_URLS : ['stun:stun.l.google.com:19302'] },
+];
+if (raw.TURN_URL) {
+  iceServers.push({
+    urls: raw.TURN_URL,
+    ...(raw.TURN_USERNAME ? { username: raw.TURN_USERNAME } : {}),
+    ...(raw.TURN_CREDENTIAL ? { credential: raw.TURN_CREDENTIAL } : {}),
+  });
+}
+
 export const env = {
   ...raw,
   isProduction,
@@ -159,11 +210,10 @@ export const env = {
     raw.CLOUDINARY_CLOUD_NAME && raw.CLOUDINARY_API_KEY && raw.CLOUDINARY_API_SECRET,
   ),
   razorpayConfigured: Boolean(raw.RAZORPAY_KEY_ID && raw.RAZORPAY_KEY_SECRET),
-  // Development gets an ephemeral secret so the service still boots, but every
-  // restart invalidates access tokens (refresh cookies keep working).
-  accessTokenSecret:
-    raw.ACCESS_TOKEN_SECRET ??
-    'development-only-insecure-secret-change-me-please-000000',
+  accessTokenSecret,
+  meetingTokenSecret,
+  iceServers,
+  geminiConfigured: Boolean(raw.GEMINI_API_KEY),
 } as const;
 
 export type Env = typeof env;

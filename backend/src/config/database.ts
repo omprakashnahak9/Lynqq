@@ -12,16 +12,17 @@ export async function connectDatabase(uri: string = env.DATABASE_URL): Promise<v
   if (env.DNS_SERVERS.length > 0) {
     try {
       dns.setServers(env.DNS_SERVERS);
+      console.log(`🔧 Using custom DNS resolvers: ${env.DNS_SERVERS.join(', ')}`);
     } catch (error) {
       throw new Error(
-        `Invalid DNS_SERVERS (${env.DNS_SERVERS.join(', ')}): ${
-          error instanceof Error ? error.message : 'not a valid DNS server list'
+        `Invalid DNS_SERVERS (${env.DNS_SERVERS.join(', ')}): ${error instanceof Error ? error.message : 'not a valid DNS server list'
         }`,
       );
     }
     logger.debug({ dnsServers: env.DNS_SERVERS }, 'Using custom DNS resolvers');
   }
 
+  console.log(`🔗 Connecting to MongoDB...`);
   await mongoose.connect(uri, {
     autoIndex: !env.isProduction,
     serverSelectionTimeoutMS: 10_000,
@@ -30,6 +31,7 @@ export async function connectDatabase(uri: string = env.DATABASE_URL): Promise<v
   });
 
   const { host, name } = mongoose.connection;
+  console.log(`✅ MongoDB connected to: ${host}/${name}`);
   logger.info({ host, database: name }, 'MongoDB connected');
 }
 

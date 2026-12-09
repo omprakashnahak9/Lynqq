@@ -31,10 +31,8 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ConsultationSession,
   ConversationThread,
   Expert,
-  INITIAL_SESSIONS,
   INITIAL_THREADS,
   InsightPost,
   Sector,
@@ -68,14 +66,27 @@ import { fetchMentors, mentorToExpert } from '../lib/mentors';
 import {
   createWalletOrder,
   fetchWallet,
-  spendFromWallet,
   verifyWalletTopUp,
   type WalletSnapshot,
 } from '../lib/wallet';
+import {
+  bookConsultation,
+  cancelConsultation,
+  consultationStatusLabel,
+  fetchRecordingBlob,
+  formatSessionTime,
+  isJoinWindowOpen,
+  listConsultations,
+  type Consultation,
+} from '../lib/consultations';
+import { MeetingRoom } from './MeetingRoom';
 import { openRazorpayCheckout } from '../lib/razorpay';
 import { AddMoneyScreen } from './AddMoneyScreen';
 import { UserWalletPanel, type WalletTransaction } from './UserWalletPanel';
 import { WalletSupportScreen } from './WalletSupportScreen';
+import { BookConsultationModal } from './BookConsultationModal';
+import { usePresenceSocket } from '../hooks/usePresenceSocket';
+import { joinConsultation } from '../lib/consultations';
 
 type TabKey = 'feed' | 'experts' | 'messages' | 'wallet' | 'profile';
 
@@ -88,6 +99,16 @@ const mapWalletSnapshot = (snapshot: WalletSnapshot): WalletState => ({
   balance: snapshot.balance,
   transactions: snapshot.transactions,
 });
+
+/** Next full hour, formatted for a `datetime-local` input (local time). */
+function defaultBookingWhen(): string {
+  const date = new Date(Date.now() + 60 * 60 * 1000);
+  date.setMinutes(0, 0, 0);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
 
 type ProfileContentFilter = 'posts' | 'demos';
 
@@ -143,7 +164,13 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [activeThreadExpertId, setActiveThreadExpertId] = useState<string>('exp-1');
   const [showChatOverlay, setShowChatOverlay] = useState(false);
   const chatMessagesEndRef = useRef<HTMLDivElement | null>(null);
-  const [sessions, setSessions] = useState<ConsultationSession[]>(INITIAL_SESSIONS);
+  const [sessions, setSessions] = useState<Consultation[]>([]);
+  const [sessionsStatus, setSessionsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [sessionError, setSessionError] = useState('');
+  const [meetingConsultation, setMeetingConsultation] = useState<Consultation | null>(null);
+  const [recordingViewer, setRecordingViewer] = useState<{ id: string; url: string } | null>(null);
+  const [meetingClock, setMeetingClock] = useState(() => Date.now());
+  const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
 
   const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
@@ -153,7 +180,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
   const [bookingExpert, setBookingExpert] = useState<Expert | null>(null);
   const [bookingDuration, setBookingDuration] = useState<30 | 60>(30);
-  const [bookingSlot, setBookingSlot] = useState<string>('');
+  const [bookingWhen, setBookingWhen] = useState<string>('');
   const [bookingTopic, setBookingTopic] = useState('');
 
   const [messageDraft, setMessageDraft] = useState('');
@@ -169,6 +196,16 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [walletNotice, setWalletNotice] = useState('');
   const [bookingError, setBookingError] = useState('');
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
+
+  // New booking modal state
+  const [bookingMentor, setBookingMentor] = useState<Expert | null>(null);
+
+  // Presence socket for instant connect
+  const {
+    sendInstantConnectRequest,
+    onInstantConnectAccepted,
+    onInstantConnectDeclined
+  } = usePresenceSocket();
 
   // Profile state
   const [profileName, setProfileName] = useState(() => user?.name || 'Alex Morgan');
@@ -230,6 +267,43 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     void loadMentors();
   }, [user?.id, loadMentors]);
 
+  const loadSessions = useCallback(async () => {
+    if (!user?.id) return;
+    setSessionsStatus('loading');
+    setSessionError('');
+    try {
+      const items = await listConsultations({ scope: 'member' });
+      setSessions(items);
+      setSessionsStatus('ready');
+    } catch (error: unknown) {
+      setSessionsStatus('error');
+      setSessionError(
+        error instanceof Error ? error.message : 'Could not load your consultations.',
+      );
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void loadSessions();
+  }, [user?.id, loadSessions]);
+
+  // Keeps join buttons in sync with the room window without a reload.
+  useEffect(() => {
+    const timer = window.setInterval(() => setMeetingClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const upcomingSessions = useMemo(
+    () =>
+      sessions
+        .filter((session) =>
+          ['pending', 'accepted', 'in_progress'].includes(session.status),
+        )
+        .slice(0, 2),
+    [sessions],
+  );
+
   const loadWallet = useCallback(async () => {
     if (!user?.id) {
       setWallet({ balance: 0, transactions: [] });
@@ -254,6 +328,24 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   useEffect(() => {
     void loadWallet();
   }, [loadWallet]);
+
+  // Setup instant connect handlers
+  useEffect(() => {
+    onInstantConnectAccepted(async (data) => {
+      try {
+        // Mentor accepted! Join the consultation
+        const joinData = await joinConsultation(data.requestId);
+        setMeetingConsultation(joinData.consultation);
+      } catch (error) {
+        console.error('Failed to join consultation:', error);
+        alert('Failed to join meeting. Please try again.');
+      }
+    });
+
+    onInstantConnectDeclined(() => {
+      alert('The mentor is currently unavailable. Please try scheduling for later or choose another mentor.');
+    });
+  }, [onInstantConnectAccepted, onInstantConnectDeclined]);
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;
@@ -636,18 +728,27 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     setSelectedExpert(null);
     setBookingExpert(expert);
     setBookingDuration(30);
-    setBookingSlot(expert.availableSlots[0] || '');
+    setBookingWhen(defaultBookingWhen());
     setBookingTopic('');
     setBookingError('');
   };
 
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingExpert || !bookingSlot || bookingSubmitting) return;
+    if (!bookingExpert || !bookingWhen || bookingSubmitting) return;
 
     const price =
       bookingDuration === 30 ? Math.round(bookingExpert.ratePerHour / 2) : bookingExpert.ratePerHour;
+    const scheduledAt = new Date(bookingWhen);
 
+    if (Number.isNaN(scheduledAt.getTime())) {
+      setBookingError('Pick a valid date and time for your session.');
+      return;
+    }
+    if (scheduledAt.getTime() < Date.now() + 5 * 60 * 1000) {
+      setBookingError('Pick a time at least 5 minutes from now.');
+      return;
+    }
     if (wallet.balance < price) {
       setBookingError(
         `Insufficient wallet balance. Add Rs ${(price - wallet.balance).toLocaleString('en-US')} to confirm this session.`,
@@ -655,30 +756,21 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       return;
     }
 
-    const bookedExpert = bookingExpert;
-    const newSession: ConsultationSession = {
-      id: `ses-${Date.now()}`,
-      expertId: bookedExpert.id,
-      topic: bookingTopic.trim() || '1-on-1 Advisory & Idea Validation',
-      durationMinutes: bookingDuration,
-      slot: bookingSlot,
-      price,
-      status: 'Confirmed',
-    };
-
     setBookingSubmitting(true);
     setBookingError('');
     try {
-      const snapshot = await spendFromWallet(
-        price,
-        `1-on-1 session with ${bookedExpert.name}`,
-      );
-      setWallet(mapWalletSnapshot(snapshot));
-      setWalletStatus('ready');
-      setSessions((prev) => [newSession, ...prev]);
+      const created = await bookConsultation({
+        mentorId: bookingExpert.id,
+        topic: bookingTopic.trim() || '1-on-1 Advisory & Idea Validation',
+        durationMinutes: bookingDuration,
+        scheduledAt,
+      });
+      setSessions((prev) => [created, ...prev]);
       setBookingExpert(null);
       setProfileSection('sessions');
       setActiveTab('profile');
+      void loadWallet();
+      setSessionsStatus('ready');
     } catch (error: unknown) {
       if (error instanceof ApiError) {
         const shortfall = error.details?.shortfall;
@@ -697,6 +789,43 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       setBookingSubmitting(false);
     }
   };
+
+  const handleJoinSession = (session: Consultation) => {
+    setMeetingConsultation(session);
+  };
+
+  const handleCancelSession = async (session: Consultation) => {
+    setSessionError('');
+    try {
+      const updated = await cancelConsultation(session.id);
+      setSessions((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      void loadWallet();
+    } catch (error: unknown) {
+      setSessionError(
+        error instanceof Error ? error.message : 'Could not cancel this session.',
+      );
+    }
+  };
+
+  const handlePlayRecording = async (session: Consultation) => {
+    if (!session.recording.url) return;
+    setSessionError('');
+    try {
+      const blob = await fetchRecordingBlob(session.recording.url);
+      if (recordingViewer) URL.revokeObjectURL(recordingViewer.url);
+      setRecordingViewer({ id: session.id, url: URL.createObjectURL(blob) });
+    } catch (error: unknown) {
+      setSessionError(
+        error instanceof Error ? error.message : 'Could not open the session recording.',
+      );
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (recordingViewer) URL.revokeObjectURL(recordingViewer.url);
+    };
+  }, [recordingViewer]);
 
   const handleAddMoney = async (amount: number): Promise<void> => {
     if (!Number.isFinite(amount) || amount <= 0) return;
@@ -1328,26 +1457,41 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   </div>
 
                   <div className="mt-4 space-y-3">
-                    {sessions.slice(0, 2).map((session) => {
-                      const expert = expertMap.get(session.expertId);
-                      if (!expert) return null;
-                      return (
-                        <div
-                          key={session.id}
-                          className="rounded-2xl border border-[#0A131A]/15 dark:border-slate-800 bg-white dark:bg-[#0C1222] p-3.5"
-                        >
-                          <p className="text-xs font-semibold text-[#0070FF] dark:text-[#66B2FF] tabular-nums">
-                            {session.slot} · {session.durationMinutes} min
-                          </p>
-                          <p className="mt-1 font-display text-sm font-bold text-[#0A131A] dark:text-white">
-                            {session.topic}
-                          </p>
-                          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                            With {expert.name}
-                          </p>
-                        </div>
-                      );
-                    })}
+                    {upcomingSessions.length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        No upcoming sessions yet. Book a mentor to get started.
+                      </p>
+                    ) : (
+                      upcomingSessions.map((session) => {
+                        const expert = expertMap.get(session.mentor.id);
+                        return (
+                          <div
+                            key={session.id}
+                            className="rounded-2xl border border-[#0A131A]/15 dark:border-slate-800 bg-white dark:bg-[#0C1222] p-3.5"
+                          >
+                            <p className="text-xs font-semibold text-[#0070FF] dark:text-[#66B2FF] tabular-nums">
+                              {formatSessionTime(session.scheduledAt)} · {session.durationMinutes} min
+                            </p>
+                            <p className="mt-1 font-display text-sm font-bold text-[#0A131A] dark:text-white">
+                              {session.topic}
+                            </p>
+                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                              With {expert?.name ?? session.mentor.name}
+                            </p>
+                            {isJoinWindowOpen(session, meetingClock) && (
+                              <button
+                                type="button"
+                                onClick={() => handleJoinSession(session)}
+                                className="mt-2.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#0070FF] px-4 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                              >
+                                <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                                Join room
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               </aside>
@@ -1468,7 +1612,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
                       <button
                         type="button"
-                        onClick={() => openBooking(expert)}
+                        onClick={() => setBookingMentor(expert)}
                         className="flex-1 min-h-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 transition-all cursor-pointer"
                       >
                         Book 1-on-1
@@ -1795,7 +1939,30 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   </button>
                 </div>
 
-                {sessions.length === 0 ? (
+                {sessionError && (
+                  <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300">
+                    {sessionError}
+                  </div>
+                )}
+
+                {sessionsStatus === 'loading' && sessions.length === 0 ? (
+                  <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                    Loading your consultations…
+                  </div>
+                ) : sessionsStatus === 'error' && sessions.length === 0 ? (
+                  <div className="rounded-3xl border border-rose-500/25 bg-rose-500/5 p-6 text-center space-y-3">
+                    <p className="text-sm text-rose-600 dark:text-rose-300">
+                      Could not load your consultations right now.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void loadSessions()}
+                      className="min-h-[40px] px-5 rounded-full border border-[#0A131A]/30 dark:border-white/20 text-xs font-semibold text-[#0A131A] dark:text-white cursor-pointer"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                ) : sessions.length === 0 ? (
                   <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center space-y-3">
                     <p className="text-sm text-slate-500 dark:text-slate-400">
                       You have no consultations booked yet.
@@ -1811,47 +1978,146 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {sessions.map((session) => {
-                      const expert = expertMap.get(session.expertId);
-                      if (!expert) return null;
+                      const expert = expertMap.get(session.mentor.id);
+                      const mentorName = expert?.name ?? session.mentor.name;
+                      const expanded = expandedSessionId === session.id;
+                      const canCancel =
+                        session.status === 'pending' || session.status === 'accepted';
                       return (
                         <article
                           key={session.id}
                           className="rounded-[24px] border border-[#0A131A]/20 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-5 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none flex flex-col justify-between gap-3.5"
                         >
                           <div>
-                            <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            <div className="flex items-start justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                               <span className="inline-flex items-center gap-1 font-semibold text-[#0070FF] dark:text-[#66B2FF]">
                                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                {session.status}
+                                {consultationStatusLabel(session.status)}
                               </span>
-                              <span>
-                                {session.slot} · {session.durationMinutes}m
+                              <span className="text-right">
+                                {formatSessionTime(session.scheduledAt)}
+                                <br />
+                                {session.durationMinutes} min · Rs {session.price}
                               </span>
                             </div>
                             <h3 className="mt-2 font-display text-sm font-bold text-[#0A131A] dark:text-white">
                               {session.topic}
                             </h3>
+                            <div className="mt-2 inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                              <span className="w-6 h-6 rounded-full overflow-hidden border border-[#0A131A]/15 dark:border-white/15 shrink-0">
+                                <ExpertAvatar
+                                  variant={expert?.portraitVariant ?? 'elena'}
+                                  avatarUrl={session.mentor.avatarUrl ?? expert?.avatarUrl}
+                                  alt={mentorName}
+                                />
+                              </span>
+                              <span className="font-medium">{mentorName}</span>
+                            </div>
+
+                            {(session.recording.status === 'ready' ||
+                              session.recording.status === 'processing' ||
+                              session.recording.status === 'recording') && (
+                                <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-white/[0.06] px-2.5 py-1 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                  {session.recording.status === 'ready'
+                                    ? 'Recording available'
+                                    : 'Recording in progress'}
+                                </p>
+                              )}
+
+                            {expanded && (
+                              <div className="mt-3 space-y-2.5 rounded-2xl border border-[#0A131A]/10 dark:border-white/[0.08] bg-slate-50 dark:bg-white/[0.03] p-3.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                                {session.summary.status === 'ready' && session.summary.text ? (
+                                  <>
+                                    <p className="font-semibold text-[#0A131A] dark:text-white">
+                                      Session summary
+                                    </p>
+                                    <p>{session.summary.text}</p>
+                                    {session.summary.highlights.length > 0 && (
+                                      <ul className="list-disc space-y-1 pl-4">
+                                        {session.summary.highlights.map((item, index) => (
+                                          <li key={index}>{item}</li>
+                                        ))}
+                                      </ul>
+                                    )}
+                                    {session.summary.actionItems.length > 0 && (
+                                      <>
+                                        <p className="font-semibold text-[#0A131A] dark:text-white">
+                                          Next steps
+                                        </p>
+                                        <ul className="list-disc space-y-1 pl-4">
+                                          {session.summary.actionItems.map((item, index) => (
+                                            <li key={index}>{item}</li>
+                                          ))}
+                                        </ul>
+                                      </>
+                                    )}
+                                  </>
+                                ) : session.summary.status === 'pending' ? (
+                                  <p>The private summary is still being prepared.</p>
+                                ) : session.summary.status === 'unavailable' ? (
+                                  <p>No automatic summary is available for this session.</p>
+                                ) : session.summary.status === 'failed' ? (
+                                  <p>The summary could not be generated for this session.</p>
+                                ) : (
+                                  <p>No summary is available yet.</p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isJoinWindowOpen(session, meetingClock) && (
+                              <button
+                                type="button"
+                                onClick={() => handleJoinSession(session)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#0070FF] px-4 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                              >
+                                <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                                Join room
+                              </button>
+                            )}
+                            {session.recording.status === 'ready' && session.recording.url && (
+                              <button
+                                type="button"
+                                onClick={() => void handlePlayRecording(session)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#0A131A]/30 dark:border-white/15 px-4 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] cursor-pointer"
+                              >
+                                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                                Recording
+                              </button>
+                            )}
+                            {session.summary.status === 'ready' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedSessionId(expanded ? null : session.id)
+                                }
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#0A131A]/30 dark:border-white/15 px-4 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] cursor-pointer"
+                              >
+                                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                                {expanded ? 'Hide summary' : 'Summary'}
+                              </button>
+                            )}
+                            {canCancel && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCancelSession(session)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-500/30 px-4 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                Cancel
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => setSelectedExpert(expert)}
-                              className="mt-2 inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 hover:text-[#0070FF] dark:hover:text-[#73EBFF] cursor-pointer"
+                              onClick={() => openDirectMessage(session.mentor.id)}
+                              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#0A131A]/30 dark:border-white/15 px-4 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] transition-colors cursor-pointer"
                             >
-                              <span className="w-6 h-6 rounded-full overflow-hidden border border-[#0A131A]/15 dark:border-white/15 shrink-0">
-                                <ExpertAvatar variant={expert.portraitVariant} avatarUrl={expert.avatarUrl} alt={expert.name} />
-                              </span>
-                              <span className="font-medium underline-offset-2 hover:underline">
-                                {expert.name}
-                              </span>
-                              <span className="text-slate-400">· Rs {session.price}</span>
+                              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                              Message
                             </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => openDirectMessage(expert.id)}
-                            className="w-full min-h-[38px] rounded-full border border-[#0A131A]/30 dark:border-white/15 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] transition-colors cursor-pointer"
-                          >
-                            Message Advisor
-                          </button>
                         </article>
                       );
                     })}
@@ -1988,7 +2254,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => openBooking(expert)}
+                          onClick={() => setBookingMentor(expert)}
                           className="min-h-[38px] px-3.5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold shrink-0 cursor-pointer"
                         >
                           Book 1:1
@@ -2193,7 +2459,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 <div className="absolute left-1/2 -translate-x-1/2 bottom-0 z-10">
                   <button
                     type="button"
-                    onClick={() => openBooking(selectedExpert)}
+                    onClick={() => setBookingMentor(selectedExpert)}
                     className="min-h-[44px] pl-1.5 pr-5 py-1.5 rounded-full bg-white dark:bg-[#0E162B] border border-[#0A131A]/20 dark:border-white/18 shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center gap-2.5 text-xs font-semibold text-[#0A131A] dark:text-white hover:scale-[1.02] active:scale-[0.98] transition-transform whitespace-nowrap cursor-pointer"
                   >
                     <span className="w-8 h-8 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
@@ -2447,22 +2713,20 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             </div>
 
             <div>
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">Available Slot</span>
-              <div className="space-y-2">
-                {bookingExpert.availableSlots.map((slot) => (
-                  <button
-                    key={slot}
-                    type="button"
-                    onClick={() => setBookingSlot(slot)}
-                    className={`w-full min-h-[44px] px-4 rounded-2xl border text-left text-sm font-medium tabular-nums transition-colors cursor-pointer ${bookingSlot === slot
-                      ? 'border-[#0070FF] bg-[#0070FF]/12 text-[#0070FF] dark:text-[#66B2FF]'
-                      : 'border-[#0A131A]/30 dark:border-slate-700 text-[#0A131A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                  >
-                    {slot}
-                  </button>
-                ))}
-              </div>
+              <label htmlFor="booking-when" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
+                Session date & time
+              </label>
+              <input
+                id="booking-when"
+                type="datetime-local"
+                value={bookingWhen}
+                onChange={(e) => setBookingWhen(e.target.value)}
+                min={defaultBookingWhen()}
+                className="w-full min-h-[44px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF] tabular-nums"
+              />
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                The room opens 10 minutes early. The mentor confirms before the meeting.
+              </p>
             </div>
 
             <div>
@@ -3124,6 +3388,89 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         transactions={wallet.transactions}
         onClose={() => setShowWalletSupport(false)}
       />
+
+      {meetingConsultation && user?.id && (
+        <MeetingRoom
+          consultation={meetingConsultation}
+          userId={user.id}
+          userName={profileName}
+          isMentor={false}
+          onClose={() => {
+            setMeetingConsultation(null);
+            void loadSessions();
+            void loadWallet();
+          }}
+          onEnded={(updated) => {
+            setSessions((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+          }}
+        />
+      )}
+
+      {recordingViewer && (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/85 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Session recording"
+        >
+          <div className="w-full max-w-3xl space-y-3">
+            <div className="flex items-center justify-between text-white">
+              <p className="text-sm font-semibold">Private session recording</p>
+              <button
+                type="button"
+                onClick={() => {
+                  URL.revokeObjectURL(recordingViewer.url);
+                  setRecordingViewer(null);
+                }}
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+                aria-label="Close recording"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <video
+              src={recordingViewer.url}
+              controls
+              controlsList="nodownload"
+              disablePictureInPicture
+              onContextMenu={(event) => event.preventDefault()}
+              className="w-full rounded-2xl border border-white/15 bg-black"
+            />
+            <p className="text-center text-[11px] text-white/50">
+              This recording is private to you and your mentor. Downloading or redistributing it is
+              not permitted.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* New Booking Modal with Instant Connect */}
+      {bookingMentor && (
+        <BookConsultationModal
+          mentor={{
+            id: bookingMentor.id,
+            name: bookingMentor.name,
+            roleTitle: bookingMentor.role,
+            company: bookingMentor.company,
+            avatarUrl: bookingMentor.photoUrl || bookingMentor.avatarUrl || null,
+            bio: bookingMentor.bio || null,
+            hourlyRate: bookingMentor.ratePerHour || 0,
+            availabilitySlots: bookingMentor.availableSlots || [],
+            isOnline: bookingMentor.isOnline || false,
+          }}
+          isOpen={!!bookingMentor}
+          onClose={() => setBookingMentor(null)}
+          onBooked={(consultationId) => {
+            setBookingMentor(null);
+            alert('Consultation booked successfully! Check your sessions tab.');
+            void loadSessions();
+          }}
+          onInstantConnect={(consultationId) => {
+            sendInstantConnectRequest(bookingMentor.id, consultationId);
+          }}
+        />
+      )}
+
     </div>
   );
 };
