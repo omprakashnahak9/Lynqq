@@ -333,9 +333,19 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   useEffect(() => {
     onInstantConnectAccepted(async (data) => {
       try {
-        // Mentor accepted! Join the consultation
-        const joinData = await joinConsultation(data.requestId);
-        setMeetingConsultation(joinData.consultation);
+        // Mentor accepted! Join the consultation. Retry briefly on 409 in
+        // case we beat the acceptance write by a moment.
+        let joinData;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          try {
+            joinData = await joinConsultation(data.requestId);
+            break;
+          } catch (error) {
+            if (!(error instanceof ApiError) || error.status !== 409 || attempt === 3) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 700));
+          }
+        }
+        if (joinData) setMeetingConsultation(joinData.consultation);
       } catch (error) {
         console.error('Failed to join consultation:', error);
         alert('Failed to join meeting. Please try again.');

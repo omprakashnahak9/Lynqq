@@ -1,7 +1,7 @@
 import React from 'react';
 import { Video, X, Check } from 'lucide-react';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
-import { acceptConsultation, joinConsultation, getConsultation } from '../lib/consultations';
+import { acceptConsultation, declineConsultation, joinConsultation } from '../lib/consultations';
 
 interface InstantConnectNotificationsProps {
   onJoinCall: (consultationId: string, roomId: string, iceServers: any[]) => void;
@@ -19,14 +19,11 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
     try {
       const consultationId = notification.consultationId;
 
-      // Send acceptance through socket
-      acceptInstantConnect(notification.requestId, notification.from.id);
-
-      // Fetch the consultation details
-      const consultation = await getConsultation(consultationId);
-
-      // Accept the consultation
+      // Accept in the DB FIRST, then notify via socket — otherwise the member
+      // receives the socket event and tries to join while the consultation is
+      // still 'pending' (409 "mentor has not accepted yet").
       await acceptConsultation(consultationId);
+      acceptInstantConnect(notification.requestId, notification.from.id);
 
       // Join the meeting
       const joinData = await joinConsultation(consultationId);
@@ -41,8 +38,15 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
     }
   };
 
-  const handleDecline = (notification: any) => {
+  const handleDecline = async (notification: any) => {
+    try {
+      // Decline in the DB first so the member's wallet hold is refunded.
+      await declineConsultation(notification.consultationId);
+    } catch (error) {
+      console.error('Failed to decline instant connect:', error);
+    }
     declineInstantConnect(notification.requestId, notification.from.id);
+    clearNotification(notification.requestId);
   };
 
   if (instantConnectNotifications.length === 0) {

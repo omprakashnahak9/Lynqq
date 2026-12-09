@@ -4,6 +4,10 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
 import { User } from '../models/User.js';
+import {
+  acceptConsultation as acceptConsultationRecord,
+  declineConsultation as declineConsultationRecord,
+} from '../services/consultation.service.js';
 import { verifyRecorderToken } from '../services/meeting.service.js';
 import { iceServers } from '../services/meeting.service.js';
 import { verifyAccessToken } from '../services/token.service.js';
@@ -163,6 +167,8 @@ export function attachSocketServer(server: HttpServer): Server {
     const userId = socket.data.userId as string;
     const userName = socket.data.userName as string;
 
+    console.log(`👤 User connected: ${userName} (${userId})`);
+
     // Track online status
     ONLINE_USERS.set(userId, socket.id);
     await User.findByIdAndUpdate(userId, {
@@ -170,6 +176,8 @@ export function attachSocketServer(server: HttpServer): Server {
       lastSeenAt: new Date(),
       socketId: socket.id,
     });
+
+    console.log(`✅ Set ${userName} isOnline=true in database`);
 
     logger.info({ userId, socketId: socket.id }, 'User connected');
 
@@ -217,6 +225,17 @@ export function attachSocketServer(server: HttpServer): Server {
         // Or lookup the consultation that was just created
         const consultationId = data.requestId.replace('instant-', '');
 
+        // Persist the acceptance BEFORE notifying the member, otherwise the
+        // member's join races ahead of the DB update and gets a 409
+        // ("mentor has not accepted yet"). Idempotent in the service.
+        try {
+          await acceptConsultationRecord(userId, 'mentor', consultationId);
+        } catch (acceptError) {
+          logger.error({ error: acceptError, userId, consultationId }, 'Failed to persist instant-connect acceptance');
+          socket.emit('instant-connect-error', { message: 'Failed to accept request. Please try again.' });
+          return;
+        }
+
         // Notify user that mentor accepted with the consultation ID
         io?.to(userSocketId).emit('instant-connect-accepted', {
           requestId: data.requestId,
@@ -241,6 +260,14 @@ export function attachSocketServer(server: HttpServer): Server {
     // Handle mentor declining instant connect
     socket.on('instant-connect-decline', async (data: { requestId: string; userId: string }) => {
       try {
+        // Persist the decline (which refunds the member's hold) before notifying.
+        const consultationId = data.requestId.replace('instant-', '');
+        try {
+          await declineConsultationRecord(userId, 'mentor', consultationId);
+        } catch (declineError) {
+          logger.error({ error: declineError, userId, consultationId }, 'Failed to persist instant-connect decline');
+        }
+
         const userSocketId = ONLINE_USERS.get(data.userId);
         if (userSocketId) {
           io?.to(userSocketId).emit('instant-connect-declined', {
@@ -255,6 +282,7 @@ export function attachSocketServer(server: HttpServer): Server {
     });
 
     socket.on('disconnect', async () => {
+      console.log(`👋 User disconnected: ${userName} (${userId})`);
       ONLINE_USERS.delete(userId);
       await User.findByIdAndUpdate(userId, {
         isOnline: false,
@@ -262,6 +290,7 @@ export function attachSocketServer(server: HttpServer): Server {
         socketId: null,
       });
 
+      console.log(`❌ Set ${userName} isOnline=false in database`);
       logger.info({ userId, socketId: socket.id }, 'User disconnected');
     });
   });
