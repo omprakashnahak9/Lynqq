@@ -29,6 +29,7 @@ async function bootstrap(): Promise<void> {
     shuttingDown = true;
 
     logger.info({ reason }, 'Shutting down');
+
     const forceExit = setTimeout(() => {
       logger.error('Graceful shutdown timed out');
       process.exit(1);
