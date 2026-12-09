@@ -2,7 +2,15 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors, { type CorsOptions } from 'cors';
 import express, { type Request } from 'express';
-import helmet from 'helmet';
+// helmet@8 ships CJS types whose default export is not callable under every
+// compiler configuration (e.g. Vercel's @vercel/node build resolves the
+// default import to the namespace type). Import the namespace and unwrap
+// `.default` so the callable is typed the same everywhere.
+import * as helmetNamespace from 'helmet';
+
+const helmet: typeof helmetNamespace.default = (
+  (helmetNamespace as unknown as { default?: unknown }).default ?? helmetNamespace
+) as typeof helmetNamespace.default;
 import { pinoHttp } from 'pino-http';
 import { isDatabaseReady } from './config/database.js';
 import { env } from './config/env.js';
