@@ -4,8 +4,12 @@ import { v2 as cloudinary } from 'cloudinary';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { AppError } from '../utils/AppError.js';
+// Importing the Cloudinary service applies the shared SDK configuration, so
+// uploads from this module use the same credentials as every other upload.
+import './cloudinary.service.js';
 
-export const RECORDING_FOLDER = 'lynqq/recordings';
+// Cloudinary folder created in the dashboard: Home / lynqq / sessions-recording.
+export const RECORDING_FOLDER = 'lynqq/sessions-recording';
 
 export function recordingFilePath(consultationId: string): string {
   return path.resolve(env.RECORDING_DIR, `${consultationId}.webm`);

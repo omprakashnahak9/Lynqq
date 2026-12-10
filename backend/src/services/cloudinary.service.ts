@@ -7,7 +7,7 @@ import { AppError } from '../utils/AppError.js';
 export const AVATAR_FOLDER = 'lynqq/profile pictures';
 export const APPLICATION_DOCUMENT_FOLDER = 'lynqq/documents';
 export const POST_IMAGE_FOLDER = 'lynqq/posts';
-export const POST_VIDEO_FOLDER = 'lynqq/posts/videos';
+export const POST_VIDEO_FOLDER = 'lynqq/posts';
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 export const MAX_POST_IMAGE_BYTES = 6 * 1024 * 1024;
 export const MAX_POST_VIDEO_BYTES = 60 * 1024 * 1024;

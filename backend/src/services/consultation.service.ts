@@ -355,6 +355,8 @@ export async function listConsultations(
     .limit(200)
     .lean<IConsultation[]>();
 
+  await Promise.all(docs.map((doc) => reconcileStaleRecording(doc)));
+
   const ids = new Set<string>();
   for (const doc of docs) {
     ids.add(String(doc.memberId));
@@ -373,6 +375,7 @@ export async function getConsultation(
   const doc = await Consultation.findById(id);
   if (!doc) throw AppError.notFound('Session not found.');
   assertParticipant(doc, userId, role);
+  await reconcileStaleRecording(doc);
   return publicOne(doc, userId);
 }
 
@@ -670,17 +673,28 @@ async function finalizeBilling(
     current.summary.status = 'unavailable';
     current.summary.error = 'No recording was captured for this session.';
   }
+  // The recorder is wrapping up and uploading right now. Persist that state so
+  // session cards show "Saving recording" instead of a stuck "recording" label.
+  const recordingWrappingUp =
+    current.recording.status === 'recording' || current.recording.status === 'processing';
+  if (current.recording.status === 'recording') {
+    current.recording.status = 'processing';
+  }
   await Consultation.updateOne(
     { _id: current._id },
     {
       $set: {
         status: current.status,
         endedAt: current.endedAt,
+        'recording.status': current.recording.status,
         'summary.status': current.summary.status,
         'summary.error': current.summary.error,
       },
     },
   );
+  if (recordingWrappingUp) {
+    scheduleRecordingReconcile(consultationId);
+  }
 
   if ((current.chargePaise ?? 0) > 0) {
     await creditWallet(
@@ -842,6 +856,69 @@ export async function getConsultationForRecorder(id: string): Promise<IConsultat
   return doc;
 }
 
+/* ----------------------- recording reconciliation ----------------------- */
+
+/** How long an ended session may stay in "processing" before it is failed. */
+const RECORDING_UPLOAD_GRACE_MS = 5 * 60 * 1000;
+/** Completed sessions older than this with a stuck recording are failed on read. */
+const STALE_RECORDING_MS = 10 * 60 * 1000;
+const recordingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearRecordingTimer(consultationId: string): void {
+  const timer = recordingTimers.get(consultationId);
+  if (timer) clearTimeout(timer);
+  recordingTimers.delete(consultationId);
+}
+
+/**
+ * If the recorder never uploads after the session ended, resolve the stuck
+ * recording as failed instead of leaving the UI on "Saving recording" forever.
+ */
+function scheduleRecordingReconcile(consultationId: string): void {
+  clearRecordingTimer(consultationId);
+  const timer = setTimeout(() => {
+    recordingTimers.delete(consultationId);
+    void (async () => {
+      const doc = await Consultation.findById(consultationId)
+        .select('status recording.status')
+        .lean<{ status: ConsultationStatus; recording: { status: string } } | null>();
+      if (
+        doc &&
+        doc.status === 'completed' &&
+        (doc.recording.status === 'recording' || doc.recording.status === 'processing')
+      ) {
+        await failRecording(
+          consultationId,
+          'The recording upload did not finish after the session ended.',
+        );
+      }
+    })().catch((error) => {
+      logger.warn({ err: error, consultationId }, 'Recording reconciliation failed');
+    });
+  }, RECORDING_UPLOAD_GRACE_MS);
+  timer.unref?.();
+  recordingTimers.set(consultationId, timer);
+}
+
+/**
+ * Repairs sessions that ended while their recorder was mid-upload (including
+ * rows written before this reconciliation existed) so reads never report a
+ * completed session as still recording.
+ */
+async function reconcileStaleRecording(doc: IConsultation): Promise<void> {
+  if (doc.status !== 'completed') return;
+  const recordingStatus = doc.recording?.status;
+  if (recordingStatus !== 'recording' && recordingStatus !== 'processing') return;
+  const endedAt = doc.endedAt ? new Date(doc.endedAt).getTime() : 0;
+  if (!endedAt || Date.now() - endedAt < STALE_RECORDING_MS) return;
+
+  await failRecording(String(doc._id), 'The recording upload did not finish.');
+  doc.recording.status = 'failed';
+  doc.recording.error = 'The recording upload did not finish.';
+  doc.summary.status = 'unavailable';
+  doc.summary.error = 'Recording failed, so no summary could be generated.';
+}
+
 export async function markRecordingStarted(id: string): Promise<IConsultation | null> {
   return Consultation.findByIdAndUpdate(
     id,
@@ -882,6 +959,7 @@ export async function attachRecording(
     durationSeconds: number;
   },
 ): Promise<void> {
+  clearRecordingTimer(id);
   await Consultation.updateOne(
     { _id: id },
     {

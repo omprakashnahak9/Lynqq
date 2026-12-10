@@ -259,6 +259,10 @@ export function MeetingRoom({
 
         socket.on('meeting-ended', ({ reason }: { reason?: string } = {}) => {
           setEndedReason(reason ?? '');
+          // The session is over; the recorder is now saving/uploading its file.
+          setRecordingState((current) =>
+            current === 'ready' || current === 'failed' ? current : 'processing',
+          );
           setStatus('ended');
           cleanup();
         });
@@ -343,6 +347,9 @@ export function MeetingRoom({
         charge: updated.charge,
         ratePerMinute: updated.ratePerMinute,
       });
+      if (updated.recording.status === 'processing') {
+        setRecordingState('processing');
+      }
       onEnded?.(updated);
     } catch (caught) {
       setError(

@@ -2048,7 +2048,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                                   {session.recording.status === 'ready'
                                     ? 'Recording available'
-                                    : 'Recording in progress'}
+                                    : session.recording.status === 'processing' ||
+                                        session.status === 'completed'
+                                      ? 'Saving recording…'
+                                      : 'Recording in progress'}
                                 </p>
                               )}
 

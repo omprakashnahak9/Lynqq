@@ -323,6 +323,9 @@ export function attachSocketServer(server: HttpServer): Server {
     stopRecordingFor(consultationId);
     clearRecorderLimit(consultationId);
     broadcast(consultationId, 'meeting-ended', { status: 'completed', reason });
+    // The recorder still has to upload its file; reflect that instead of
+    // leaving the room showing a live "Recording" pill after the end.
+    broadcast(consultationId, 'recording-state', { status: 'processing' });
   });
 
   // A dropped member socket gets a short grace period so a refresh or a mobile
@@ -478,5 +481,6 @@ export function endMeetingRoom(consultationId: string, status: string): void {
     stopRecordingFor(consultationId);
     clearRecorderLimit(consultationId);
     broadcast(consultationId, 'meeting-ended', { status });
+    broadcast(consultationId, 'recording-state', { status: 'processing' });
   }
 }

@@ -473,4 +473,52 @@ describe('consultations: lifecycle', () => {
       .set(auth(member.token))
       .expect(409);
   });
+
+  it('moves an in-flight recording to processing on end and fails stale uploads', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Recorded session',
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id;
+
+    await request(app)
+      .post(`/api/v1/consultations/${id}/accept`)
+      .set(auth(mentor.token))
+      .expect(200);
+    await request(app)
+      .post(`/api/v1/consultations/${id}/join`)
+      .set(auth(member.token))
+      .expect(200);
+
+    // The recorder is still uploading when the session ends.
+    const { Consultation } = await import('../src/models/Consultation.js');
+    await Consultation.findByIdAndUpdate(id, { 'recording.status': 'recording' });
+
+    const completed = await request(app)
+      .post(`/api/v1/consultations/${id}/complete`)
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(completed.body.data.consultation.recording.status, 'processing');
+
+    // The upload never arrives: reads after the grace window resolve it failed.
+    await Consultation.findByIdAndUpdate(id, {
+      endedAt: new Date(Date.now() - 11 * 60 * 1000),
+    });
+    const stale = await request(app)
+      .get(`/api/v1/consultations/${id}`)
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(stale.body.data.consultation.recording.status, 'failed');
+    assert.equal(stale.body.data.consultation.summary.status, 'unavailable');
+  });
 });
