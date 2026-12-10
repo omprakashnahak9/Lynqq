@@ -1,6 +1,6 @@
 import type { SessionPayload } from './auth';
 
-const RAW_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ?? '';
+const RAW_BASE = (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim() ?? '';
 const API_BASE = RAW_BASE.replace(/\/+$/, '');
 const API_PREFIX = '/api/v1';
 const REQUEST_TIMEOUT_MS = 15_000;

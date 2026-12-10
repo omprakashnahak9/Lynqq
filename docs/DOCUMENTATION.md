@@ -441,7 +441,7 @@ Retries: 3 attempts with exponential backoff.
 - Root directory: `frontend/`
 - Build command: `npm run build`
 - Output: `frontend/dist/`
-- Env: `VITE_API_BASE_URL=https://api.lynqq.space` (leave empty when using a same-origin proxy)
+- Env: `VITE_BACKEND_URL=https://api.lynqq.space` (leave empty when using a same-origin proxy)
 
 ### Backend
 - Platform: Railway / Render / Fly.io
