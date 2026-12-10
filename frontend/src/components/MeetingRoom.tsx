@@ -38,6 +38,25 @@ interface PeerConnectionState {
 
 const FALLBACK_ICE: IceServerConfig[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 
+/**
+ * Remote video that attaches its stream exactly once per stream object.
+ * Inline ref callbacks re-run on every render (clock/billing updates) and
+ * reassigning srcObject restarts playback — visible as flicker.
+ */
+function RemoteVideo({ stream }: { stream: MediaStream }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const element = videoRef.current;
+    if (element && element.srcObject !== stream) {
+      element.srcObject = stream;
+      void element.play().catch(() => undefined);
+    }
+  }, [stream]);
+
+  return <video ref={videoRef} autoPlay playsInline className="h-full w-full object-cover" />;
+}
+
 export function MeetingRoom({
   consultation: initialConsultation,
   userId,
@@ -69,16 +88,30 @@ export function MeetingRoom({
   const localStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const connectionsRef = useRef<Map<string, PeerConnectionState>>(new Map());
+  // One stable MediaStream object per peer: ontrack fires per track, and
+  // swapping in a fresh stream object each time re-attaches (and flickers)
+  // the remote video. Tracks are merged into this object instead.
+  const remoteStreamObjsRef = useRef<Map<string, MediaStream>>(new Map());
   const iceRef = useRef<IceServerConfig[]>(FALLBACK_ICE);
   const startedRef = useRef(false);
 
   const cleanup = useCallback(() => {
     connectionsRef.current.forEach(({ pc }) => pc.close());
     connectionsRef.current.clear();
+    remoteStreamObjsRef.current.clear();
     socketRef.current?.disconnect();
     socketRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
+  }, []);
+
+  // Stable identity: an inline ref callback changes every render, making
+  // React detach/reattach the node and restart the local preview (flicker).
+  const localVideoRefCallback = useCallback((element: HTMLVideoElement | null) => {
+    localVideoRef.current = element;
+    if (element && localStreamRef.current && element.srcObject !== localStreamRef.current) {
+      element.srcObject = localStreamRef.current;
+    }
   }, []);
 
   const attachLocalStream = useCallback((stream: MediaStream) => {
@@ -94,6 +127,7 @@ export function MeetingRoom({
       entry.pc.close();
       connectionsRef.current.delete(socketId);
     }
+    remoteStreamObjsRef.current.delete(socketId);
     setRemoteStreams((current) => {
       if (!(socketId in current)) return current;
       const next = { ...current };
@@ -122,9 +156,14 @@ export function MeetingRoom({
         }
       };
       pc.ontrack = (event) => {
-        const [stream] = event.streams;
-        if (stream) {
-          setRemoteStreams((current) => ({ ...current, [peerId]: stream }));
+        let stream = remoteStreamObjsRef.current.get(peerId);
+        if (!stream) {
+          stream = new MediaStream();
+          remoteStreamObjsRef.current.set(peerId, stream);
+          setRemoteStreams((current) => ({ ...current, [peerId]: stream! }));
+        }
+        if (!stream.getTracks().includes(event.track)) {
+          stream.addTrack(event.track);
         }
       };
       pc.onconnectionstatechange = () => {
@@ -442,12 +481,7 @@ export function MeetingRoom({
         <div className="grid h-full gap-3 sm:grid-cols-2">
           <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black">
             <video
-              ref={(element) => {
-                localVideoRef.current = element;
-                if (element && localStreamRef.current) {
-                  element.srcObject = localStreamRef.current;
-                }
-              }}
+              ref={localVideoRefCallback}
               autoPlay
               muted
               playsInline
@@ -482,17 +516,7 @@ export function MeetingRoom({
                 className="relative overflow-hidden rounded-2xl border border-white/10 bg-black"
               >
                 {stream ? (
-                  <video
-                    autoPlay
-                    playsInline
-                    ref={(element) => {
-                      if (element && element.srcObject !== stream) {
-                        element.srcObject = stream;
-                        void element.play().catch(() => undefined);
-                      }
-                    }}
-                    className="h-full w-full object-cover"
-                  />
+                  <RemoteVideo stream={stream} />
                 ) : (
                   <div className="flex h-full min-h-40 items-center justify-center text-xs text-white/50">
                     Connecting video…
