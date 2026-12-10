@@ -11,6 +11,12 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Production validation requires secure cookies over HTTPS (Render
+      # terminates TLS), and the app sits behind Render's proxy.
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TRUST_PROXY
+        value: "1"
       - key: DATABASE_URL
         sync: false
       - key: ACCESS_TOKEN_SECRET
