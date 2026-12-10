@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { getAccessToken, apiUrl } from '../lib/api';
+import { getAccessToken, socketBaseUrl } from '../lib/api';
 
 interface InstantConnectNotification {
   requestId: string;
@@ -32,10 +32,15 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
   useEffect(() => {
     const token = getAccessToken();
-    if (!token) return;
+    if (!token) {
+      console.log('❌ No access token - cannot connect presence socket');
+      return;
+    }
+
+    console.log('🔌 Connecting to presence socket...');
 
     // Connect to main namespace for presence
-    const socket = io(apiUrl('/'), {
+    const socket = io(socketBaseUrl(), {
       auth: { token },
       withCredentials: true,
       transports: ['websocket', 'polling'],
@@ -44,13 +49,17 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     socketRef.current = socket;
 
     socket.on('connect', () => {
-      console.log('✅ Presence socket connected');
+      console.log('✅ Presence socket connected! Socket ID:', socket.id);
       setIsConnected(true);
     });
 
     socket.on('disconnect', () => {
       console.log('❌ Presence socket disconnected');
       setIsConnected(false);
+    });
+
+    socket.on('connect_error', (error) => {
+      console.error('❌ Presence socket connection error:', error.message);
     });
 
     socket.on('instant-connect-notification', (data: InstantConnectNotification) => {

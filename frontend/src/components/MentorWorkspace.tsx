@@ -447,6 +447,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [isDemoPlaying, setIsDemoPlaying] = useState(true);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Presence socket - mentors need to connect to show as online
+  usePresenceSocket();
+
   // Mirror the signed-in account into the editable profile form. Only re-run on
   // account changes so in-progress edits are never clobbered.
   useEffect(() => {
