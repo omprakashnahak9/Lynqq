@@ -654,4 +654,63 @@ describe('consultations: lifecycle', () => {
     const stored = await User.findById(mentor.userId).select('mentorAvailable').lean();
     assert.equal(stored?.mentorAvailable, true);
   });
+
+  it('member and mentor can message each other with unread tracking', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+
+    const opened = await request(app)
+      .post('/api/v1/conversations')
+      .set(auth(member.token))
+      .send({ otherUserId: mentor.userId })
+      .expect(201);
+    const conversationId = opened.body.data.conversation.id as string;
+
+    // Get-or-create returns the same conversation.
+    const reopened = await request(app)
+      .post('/api/v1/conversations')
+      .set(auth(member.token))
+      .send({ otherUserId: mentor.userId })
+      .expect(201);
+    assert.equal(reopened.body.data.conversation.id, conversationId);
+
+    const sent = await request(app)
+      .post(`/api/v1/conversations/${conversationId}/messages`)
+      .set(auth(member.token))
+      .send({ body: 'Hello, looking forward to our session!' })
+      .expect(201);
+    assert.equal(sent.body.data.message.body, 'Hello, looking forward to our session!');
+
+    // Mentor sees one unread; member sees none.
+    const mentorList = await request(app)
+      .get('/api/v1/conversations')
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(mentorList.body.data.conversations[0].unreadCount, 1);
+
+    const history = await request(app)
+      .get(`/api/v1/conversations/${conversationId}/messages`)
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(history.body.data.items.length, 1);
+
+    await request(app)
+      .post(`/api/v1/conversations/${conversationId}/read`)
+      .set(auth(mentor.token))
+      .send({})
+      .expect(204);
+
+    const afterRead = await request(app)
+      .get('/api/v1/conversations')
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(afterRead.body.data.conversations[0].unreadCount, 0);
+
+    // A stranger cannot read the thread.
+    const stranger = await signup();
+    await request(app)
+      .get(`/api/v1/conversations/${conversationId}/messages`)
+      .set(auth(stranger.token))
+      .expect(403);
+  });
 });

@@ -35,6 +35,23 @@ export interface PostEngagementEvent {
   actorId: string;
 }
 
+export interface MessageReceivedEvent {
+  conversationId: string;
+  message: {
+    id: string;
+    conversationId: string;
+    senderId: string;
+    body: string;
+    readAt: string | null;
+    createdAt: string;
+  };
+}
+
+export interface MessagesReadEvent {
+  conversationId: string;
+  readerId: string;
+}
+
 interface UsePresenceSocketReturn {
   isConnected: boolean;
   sendInstantConnectRequest: (mentorId: string, topic: string) => void;
@@ -48,6 +65,8 @@ interface UsePresenceSocketReturn {
   onWithdrawalUpdate: (callback: (data: WithdrawalUpdateEvent) => void) => void;
   onMentorPresenceUpdate: (callback: (data: MentorPresenceEvent) => void) => void;
   onPostEngagement: (callback: (data: PostEngagementEvent) => void) => void;
+  onMessageReceived: (callback: (data: MessageReceivedEvent) => void) => void;
+  onMessagesRead: (callback: (data: MessagesReadEvent) => void) => void;
 }
 
 export function usePresenceSocket(): UsePresenceSocketReturn {
@@ -60,6 +79,8 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const withdrawalUpdateCallbackRef = useRef<((data: WithdrawalUpdateEvent) => void) | null>(null);
   const mentorPresenceCallbackRef = useRef<((data: MentorPresenceEvent) => void) | null>(null);
   const postEngagementCallbackRef = useRef<((data: PostEngagementEvent) => void) | null>(null);
+  const messageReceivedCallbackRef = useRef<((data: MessageReceivedEvent) => void) | null>(null);
+  const messagesReadCallbackRef = useRef<((data: MessagesReadEvent) => void) | null>(null);
 
   useEffect(() => {
     const token = getAccessToken();
@@ -123,6 +144,14 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     socket.on('post-engagement', (data: PostEngagementEvent) => {
       postEngagementCallbackRef.current?.(data);
+    });
+
+    socket.on('message-received', (data: MessageReceivedEvent) => {
+      messageReceivedCallbackRef.current?.(data);
+    });
+
+    socket.on('messages-read', (data: MessagesReadEvent) => {
+      messagesReadCallbackRef.current?.(data);
     });
 
     socket.on('instant-connect-sent', (data: { requestId: string }) => {
@@ -207,6 +236,14 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     postEngagementCallbackRef.current = callback;
   };
 
+  const onMessageReceived = (callback: (data: MessageReceivedEvent) => void) => {
+    messageReceivedCallbackRef.current = callback;
+  };
+
+  const onMessagesRead = (callback: (data: MessagesReadEvent) => void) => {
+    messagesReadCallbackRef.current = callback;
+  };
+
   return {
     isConnected,
     sendInstantConnectRequest,
@@ -220,5 +257,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     onWithdrawalUpdate,
     onMentorPresenceUpdate,
     onPostEngagement,
+    onMessageReceived,
+    onMessagesRead,
   };
 }

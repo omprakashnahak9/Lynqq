@@ -15,6 +15,7 @@ import {
 } from '../services/consultation.service.js';
 import { onWithdrawalChanged } from '../services/withdrawal.service.js';
 import { onPostEngagement } from '../services/post.service.js';
+import { onMessageChanged } from '../services/messaging.service.js';
 import { verifyRecorderToken } from '../services/meeting.service.js';
 import { iceServers } from '../services/meeting.service.js';
 import { verifyAccessToken } from '../services/token.service.js';
@@ -408,6 +409,22 @@ export function attachSocketServer(server: HttpServer): Server {
       type: event.type,
       actorId: event.actorId,
     });
+  });
+
+  // Chat delivery: new messages and read receipts go to the other
+  // participant's dashboard socket(s) instantly.
+  onMessageChanged((change) => {
+    if (change.type === 'message') {
+      notifyUser(change.recipientId, 'message-received', {
+        conversationId: change.conversationId,
+        message: change.message,
+      });
+    } else {
+      notifyUser(change.recipientId, 'messages-read', {
+        conversationId: change.conversationId,
+        readerId: change.readerId,
+      });
+    }
   });
 
   // Live metering hooks: push cost to the room and end the session for both

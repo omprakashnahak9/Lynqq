@@ -24,6 +24,7 @@ import { adminRouter } from './admin.routes.js';
 import { authRouter } from './auth.routes.js';
 import { consultationRouter } from './consultation.routes.js';
 import { mentorRouter } from './mentor.routes.js';
+import { messageRouter } from './message.routes.js';
 import { postRouter } from './post.routes.js';
 import { walletRouter } from './wallet.routes.js';
 import { rankingRouter } from './ranking.routes.js';
@@ -45,6 +46,7 @@ apiRouter.use('/posts', postRouter);
 // Wallet
 apiRouter.use('/wallet', walletRouter);
 apiRouter.use('/consultations', consultationRouter);
+apiRouter.use('/conversations', messageRouter);
 
 // Mentor Ranking
 apiRouter.use('/rankings', rankingRouter);

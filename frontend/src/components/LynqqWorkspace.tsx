@@ -35,8 +35,8 @@ import {
 import {
   ConversationThread,
   Expert,
-  INITIAL_THREADS,
   InsightPost,
+  MessageItem,
   Sector,
 } from '../data/lynqqCatalog';
 import type { ThemeMode } from '../App';
@@ -69,6 +69,15 @@ import {
   type Post,
 } from '../lib/posts';
 import { fetchMentors, mentorToExpert } from '../lib/mentors';
+import {
+  fetchConversations,
+  fetchMessages,
+  markConversationRead,
+  openConversation,
+  sendChatMessage,
+  type ChatMessage,
+  type ConversationSummary,
+} from '../lib/messages';
 import {
   createWalletOrder,
   fetchWallet,
@@ -173,7 +182,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [savedStatus, setSavedStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [threads, setThreads] = useState<ConversationThread[]>(INITIAL_THREADS);
+  const [threads, setThreads] = useState<ConversationThread[]>([]);
+  const [conversationIds, setConversationIds] = useState<Record<string, string>>({});
+  const conversationIdsRef = useRef<Record<string, string>>({});
+  const activeThreadExpertIdRef = useRef<string>('');
   const [activeThreadExpertId, setActiveThreadExpertId] = useState<string>('exp-1');
   const [showChatOverlay, setShowChatOverlay] = useState(false);
   const chatMessagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -222,7 +234,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     onInstantConnectDeclined,
     onConsultationUpdate,
     onMentorPresenceUpdate,
-    onPostEngagement
+    onPostEngagement,
+    onMessageReceived,
+    onMessagesRead
   } = usePresenceSocket();
 
   // Profile state
@@ -1080,6 +1094,138 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     setBookingError('');
   };
 
+  /* ------------------------------ real chat ------------------------------ */
+
+  const mapChatMessage = useCallback(
+    (msg: ChatMessage): MessageItem => ({
+      id: msg.id,
+      sender: msg.senderId === user?.id ? 'me' : 'expert',
+      text: msg.body,
+      timestamp: formatRelativeTime(msg.createdAt),
+      read: msg.senderId === user?.id ? Boolean(msg.readAt) : undefined,
+    }),
+    [user?.id],
+  );
+
+  const rememberConversation = useCallback((expertId: string, conversationId: string) => {
+    conversationIdsRef.current = { ...conversationIdsRef.current, [expertId]: conversationId };
+    setConversationIds(conversationIdsRef.current);
+  }, []);
+
+  const loadConversations = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const { conversations } = await fetchConversations();
+      for (const c of conversations) rememberConversation(c.other.id, c.id);
+      setThreads((prev) =>
+        conversations.map((c) => {
+          const existing = prev.find((t) => t.expertId === c.other.id);
+          const preview: MessageItem[] = c.lastMessagePreview
+            ? [
+                {
+                  id: `preview-${c.id}`,
+                  sender: 'expert',
+                  text: c.lastMessagePreview,
+                  timestamp: c.lastMessageAt ? formatRelativeTime(c.lastMessageAt) : '',
+                },
+              ]
+            : [];
+          return {
+            expertId: c.other.id,
+            messages: existing && existing.messages.length > 0 ? existing.messages : preview,
+          };
+        }),
+      );
+    } catch {
+      // Chat list is best-effort on load; sending surfaces errors inline.
+    }
+  }, [user?.id, rememberConversation]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void loadConversations();
+  }, [user?.id, loadConversations]);
+
+  useEffect(() => {
+    activeThreadExpertIdRef.current = activeThreadExpertId;
+  }, [activeThreadExpertId]);
+
+  // Selecting a thread from the inbox list loads its real history.
+  useEffect(() => {
+    if (activeThreadExpertId && /^[a-f\d]{24}$/i.test(activeThreadExpertId)) {
+      void ensureThreadLoaded(activeThreadExpertId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeThreadExpertId]);
+
+  /** Opens (get-or-create) the server conversation and loads its history. */
+  const ensureThreadLoaded = useCallback(
+    async (expertId: string): Promise<string | null> => {
+      try {
+        const { conversation } = await openConversation(expertId);
+        rememberConversation(expertId, conversation.id);
+        const page = await fetchMessages(conversation.id, { limit: 50 });
+        setThreads((prev) => {
+          const mapped = page.items.map(mapChatMessage);
+          const exists = prev.some((t) => t.expertId === expertId);
+          return exists
+            ? prev.map((t) => (t.expertId === expertId ? { ...t, messages: mapped } : t))
+            : [...prev, { expertId, messages: mapped }];
+        });
+        void markConversationRead(conversation.id).catch(() => undefined);
+        return conversation.id;
+      } catch {
+        return conversationIdsRef.current[expertId] ?? null;
+      }
+    },
+    [mapChatMessage, rememberConversation],
+  );
+
+  // Live incoming messages: append to the matching thread (and mark read when
+  // that chat is on screen); read receipts flip my ticks to read.
+  useEffect(() => {
+    onMessageReceived(({ conversationId, message }) => {
+      const expertId = Object.entries(conversationIdsRef.current).find(
+        ([, id]) => id === conversationId,
+      )?.[0];
+      const incoming = mapChatMessage(message);
+      if (expertId) {
+        setThreads((prev) => {
+          const exists = prev.some((t) => t.expertId === expertId);
+          const thread = exists
+            ? prev.map((t) =>
+                t.expertId === expertId && !t.messages.some((m) => m.id === incoming.id)
+                  ? { ...t, messages: [...t.messages, incoming] }
+                  : t,
+              )
+            : [...prev, { expertId, messages: [incoming] }];
+          return thread;
+        });
+        if (activeThreadExpertIdRef.current === expertId && message.senderId !== user?.id) {
+          void markConversationRead(conversationId).catch(() => undefined);
+        }
+      } else {
+        void loadConversations();
+      }
+    });
+    onMessagesRead(({ conversationId }) => {
+      const expertId = Object.entries(conversationIdsRef.current).find(
+        ([, id]) => id === conversationId,
+      )?.[0];
+      if (!expertId) return;
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.expertId === expertId
+            ? {
+                ...t,
+                messages: t.messages.map((m) => (m.sender === 'me' ? { ...m, read: true } : m)),
+              }
+            : t,
+        ),
+      );
+    });
+  }, [loadConversations, mapChatMessage, onMessageReceived, onMessagesRead, user?.id]);
+
   const openDirectMessage = (expertId: string) => {
     setSelectedExpert(null);
     setThreads((prev) => {
@@ -1092,6 +1238,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     setActiveThreadExpertId(expertId);
     setActiveTab('messages');
     setShowChatOverlay(true);
+    void ensureThreadLoaded(expertId);
   };
 
   useEffect(() => {
@@ -1111,26 +1258,31 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     }
   }, [showChatOverlay, activeThread.messages.length]);
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = messageDraft.trim();
     if (!text) return;
-    setThreads((prev) => {
-      const exists = prev.some((t) => t.expertId === activeThreadExpertId);
-      const nextMsg = {
-        id: `m-${Date.now()}`,
-        sender: 'me' as const,
-        text,
-        timestamp: 'Just now',
-      };
-      if (!exists) {
-        return [...prev, { expertId: activeThreadExpertId, messages: [nextMsg] }];
-      }
-      return prev.map((t) =>
-        t.expertId === activeThreadExpertId ? { ...t, messages: [...t.messages, nextMsg] } : t,
-      );
-    });
     setMessageDraft('');
+    try {
+      const conversationId =
+        conversationIdsRef.current[activeThreadExpertId] ??
+        (await ensureThreadLoaded(activeThreadExpertId));
+      if (!conversationId) throw new Error('Could not open this conversation.');
+      const { message } = await sendChatMessage(conversationId, text);
+      const mapped = mapChatMessage(message);
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.expertId === activeThreadExpertId && !t.messages.some((m) => m.id === mapped.id)
+            ? { ...t, messages: [...t.messages, mapped] }
+            : t,
+        ),
+      );
+    } catch (error: unknown) {
+      setFeedActionError(
+        error instanceof Error ? error.message : 'Could not send your message.',
+      );
+      setMessageDraft(text);
+    }
   };
 
   return (
@@ -3599,6 +3751,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                       </div>
                       <span className="mt-1 text-[11px] text-slate-400 tabular-nums">
                         {msg.timestamp}
+                        {msg.sender === 'me' ? (msg.read ? ' · Read' : ' · Sent') : ''}
                       </span>
                     </div>
                   ))

@@ -88,6 +88,8 @@ export interface MessageItem {
   sender: 'me' | 'expert';
   text: string;
   timestamp: string;
+  /** True once the other participant has read this (outgoing) message. */
+  read?: boolean;
 }
 
 export interface ConversationThread {

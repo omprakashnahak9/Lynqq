@@ -90,6 +90,14 @@ import { InstantConnectNotifications } from './InstantConnectNotifications';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { joinConsultation } from '../lib/consultations';
 import { fetchWallet, requestWithdrawal, type WalletSnapshot } from '../lib/wallet';
+import {
+  fetchConversations,
+  fetchMessages,
+  markConversationRead,
+  openConversation,
+  sendChatMessage,
+  type ChatMessage,
+} from '../lib/messages';
 
 type MentorTabKey = 'feed' | 'requests' | 'earnings' | 'profile';
 type RequestsSubTab = 'bookings' | 'messages';
@@ -128,6 +136,7 @@ interface PayoutMethod {
 
 interface ClientRequest {
   id: string;
+  memberId: string;
   clientName: string;
   clientInitials: string;
   clientRole: string;
@@ -145,6 +154,7 @@ interface ClientMessageItem {
   sender: 'me' | 'client';
   text: string;
   timestamp: string;
+  read?: boolean;
 }interface ClientThread {
   clientId: string;
   clientName: string;
@@ -180,6 +190,7 @@ function consultationToRequest(consultation: Consultation): ClientRequest {
         : 'Confirmed';
   return {
     id: consultation.id,
+    memberId: consultation.member.id,
     clientName: consultation.member.name,
     clientInitials: initialsForClient(consultation.member.name),
     clientRole: 'LYNQQ member',
@@ -192,51 +203,6 @@ function consultationToRequest(consultation: Consultation): ClientRequest {
     canJoin: consultation.canJoin && consultation.status !== 'completed',
   };
 }
-
-const INITIAL_CLIENT_THREADS: ClientThread[] = [
-  {
-    clientId: 'client-1',
-    clientName: 'Alex Morgan',
-    clientInitials: 'AM',
-    clientRole: 'Founder · FinPulse',
-    messages: [
-      {
-        id: 'cm-1',
-        sender: 'client',
-        text: 'Hi Elena! I booked a 30-min slot for tomorrow—sharing our updated tier spreadsheet ahead of the call.',
-        timestamp: '10:42 AM',
-      },
-    ],
-  },
-  {
-    clientId: 'client-2',
-    clientName: 'Priya Nair',
-    clientInitials: 'PN',
-    clientRole: 'Product Lead · StackGrid',
-    messages: [
-      {
-        id: 'cm-2',
-        sender: 'client',
-        text: 'Loved your recent pricing teardown video. Would Thursday afternoon work for our onboarding audit?',
-        timestamp: 'Yesterday',
-      },
-    ],
-  },
-  {
-    clientId: 'client-3',
-    clientName: 'Liam Brooks',
-    clientInitials: 'LB',
-    clientRole: 'CEO · LedgerFlow',
-    messages: [
-      {
-        id: 'cm-3',
-        sender: 'client',
-        text: 'Thanks for confirming Friday! Looking forward to tightening our enterprise discovery script.',
-        timestamp: 'Tue',
-      },
-    ],
-  },
-];
 
 const ALL_SLOTS = [
   'Tomorrow · 10:00 AM',
@@ -305,8 +271,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [requestsError, setRequestsError] = useState('');
   const [meetingConsultation, setMeetingConsultation] = useState<Consultation | null>(null);
   const [meetingClock, setMeetingClock] = useState(() => Date.now());
-  const [threads, setThreads] = useState<ClientThread[]>(INITIAL_CLIENT_THREADS);
-  const [activeClientId, setActiveClientId] = useState<string>('client-1');
+  const [threads, setThreads] = useState<ClientThread[]>([]);
+  const [activeClientId, setActiveClientId] = useState<string>('');
+  const conversationIdsRef = useRef<Record<string, string>>({});
+  const activeClientIdRef = useRef<string>('');
   const [showChatOverlay, setShowChatOverlay] = useState(false);
   const [messageDraft, setMessageDraft] = useState('');
   const chatMessagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -416,7 +384,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
   // Presence socket - mentors need to connect to show as online and to
   // receive live consultation updates without refreshing.
-  const { onConsultationUpdate, onWithdrawalUpdate, onPostEngagement } = usePresenceSocket();
+  const { onConsultationUpdate, onWithdrawalUpdate, onPostEngagement, onMessageReceived, onMessagesRead } = usePresenceSocket();
 
   // Mirror the signed-in account into the editable profile form. Only re-run on
   // account changes so in-progress edits are never clobbered.
@@ -898,36 +866,25 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     if (consultation) setMeetingConsultation(consultation);
   };
 
-  const openClientMessage = (clientName: string, clientInitials: string, clientRole: string) => {
-    const existing = threads.find(
-      (t) => t.clientName.toLowerCase() === clientName.toLowerCase(),
-    );
-    if (existing) {
-      if (activeClientId !== existing.clientId) {
-        setMessageDraft('');
-      }
-      setActiveClientId(existing.clientId);
-      setRequestsSubTab('messages');
-      setActiveTab('requests');
-      setShowChatOverlay(true);
-      return;
+  const openClientMessage = (
+    memberId: string,
+    clientName: string,
+    clientInitials: string,
+    clientRole: string,
+  ) => {
+    if (activeClientId !== memberId) {
+      setMessageDraft('');
     }
-    const newId = `client-${Date.now()}`;
-    setThreads((prev) => [
-      {
-        clientId: newId,
-        clientName,
-        clientInitials,
-        clientRole,
-        messages: [],
-      },
-      ...prev,
-    ]);
-    setMessageDraft('');
-    setActiveClientId(newId);
+    setThreads((prev) =>
+      prev.some((t) => t.clientId === memberId)
+        ? prev
+        : [{ clientId: memberId, clientName, clientInitials, clientRole, messages: [] }, ...prev],
+    );
+    setActiveClientId(memberId);
     setRequestsSubTab('messages');
     setActiveTab('requests');
     setShowChatOverlay(true);
+    void ensureThreadLoaded(memberId);
   };
 
   useEffect(() => {
@@ -1048,22 +1005,160 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     });
   };
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  /* ------------------------------ real chat ------------------------------ */
+
+  const mapChatMessage = useCallback(
+    (msg: ChatMessage): ClientMessageItem => ({
+      id: msg.id,
+      sender: msg.senderId === user?.id ? 'me' : 'client',
+      text: msg.body,
+      timestamp: formatRelativeTime(msg.createdAt),
+      read: msg.senderId === user?.id ? Boolean(msg.readAt) : undefined,
+    }),
+    [user?.id],
+  );
+
+  const rememberConversation = useCallback((clientId: string, conversationId: string) => {
+    conversationIdsRef.current = { ...conversationIdsRef.current, [clientId]: conversationId };
+  }, []);
+
+  const loadConversations = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const { conversations } = await fetchConversations();
+      for (const c of conversations) rememberConversation(c.other.id, c.id);
+      setThreads((prev) =>
+        conversations.map((c) => {
+          const existing = prev.find((t) => t.clientId === c.other.id);
+          const preview: ClientMessageItem[] = c.lastMessagePreview
+            ? [
+                {
+                  id: `preview-${c.id}`,
+                  sender: 'client',
+                  text: c.lastMessagePreview,
+                  timestamp: c.lastMessageAt ? formatRelativeTime(c.lastMessageAt) : '',
+                },
+              ]
+            : [];
+          return {
+            clientId: c.other.id,
+            clientName: c.other.name,
+            clientInitials: initialsForClient(c.other.name),
+            clientRole: 'LYNQQ member',
+            messages: existing && existing.messages.length > 0 ? existing.messages : preview,
+          };
+        }),
+      );
+    } catch {
+      // Best-effort list load; sending surfaces errors inline.
+    }
+  }, [user?.id, rememberConversation]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void loadConversations();
+  }, [user?.id, loadConversations]);
+
+  useEffect(() => {
+    activeClientIdRef.current = activeClientId;
+  }, [activeClientId]);
+
+  // Selecting a thread from the inbox list loads its real history.
+  useEffect(() => {
+    if (activeClientId && /^[a-f\d]{24}$/i.test(activeClientId)) {
+      void ensureThreadLoaded(activeClientId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeClientId]);
+
+  /** Opens (get-or-create) the server conversation and loads its history. */
+  const ensureThreadLoaded = useCallback(
+    async (clientId: string): Promise<string | null> => {
+      try {
+        const { conversation } = await openConversation(clientId);
+        rememberConversation(clientId, conversation.id);
+        const page = await fetchMessages(conversation.id, { limit: 50 });
+        const mapped = page.items.map(mapChatMessage);
+        setThreads((prev) => {
+          const exists = prev.some((t) => t.clientId === clientId);
+          return exists
+            ? prev.map((t) => (t.clientId === clientId ? { ...t, messages: mapped } : t))
+            : prev;
+        });
+        void markConversationRead(conversation.id).catch(() => undefined);
+        return conversation.id;
+      } catch {
+        return conversationIdsRef.current[clientId] ?? null;
+      }
+    },
+    [mapChatMessage, rememberConversation],
+  );
+
+  // Live incoming messages + read receipts for the mentor inbox.
+  useEffect(() => {
+    onMessageReceived(({ conversationId, message }) => {
+      const clientId = Object.entries(conversationIdsRef.current).find(
+        ([, id]) => id === conversationId,
+      )?.[0];
+      const incoming = mapChatMessage(message);
+      if (clientId) {
+        setThreads((prev) =>
+          prev.map((t) =>
+            t.clientId === clientId && !t.messages.some((m) => m.id === incoming.id)
+              ? { ...t, messages: [...t.messages, incoming] }
+              : t,
+          ),
+        );
+        if (activeClientIdRef.current === clientId && message.senderId !== user?.id) {
+          void markConversationRead(conversationId).catch(() => undefined);
+        }
+      } else {
+        void loadConversations();
+      }
+    });
+    onMessagesRead(({ conversationId }) => {
+      const clientId = Object.entries(conversationIdsRef.current).find(
+        ([, id]) => id === conversationId,
+      )?.[0];
+      if (!clientId) return;
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.clientId === clientId
+            ? {
+                ...t,
+                messages: t.messages.map((m) => (m.sender === 'me' ? { ...m, read: true } : m)),
+              }
+            : t,
+        ),
+      );
+    });
+  }, [loadConversations, mapChatMessage, onMessageReceived, onMessagesRead, user?.id]);
+
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = messageDraft.trim();
     if (!text || !activeThread) return;
-    const nextMsg: ClientMessageItem = {
-      id: `cm-${Date.now()}`,
-      sender: 'me',
-      text,
-      timestamp: 'Just now',
-    };
-    setThreads((prev) =>
-      prev.map((t) =>
-        t.clientId === activeThread.clientId ? { ...t, messages: [...t.messages, nextMsg] } : t,
-      ),
-    );
     setMessageDraft('');
+    try {
+      const conversationId =
+        conversationIdsRef.current[activeThread.clientId] ??
+        (await ensureThreadLoaded(activeThread.clientId));
+      if (!conversationId) throw new Error('Could not open this conversation.');
+      const { message } = await sendChatMessage(conversationId, text);
+      const mapped = mapChatMessage(message);
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.clientId === activeThread.clientId && !t.messages.some((m) => m.id === mapped.id)
+            ? { ...t, messages: [...t.messages, mapped] }
+            : t,
+        ),
+      );
+    } catch (error: unknown) {
+      setRequestsError(
+        error instanceof Error ? error.message : 'Could not send your message.',
+      );
+      setMessageDraft(text);
+    }
   };
 
   const toggleLike = async (postId: string) => {
@@ -1658,7 +1753,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          openClientMessage(req.clientName, req.clientInitials, req.clientRole)
+                          openClientMessage(req.memberId, req.clientName, req.clientInitials, req.clientRole)
                         }
                         className="min-h-[38px] px-3.5 rounded-full border border-[#0A131A]/30 dark:border-white/15 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] cursor-pointer"
                       >
@@ -2299,7 +2394,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              openClientMessage(req.clientName, req.clientInitials, req.clientRole)
+                              openClientMessage(req.memberId, req.clientName, req.clientInitials, req.clientRole)
                             }
                             className="min-h-[42px] px-4 rounded-full border border-[#0A131A]/40 dark:border-slate-700 text-xs font-semibold text-[#0A131A] dark:text-white hover:border-[#0070FF] hover:text-[#0070FF] transition-colors cursor-pointer"
                           >
@@ -4467,6 +4562,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                         </div>
                         <span className="mt-1 text-[11px] text-slate-400 tabular-nums">
                           {msg.timestamp}
+                          {msg.sender === 'me' ? (msg.read ? ' · Read' : ' · Sent') : ''}
                         </span>
                       </div>
                     ))
