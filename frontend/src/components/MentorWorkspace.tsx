@@ -404,8 +404,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [isDemoPlaying, setIsDemoPlaying] = useState(true);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Presence socket - mentors need to connect to show as online
-  usePresenceSocket();
+  // Presence socket - mentors need to connect to show as online and to
+  // receive live consultation updates without refreshing.
+  const { onConsultationUpdate } = usePresenceSocket();
 
   // Mirror the signed-in account into the editable profile form. Only re-run on
   // account changes so in-progress edits are never clobbered.
@@ -587,36 +588,57 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     }
   }, [nextCursor, isLoadingMore, mergePosts]);
 
-  const loadRequests = useCallback(async () => {
-    if (!user?.id) return;
-    setRequestsStatus('loading');
-    setRequestsError('');
-    try {
-      const items = await listConsultations({ scope: 'mentor' });
-      const active = items.filter(
-        (item) => item.status !== 'declined' && item.status !== 'cancelled',
-      );
-      consultationsRef.current = new Map(active.map((item) => [item.id, item]));
-      setRequests(active.map(consultationToRequest));
-      setRequestsStatus('ready');
-    } catch (error: unknown) {
-      setRequestsStatus('error');
-      setRequestsError(
-        error instanceof Error ? error.message : 'Could not load booking requests.',
-      );
-    }
-  }, [user?.id]);
+  const loadRequests = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!user?.id) return;
+      if (!options?.silent) {
+        setRequestsStatus('loading');
+        setRequestsError('');
+      }
+      try {
+        const items = await listConsultations({ scope: 'mentor' });
+        const active = items.filter(
+          (item) => item.status !== 'declined' && item.status !== 'cancelled',
+        );
+        consultationsRef.current = new Map(active.map((item) => [item.id, item]));
+        setRequests(active.map(consultationToRequest));
+        setRequestsStatus('ready');
+      } catch (error: unknown) {
+        if (options?.silent) return;
+        setRequestsStatus('error');
+        setRequestsError(
+          error instanceof Error ? error.message : 'Could not load booking requests.',
+        );
+      }
+    },
+    [user?.id],
+  );
 
   useEffect(() => {
     if (!user?.id) return;
     void loadRequests();
   }, [user?.id, loadRequests]);
 
-  // Keeps the mentor's join buttons in sync with the room window.
+  // Live updates: refresh booking requests as soon as the backend reports a
+  // change for this mentor (new booking, cancellation, session ended,
+  // recording ready, summary done) — no manual page refresh needed.
   useEffect(() => {
-    const timer = window.setInterval(() => setMeetingClock(Date.now()), 30_000);
+    onConsultationUpdate(() => {
+      void loadRequests({ silent: true });
+    });
+  }, [loadRequests, onConsultationUpdate]);
+
+  // Keeps the mentor's join buttons in sync with the room window, and silently
+  // re-syncs requests while the tab is visible as a socket safety net.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setMeetingClock(Date.now());
+      if (document.visibilityState === 'visible') {
+        void loadRequests({ silent: true });
+      }
+    }, 30_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [loadRequests]);
 
   // Demo consultations are profile-only videos. Feed videos stay in the feed,
   // so the profile gallery never shows posts that were published to everyone.

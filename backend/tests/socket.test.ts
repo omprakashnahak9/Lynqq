@@ -272,4 +272,33 @@ describe('meeting sockets', () => {
     assert.match(error.message, /not part of this session/i);
     socket.disconnect();
   });
+
+  it('pushes consultation-updated to the other participant dashboard live', async () => {
+    const identities = await seedConsultation();
+    const { cancelConsultation } = await import('../src/services/consultation.service.js');
+
+    const mentorPresence = io(baseUrl, {
+      auth: { token: identities.mentorToken },
+      transports: ['websocket'],
+      reconnection: false,
+    });
+    await waitForConnect(mentorPresence);
+    // Give the server connection handler a moment to register presence.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const updated = waitForEvent<{
+      consultationId: string;
+      type: string;
+      status: string;
+    }>(mentorPresence, 'consultation-updated');
+
+    await cancelConsultation(identities.memberId, 'user', identities.consultationId, 'test');
+
+    const payload = await updated;
+    assert.equal(payload.consultationId, identities.consultationId);
+    assert.equal(payload.type, 'cancelled');
+    assert.equal(payload.status, 'cancelled');
+
+    mentorPresence.disconnect();
+  });
 });

@@ -209,7 +209,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const {
     sendInstantConnectRequest,
     onInstantConnectAccepted,
-    onInstantConnectDeclined
+    onInstantConnectDeclined,
+    onConsultationUpdate
   } = usePresenceSocket();
 
   // Profile state
@@ -272,21 +273,27 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     void loadMentors();
   }, [user?.id, loadMentors]);
 
-  const loadSessions = useCallback(async () => {
-    if (!user?.id) return;
-    setSessionsStatus('loading');
-    setSessionError('');
-    try {
-      const items = await listConsultations({ scope: 'member' });
-      setSessions(items);
-      setSessionsStatus('ready');
-    } catch (error: unknown) {
-      setSessionsStatus('error');
-      setSessionError(
-        error instanceof Error ? error.message : 'Could not load your consultations.',
-      );
-    }
-  }, [user?.id]);
+  const loadSessions = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!user?.id) return;
+      if (!options?.silent) {
+        setSessionsStatus('loading');
+        setSessionError('');
+      }
+      try {
+        const items = await listConsultations({ scope: 'member' });
+        setSessions(items);
+        setSessionsStatus('ready');
+      } catch (error: unknown) {
+        if (options?.silent) return;
+        setSessionsStatus('error');
+        setSessionError(
+          error instanceof Error ? error.message : 'Could not load your consultations.',
+        );
+      }
+    },
+    [user?.id],
+  );
 
   useEffect(() => {
     if (!user?.id) return;
@@ -309,26 +316,32 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     [sessions],
   );
 
-  const loadWallet = useCallback(async () => {
-    if (!user?.id) {
-      setWallet({ balance: 0, transactions: [] });
-      setWalletStatus('error');
-      setWalletError('Sign in to use your wallet.');
-      return;
-    }
-    setWalletStatus('loading');
-    setWalletError('');
-    try {
-      const snapshot = await fetchWallet();
-      setWallet(mapWalletSnapshot(snapshot));
-      setWalletStatus('ready');
-    } catch (error: unknown) {
-      setWalletStatus('error');
-      setWalletError(
-        error instanceof Error ? error.message : 'Could not load your wallet right now.',
-      );
-    }
-  }, [user?.id]);
+  const loadWallet = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!user?.id) {
+        setWallet({ balance: 0, transactions: [] });
+        setWalletStatus('error');
+        setWalletError('Sign in to use your wallet.');
+        return;
+      }
+      if (!options?.silent) {
+        setWalletStatus('loading');
+        setWalletError('');
+      }
+      try {
+        const snapshot = await fetchWallet();
+        setWallet(mapWalletSnapshot(snapshot));
+        setWalletStatus('ready');
+      } catch (error: unknown) {
+        if (options?.silent) return;
+        setWalletStatus('error');
+        setWalletError(
+          error instanceof Error ? error.message : 'Could not load your wallet right now.',
+        );
+      }
+    },
+    [user?.id],
+  );
 
   useEffect(() => {
     void loadWallet();
@@ -361,6 +374,27 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       alert('The mentor is currently unavailable. Please try scheduling for later or choose another mentor.');
     });
   }, [onInstantConnectAccepted, onInstantConnectDeclined]);
+
+  // Live updates: when the backend reports a consultation change for this
+  // member (accepted, ended, recording ready, summary done, ...), refresh
+  // sessions and wallet immediately instead of waiting for a page reload.
+  useEffect(() => {
+    onConsultationUpdate(() => {
+      void loadSessions({ silent: true });
+      void loadWallet({ silent: true });
+    });
+  }, [loadSessions, loadWallet, onConsultationUpdate]);
+
+  // Safety net: silently re-sync while the tab is visible in case a socket
+  // event is ever missed.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void loadSessions({ silent: true });
+      void loadWallet({ silent: true });
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [loadSessions, loadWallet]);
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;

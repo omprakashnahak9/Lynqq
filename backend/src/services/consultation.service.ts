@@ -338,6 +338,7 @@ export async function bookConsultation(
     { consultationId: String(consultationId), mentorId: input.mentorId, ratePaise: rate.ratePaise },
     'Per-minute consultation booked',
   );
+  notifyConsultationChanged(consultation, 'created');
   return publicOne(consultation, memberId);
 }
 
@@ -401,6 +402,7 @@ export async function acceptConsultation(
   doc.acceptedAt = new Date();
   await doc.save();
   logger.info({ consultationId: id, mentorId: userId }, 'Consultation accepted');
+  notifyConsultationChanged(doc, 'accepted');
   return publicOne(doc, userId);
 }
 
@@ -424,6 +426,7 @@ export async function declineConsultation(
   doc.status = 'declined';
   doc.declinedAt = new Date();
   await doc.save();
+  notifyConsultationChanged(doc, 'declined');
   return publicOne(doc, userId);
 }
 
@@ -458,6 +461,7 @@ export async function cancelConsultation(
   doc.cancelledAt = new Date();
   doc.cancelReason = reason ?? null;
   await doc.save();
+  notifyConsultationChanged(doc, 'cancelled');
   return publicOne(doc, userId);
 }
 
@@ -507,6 +511,79 @@ function emitEnded(consultationId: string, reason: string): void {
       logger.warn({ err: error }, 'Billing ended listener failed');
     }
   }
+}
+
+/* ------------------------- lifecycle notifications ------------------------- */
+
+export type ConsultationChangeType =
+  | 'created'
+  | 'accepted'
+  | 'declined'
+  | 'cancelled'
+  | 'in_progress'
+  | 'completed'
+  | 'recording'
+  | 'recording-ready'
+  | 'recording-failed'
+  | 'summary-updated';
+
+export interface ConsultationChange {
+  type: ConsultationChangeType;
+  consultationId: string;
+  memberId: string;
+  mentorId: string;
+  status: ConsultationStatus;
+}
+
+type ConsultationChangeListener = (change: ConsultationChange) => void;
+
+const consultationChangeListeners = new Set<ConsultationChangeListener>();
+
+/**
+ * The socket layer subscribes to push `consultation-updated` to both
+ * participants' dashboards, so neither side needs a manual refresh to see
+ * bookings, acceptances, endings, recordings or summaries land.
+ */
+export function onConsultationChanged(
+  listener: ConsultationChangeListener,
+): () => void {
+  consultationChangeListeners.add(listener);
+  return () => consultationChangeListeners.delete(listener);
+}
+
+function notifyConsultationChanged(
+  doc: {
+    _id: unknown;
+    memberId: unknown;
+    mentorId: unknown;
+    status: ConsultationStatus;
+  },
+  type: ConsultationChangeType,
+): void {
+  const change: ConsultationChange = {
+    type,
+    consultationId: String(doc._id),
+    memberId: String(doc.memberId),
+    mentorId: String(doc.mentorId),
+    status: doc.status,
+  };
+  for (const listener of consultationChangeListeners) {
+    try {
+      listener(change);
+    } catch (error) {
+      logger.warn({ err: error }, 'Consultation change listener failed');
+    }
+  }
+}
+
+async function notifyConsultationChangedById(
+  consultationId: string,
+  type: ConsultationChangeType,
+): Promise<void> {
+  const doc = await Consultation.findById(consultationId)
+    .select('memberId mentorId status')
+    .lean<{ _id: unknown; memberId: unknown; mentorId: unknown; status: ConsultationStatus } | null>();
+  if (doc) notifyConsultationChanged(doc, type);
 }
 
 function stopMeter(consultationId: string): void {
@@ -695,6 +772,7 @@ async function finalizeBilling(
   if (recordingWrappingUp) {
     scheduleRecordingReconcile(consultationId);
   }
+  notifyConsultationChanged(current, 'completed');
 
   if ((current.chargePaise ?? 0) > 0) {
     await creditWallet(
@@ -840,6 +918,7 @@ export async function joinConsultation(
     doc.status = 'in_progress';
     doc.startedAt = new Date();
     await doc.save();
+    notifyConsultationChanged(doc, 'in_progress');
   }
 
   return {
@@ -920,7 +999,7 @@ async function reconcileStaleRecording(doc: IConsultation): Promise<void> {
 }
 
 export async function markRecordingStarted(id: string): Promise<IConsultation | null> {
-  return Consultation.findByIdAndUpdate(
+  const started = await Consultation.findByIdAndUpdate(
     id,
     {
       $set: {
@@ -931,6 +1010,8 @@ export async function markRecordingStarted(id: string): Promise<IConsultation | 
     },
     { new: true },
   );
+  if (started) notifyConsultationChanged(started, 'recording');
+  return started;
 }
 
 export async function failRecording(id: string, error: string): Promise<void> {
@@ -946,6 +1027,7 @@ export async function failRecording(id: string, error: string): Promise<void> {
       },
     },
   );
+  await notifyConsultationChangedById(id, 'recording-failed');
 }
 
 export async function attachRecording(
@@ -977,6 +1059,7 @@ export async function attachRecording(
       },
     },
   );
+  await notifyConsultationChangedById(id, 'recording-ready');
 }
 
 export async function saveSummary(
@@ -1006,4 +1089,5 @@ export async function saveSummary(
       },
     },
   );
+  await notifyConsultationChangedById(id, 'summary-updated');
 }

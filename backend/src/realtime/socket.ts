@@ -11,6 +11,7 @@ import {
   endConsultationForPresence,
   onBillingEnded,
   onBillingUpdate,
+  onConsultationChanged,
 } from '../services/consultation.service.js';
 import { verifyRecorderToken } from '../services/meeting.service.js';
 import { iceServers } from '../services/meeting.service.js';
@@ -56,6 +57,12 @@ function participantSockets(consultationId: string): Socket[] {
 
 function broadcast(consultationId: string, event: string, payload: unknown): void {
   io?.of('/meeting').to(roomName(consultationId)).emit(event, payload);
+}
+
+/** Pushes an event to one user's dashboard (presence) socket, if online. */
+function notifyUser(userId: string, event: string, payload: unknown): void {
+  const socketId = ONLINE_USERS.get(userId);
+  if (socketId) io?.of('/').to(socketId).emit(event, payload);
 }
 
 function stopRecordingFor(consultationId: string): void {
@@ -309,6 +316,19 @@ export function attachSocketServer(server: HttpServer): Server {
 
   // Meeting namespace (existing functionality)
   const meetingNamespace = io.of('/meeting');
+
+  // Dashboard live updates: every consultation lifecycle change (booking,
+  // acceptance, ending, recording ready/failed, summary) is pushed to both
+  // participants so neither side has to refresh to see it.
+  onConsultationChanged((change) => {
+    const payload = {
+      consultationId: change.consultationId,
+      type: change.type,
+      status: change.status,
+    };
+    notifyUser(change.memberId, 'consultation-updated', payload);
+    notifyUser(change.mentorId, 'consultation-updated', payload);
+  });
 
   // Live metering hooks: push cost to the room and end the session for both
   // participants when the wallet can no longer cover the next minute.

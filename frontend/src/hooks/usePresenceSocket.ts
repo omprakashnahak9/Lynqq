@@ -12,6 +12,12 @@ interface InstantConnectNotification {
   timestamp: string;
 }
 
+export interface ConsultationUpdateEvent {
+  consultationId: string;
+  type: string;
+  status: string;
+}
+
 interface UsePresenceSocketReturn {
   isConnected: boolean;
   sendInstantConnectRequest: (mentorId: string, topic: string) => void;
@@ -21,6 +27,7 @@ interface UsePresenceSocketReturn {
   clearNotification: (requestId: string) => void;
   onInstantConnectAccepted: (callback: (data: { requestId: string; mentorId: string }) => void) => void;
   onInstantConnectDeclined: (callback: (data: { requestId: string }) => void) => void;
+  onConsultationUpdate: (callback: (data: ConsultationUpdateEvent) => void) => void;
 }
 
 export function usePresenceSocket(): UsePresenceSocketReturn {
@@ -29,6 +36,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const [notifications, setNotifications] = useState<InstantConnectNotification[]>([]);
   const acceptedCallbackRef = useRef<((data: { requestId: string; mentorId: string }) => void) | null>(null);
   const declinedCallbackRef = useRef<((data: { requestId: string }) => void) | null>(null);
+  const consultationUpdateCallbackRef = useRef<((data: ConsultationUpdateEvent) => void) | null>(null);
 
   useEffect(() => {
     const token = getAccessToken();
@@ -39,9 +47,11 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     console.log('🔌 Connecting to presence socket...');
 
-    // Connect to main namespace for presence
+    // Connect to main namespace for presence. The auth callback re-reads the
+    // current access token on every (re)connect, so a refreshed token keeps
+    // live updates flowing without a page reload.
     const socket = io(socketBaseUrl(), {
-      auth: { token },
+      auth: (callback) => callback({ token: getAccessToken() ?? token }),
       withCredentials: true,
       transports: ['websocket', 'polling'],
     });
@@ -74,6 +84,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
           tag: data.requestId,
         });
       }
+    });
+
+    socket.on('consultation-updated', (data: ConsultationUpdateEvent) => {
+      consultationUpdateCallbackRef.current?.(data);
     });
 
     socket.on('instant-connect-sent', (data: { requestId: string }) => {
@@ -142,6 +156,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     declinedCallbackRef.current = callback;
   };
 
+  const onConsultationUpdate = (callback: (data: ConsultationUpdateEvent) => void) => {
+    consultationUpdateCallbackRef.current = callback;
+  };
+
   return {
     isConnected,
     sendInstantConnectRequest,
@@ -151,5 +169,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     clearNotification,
     onInstantConnectAccepted,
     onInstantConnectDeclined,
+    onConsultationUpdate,
   };
 }
