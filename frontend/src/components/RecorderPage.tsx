@@ -115,12 +115,17 @@ export function RecorderPage() {
       }
       setStatus('Uploading the session recording…');
       const durationSeconds = startedAt > 0 ? Math.round((Date.now() - startedAt) / 1000) : 0;
-      const form = new FormData();
-      form.append('recording', blob, `${consultationId}.webm`);
-      form.append('durationSeconds', String(durationSeconds));
-      form.append('mimeType', blob.type || 'video/webm');
+      // Strip codec parameters ("video/webm;codecs=vp9,opus" -> "video/webm"):
+      // the bare media type is what the upload filter and storage expect, and
+      // the container is unchanged.
+      const mediaType = (blob.type || 'video/webm').split(';')[0].trim().toLowerCase();
+      const uploadBlob = new Blob([blob], { type: mediaType });
 
-      try {
+      const attemptUpload = async (): Promise<void> => {
+        const form = new FormData();
+        form.append('recording', uploadBlob, `${consultationId}.webm`);
+        form.append('durationSeconds', String(durationSeconds));
+        form.append('mimeType', mediaType);
         const response = await fetch(apiUrl(`/consultations/${consultationId}/recording`), {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
@@ -131,6 +136,16 @@ export function RecorderPage() {
           throw new Error(
             `Upload failed (${response.status})${text ? `: ${text.slice(0, 200)}` : ''}`,
           );
+        }
+      };
+
+      try {
+        try {
+          await attemptUpload();
+        } catch {
+          // One retry absorbs a transient network/server hiccup.
+          await new Promise((resolve) => window.setTimeout(resolve, 2000));
+          await attemptUpload();
         }
         setStatus('Recording saved.');
       } catch (caught) {

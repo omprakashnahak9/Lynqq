@@ -28,7 +28,10 @@ export const recordingUpload = multer({
     fields: 8,
   },
   fileFilter: (_req, file, callback) => {
-    if (!ALLOWED_RECORDING_TYPES.has(file.mimetype)) {
+    // Browsers send the Blob's full type (e.g. "video/webm;codecs=vp9,opus")
+    // as the part mimetype; compare only the bare media type.
+    const mediaType = file.mimetype.split(';')[0]?.trim().toLowerCase();
+    if (!mediaType || !ALLOWED_RECORDING_TYPES.has(mediaType)) {
       callback(AppError.validation('Unsupported recording format.'));
       return;
     }

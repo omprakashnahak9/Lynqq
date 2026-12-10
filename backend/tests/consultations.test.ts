@@ -18,6 +18,7 @@ process.env.CLOUDINARY_API_KEY = '';
 process.env.CLOUDINARY_API_SECRET = '';
 // Never launch a browser in tests.
 process.env.RECORDER_ENABLED = 'false';
+process.env.RECORDING_STORAGE = 'local';
 process.env.MEETING_JOIN_EARLY_MINUTES = '10';
 process.env.MEETING_JOIN_LATE_MINUTES = '20';
 
@@ -520,5 +521,59 @@ describe('consultations: lifecycle', () => {
       .expect(200);
     assert.equal(stale.body.data.consultation.recording.status, 'failed');
     assert.equal(stale.body.data.consultation.summary.status, 'unavailable');
+  });
+
+  it('accepts a recorder upload typed with codecs and marks it ready', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Upload probe',
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id;
+
+    await request(app)
+      .post(`/api/v1/consultations/${id}/accept`)
+      .set(auth(mentor.token))
+      .expect(200);
+
+    const { signRecorderToken } = await import('../src/services/meeting.service.js');
+    const recorderToken = await signRecorderToken(id);
+
+    // The recorder uploads a WebM blob (browsers type it
+    // "video/webm;codecs=vp9,opus"; both the recorder page and the backend
+    // filter strip codec parameters). This previously 422'd and the recording
+    // was lost, leaving the UI stuck on "Saving recording…". Attach a real
+    // .webm file so supertest sends a video/webm part.
+    const { writeFile, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const tempRecording = join(tmpdir(), `${id}-test.webm`);
+    await writeFile(tempRecording, Buffer.from('fake-webm-bytes'));
+    try {
+      const uploadResponse = await request(app)
+        .post(`/api/v1/consultations/${id}/recording`)
+        .set('Authorization', `Bearer ${recorderToken}`)
+        .attach('recording', tempRecording)
+        .field('durationSeconds', '12')
+        .field('mimeType', 'video/webm;codecs=vp9,opus');
+      assert.equal(uploadResponse.status, 201, JSON.stringify(uploadResponse.body));
+    } finally {
+      await rm(tempRecording, { force: true });
+    }
+
+    const fetched = await request(app)
+      .get(`/api/v1/consultations/${id}`)
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(fetched.body.data.consultation.recording.status, 'ready');
   });
 });

@@ -122,7 +122,14 @@ export async function startRecordingAgent(
         const latest = await Consultation.findById(consultationId)
           .select('recording.status')
           .lean<{ recording: { status: string } } | null>();
-        if (latest?.recording.status === 'recording') {
+        // The page signals done after its upload attempt, successful or not.
+        // Anything not attached by now (still "recording", or "processing"
+        // after the session ended) failed — resolve it immediately instead
+        // of leaving the UI on "Saving recording…" until the grace timer.
+        if (
+          latest?.recording.status === 'recording' ||
+          latest?.recording.status === 'processing'
+        ) {
           await failRecording(
             consultationId,
             'The recording agent finished without uploading a recording.',

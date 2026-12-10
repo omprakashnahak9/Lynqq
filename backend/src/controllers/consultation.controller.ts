@@ -12,6 +12,7 @@ import {
   completeConsultation,
   declineConsultation,
   endConsultation,
+  failRecording,
   getConsultation,
   joinConsultation,
   listConsultations,
@@ -116,14 +117,28 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
 
   const consultationId = req.recorder!.consultationId;
   const body = req.body as { durationSeconds?: number; mimeType?: string };
-  const mimeType = body.mimeType ?? file.mimetype ?? 'video/webm';
+  const mimeType = ((body.mimeType ?? file.mimetype ?? 'video/webm').split(';')[0] ?? 'video/webm')
+    .trim()
+    .toLowerCase();
   const durationSeconds = body.durationSeconds ?? 0;
 
-  const stored = await storeRecording({
-    consultationId,
-    tempPath: file.path,
-    mimeType,
-  });
+  let stored;
+  try {
+    stored = await storeRecording({
+      consultationId,
+      tempPath: file.path,
+      mimeType,
+    });
+  } catch (error) {
+    // Resolve the UI immediately: a failed storage upload must not leave the
+    // session stuck on "Saving recording…" until a grace timer fires.
+    logger.error({ err: error, consultationId }, 'Recording storage failed');
+    await failRecording(
+      consultationId,
+      error instanceof Error ? error.message : 'Could not store the session recording.',
+    );
+    throw error;
+  }
 
   await attachRecording(consultationId, {
     url: stored.url,
