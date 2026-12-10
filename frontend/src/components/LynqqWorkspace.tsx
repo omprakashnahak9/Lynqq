@@ -270,9 +270,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     }
   }, []);
 
-  // Live: a mentor toggling online/offline refreshes the directory instantly.
+  // Live: a mentor toggling online/offline updates their card instantly.
   useEffect(() => {
-    onMentorPresenceUpdate(() => {
+    onMentorPresenceUpdate(({ mentorId, isOnline }) => {
+      setExperts((prev) =>
+        prev.map((expert) =>
+          expert.id === mentorId ? { ...expert, isOnline, availableNow: isOnline } : expert,
+        ),
+      );
       void loadMentors({ silent: true });
     });
   }, [loadMentors, onMentorPresenceUpdate]);
@@ -401,9 +406,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       if (document.visibilityState !== 'visible') return;
       void loadSessions({ silent: true });
       void loadWallet({ silent: true });
+      void loadMentors({ silent: true });
     }, 30_000);
     return () => window.clearInterval(timer);
-  }, [loadSessions, loadWallet]);
+  }, [loadSessions, loadWallet, loadMentors]);
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;

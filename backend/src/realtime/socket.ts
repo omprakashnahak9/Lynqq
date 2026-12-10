@@ -33,8 +33,39 @@ interface SignalPayload {
 }
 
 const ROOMS = new Map<string, Set<string>>();
-const ONLINE_USERS = new Map<string, string>(); // userId -> socketId
+// userId -> all live presence socketIds (a user can hold several: dashboard
+// hook + instant-connect notifications + multiple tabs).
+const ONLINE_USERS = new Map<string, Set<string>>();
 const ADMIN_SOCKETS = new Set<string>(); // presence socketIds of online admins
+
+function trackOnline(userId: string, socketId: string): void {
+  let sockets = ONLINE_USERS.get(userId);
+  if (!sockets) {
+    sockets = new Set<string>();
+    ONLINE_USERS.set(userId, sockets);
+  }
+  sockets.add(socketId);
+}
+
+/** Returns true when the removed socket was the user's last live socket. */
+function untrackOnline(userId: string, socketId: string): boolean {
+  const sockets = ONLINE_USERS.get(userId);
+  if (!sockets) return true;
+  sockets.delete(socketId);
+  if (sockets.size === 0) {
+    ONLINE_USERS.delete(userId);
+    return true;
+  }
+  return false;
+}
+
+function primarySocket(userId: string): string | undefined {
+  return ONLINE_USERS.get(userId)?.values().next().value as string | undefined;
+}
+
+function allSockets(userId: string): string[] {
+  return [...(ONLINE_USERS.get(userId) ?? [])];
+}
 let io: Server | null = null;
 
 function roomName(consultationId: string): string {
@@ -63,8 +94,8 @@ function broadcast(consultationId: string, event: string, payload: unknown): voi
 
 /** Pushes an event to one user's dashboard (presence) socket, if online. */
 function notifyUser(userId: string, event: string, payload: unknown): void {
-  const socketId = ONLINE_USERS.get(userId);
-  if (socketId) io?.of('/').to(socketId).emit(event, payload);
+  const sockets = allSockets(userId);
+  if (sockets.length > 0) io?.of('/').to(sockets).emit(event, payload);
 }
 
 function stopRecordingFor(consultationId: string): void {
@@ -193,7 +224,7 @@ export function attachSocketServer(server: HttpServer): Server {
 
     // Track online status. A mentor who toggled themselves offline stays
     // offline even though their presence socket is connected.
-    ONLINE_USERS.set(userId, socket.id);
+    trackOnline(userId, socket.id);
     if (socket.data.userRole === 'admin') ADMIN_SOCKETS.add(socket.id);
     const effectiveOnline = socket.data.mentorAvailable !== false;
     await User.findByIdAndUpdate(userId, {
@@ -217,7 +248,7 @@ export function attachSocketServer(server: HttpServer): Server {
           socket.emit('instant-connect-error', { message: 'Mentor is not online' });
           return;
         }
-        const mentorSocketId = ONLINE_USERS.get(data.mentorId);
+        const mentorSocketId = primarySocket(data.mentorId);
         if (!mentorSocketId) {
           socket.emit('instant-connect-error', { message: 'Mentor is not online' });
           return;
@@ -248,7 +279,7 @@ export function attachSocketServer(server: HttpServer): Server {
     // Handle mentor accepting instant connect
     socket.on('instant-connect-accept', async (data: { requestId: string; userId: string }) => {
       try {
-        const userSocketId = ONLINE_USERS.get(data.userId);
+        const userSocketId = primarySocket(data.userId);
         if (!userSocketId) {
           socket.emit('instant-connect-error', { message: 'User is no longer online' });
           return;
@@ -301,7 +332,7 @@ export function attachSocketServer(server: HttpServer): Server {
           logger.error({ error: declineError, userId, consultationId }, 'Failed to persist instant-connect decline');
         }
 
-        const userSocketId = ONLINE_USERS.get(data.userId);
+        const userSocketId = primarySocket(data.userId);
         if (userSocketId) {
           io?.to(userSocketId).emit('instant-connect-declined', {
             requestId: data.requestId,
@@ -316,13 +347,22 @@ export function attachSocketServer(server: HttpServer): Server {
 
     socket.on('disconnect', async () => {
       console.log(`👋 User disconnected: ${userName} (${userId})`);
-      ONLINE_USERS.delete(userId);
       ADMIN_SOCKETS.delete(socket.id);
+      // Only the LAST live socket for this user takes them offline; a second
+      // tab/instance disconnecting must not clobber the remaining session.
+      const wasLastSocket = untrackOnline(userId, socket.id);
+      if (!wasLastSocket) {
+        logger.info({ userId, socketId: socket.id }, 'Presence socket closed; other sockets remain');
+        return;
+      }
       await User.findByIdAndUpdate(userId, {
         isOnline: false,
         lastSeenAt: new Date(),
         socketId: null,
       });
+      if (socket.data.userRole === 'mentor') {
+        broadcastMentorPresence(userId, false);
+      }
 
       console.log(`❌ Set ${userName} isOnline=false in database`);
       logger.info({ userId, socketId: socket.id }, 'User disconnected');
