@@ -15,6 +15,10 @@ services:
       # terminates TLS), and the app sits behind Render's proxy.
       - key: COOKIE_SECURE
         value: "true"
+      # Cross-site SPA (Vercel -> Render): refresh cookie must be
+      # SameSite=None; Secure (above) is required for that to be valid.
+      - key: COOKIE_SAMESITE
+        value: "none"
       - key: TRUST_PROXY
         value: "1"
       - key: DATABASE_URL

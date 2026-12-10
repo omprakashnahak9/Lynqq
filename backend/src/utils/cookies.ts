@@ -8,7 +8,12 @@ function baseCookieOptions(): CookieOptions {
   return {
     httpOnly: true,
     secure: env.COOKIE_SECURE,
-    sameSite: env.COOKIE_SAMESITE,
+    // Production is served cross-site (e.g. Vercel frontend -> Render API):
+    // a Lax cookie is never sent on cross-site fetch requests, so the
+    // refresh call arrives cookieless and every reload logs the user out.
+    // Production already requires COOKIE_SECURE=true, so None is valid there;
+    // state-changing auth routes stay CSRF-protected by verifyOrigin.
+    sameSite: env.isProduction ? 'none' : env.COOKIE_SAMESITE,
     path: REFRESH_COOKIE_PATH,
     ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
   };
