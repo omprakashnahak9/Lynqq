@@ -59,9 +59,22 @@ export interface IConsultation {
   memberId: Types.ObjectId;
   mentorId: Types.ObjectId;
   topic: string;
-  durationMinutes: 30 | 60;
+  /**
+   * Nominal scheduling slot (minutes) used only for the join window and overlap
+   * protection. Sessions are billed by actual minutes, not by this value.
+   */
+  durationMinutes: number;
   scheduledAt: Date;
+  /** Snapshot of the mentor's per-minute rate at booking time. */
+  ratePaisePerMinute: number;
+  /** Legacy amount held at booking time (pre pay-per-minute bookings only). */
   pricePaise: number;
+  /** Minutes actually billed for this session. */
+  billedMinutes: number;
+  /** Total paise debited from the member for this session. */
+  chargePaise: number;
+  /** When the member actually entered the live room; billing starts here. */
+  memberJoinedAt: Date | null;
   status: ConsultationStatus;
   /** Opaque room identifier. Never exposed before the booking is accepted. */
   roomId: string;
@@ -159,7 +172,8 @@ const consultationSchema = new Schema<IConsultation>(
     },
     durationMinutes: {
       type: Number,
-      enum: [30, 60],
+      default: 60,
+      min: 1,
       required: true,
     },
     slot: {
@@ -172,7 +186,11 @@ const consultationSchema = new Schema<IConsultation>(
       min: 0,
     },
     scheduledAt: { type: Date, index: true },
-    pricePaise: { type: Number, min: 100, max: 10_000_000 },
+    ratePaisePerMinute: { type: Number, default: 0, min: 0 },
+    pricePaise: { type: Number, min: 0, max: 10_000_000, default: 0 },
+    billedMinutes: { type: Number, default: 0, min: 0 },
+    chargePaise: { type: Number, default: 0, min: 0 },
+    memberJoinedAt: { type: Date, default: null },
     status: {
       type: String,
       enum: [

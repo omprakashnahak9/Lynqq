@@ -4,9 +4,13 @@ import {
   type ApplicationFile,
   type ApplicationFiles,
   getOwnApplication,
+  updateOwnRate,
   withdrawApplication,
 } from '../services/application.service.js';
-import { professionalApplicationSchema } from '../validators/application.validators.js';
+import {
+  professionalApplicationSchema,
+  updateApplicationRateSchema,
+} from '../validators/application.validators.js';
 import { sendData, sendNoContent } from '../utils/http.js';
 
 function uploadedFiles(req: Request): ApplicationFiles {
@@ -34,6 +38,12 @@ export async function submit(req: Request, res: Response): Promise<void> {
 
 export async function getMine(req: Request, res: Response): Promise<void> {
   const application = await getOwnApplication(req.auth!.userId);
+  sendData(res, { application });
+}
+
+export async function updateMine(req: Request, res: Response): Promise<void> {
+  const input = updateApplicationRateSchema.parse(req.body);
+  const application = await updateOwnRate(req.auth!.userId, input);
   sendData(res, { application });
 }
 

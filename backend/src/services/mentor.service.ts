@@ -4,6 +4,7 @@ import {
   type ApplicationSector,
 } from '../models/ProfessionalApplication.js';
 import { User } from '../models/User.js';
+import { effectivePerMinutePaise, paiseToRupees } from '../utils/pricing.js';
 
 const SECTORS: ApplicationSector[] = ['Product & AI', 'Venture', 'Design', 'Growth'];
 
@@ -27,6 +28,7 @@ interface MentorApplicationSource {
   sector: ApplicationSector;
   experienceYears: string;
   hourlyRate: number;
+  perMinuteRatePaise?: number;
   expertise: string[];
   availabilitySlots: string[];
 }
@@ -41,6 +43,9 @@ export interface PublicMentor {
   bio: string | null;
   avatarUrl: string | null;
   hourlyRate: number;
+  perMinuteRatePaise: number;
+  /** Rupees charged per started minute. */
+  perMinuteRate: number;
   expertise: string[];
   availabilitySlots: string[];
   experienceYears: string | null;
@@ -71,7 +76,7 @@ export async function listMentors(): Promise<PublicMentor[]> {
       .lean<MentorUserSource[]>(),
     ProfessionalApplication.find({ status: 'Approved' })
       .select(
-        'userId roleTitle company headlineRole sector experienceYears hourlyRate expertise availabilitySlots',
+        'userId roleTitle company headlineRole sector experienceYears hourlyRate perMinuteRatePaise expertise availabilitySlots',
       )
       .lean<MentorApplicationSource[]>(),
   ]);
@@ -95,6 +100,9 @@ export async function listMentors(): Promise<PublicMentor[]> {
     .map((user): PublicMentor => {
       const application = applicationsByUser.get(String(user._id));
       const name = user.name.trim() || 'LYNQQ Mentor';
+      const perMinuteRatePaise = application
+        ? effectivePerMinutePaise(application)
+        : 0;
       return {
         id: String(user._id),
         name,
@@ -106,6 +114,8 @@ export async function listMentors(): Promise<PublicMentor[]> {
         bio: user.bio ?? null,
         avatarUrl: user.avatarUrl ?? null,
         hourlyRate: application?.hourlyRate ?? 0,
+        perMinuteRatePaise,
+        perMinuteRate: paiseToRupees(perMinuteRatePaise),
         expertise: application?.expertise ?? [],
         availabilitySlots: application?.availabilitySlots ?? [],
         experienceYears: application?.experienceYears ?? null,

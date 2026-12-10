@@ -171,7 +171,7 @@ describe('meeting tokens', () => {
 });
 
 describe('consultations: lifecycle', () => {
-  it('books a session, holds the fee, and accepts it as the mentor', async () => {
+  it('books a session without an upfront charge, and accepts it as the mentor', async () => {
     const member = await signup();
     const mentor = await createMentor();
     await publishRate(mentor.userId);
@@ -183,21 +183,23 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Designing a resilient event pipeline',
-        durationMinutes: 30,
         scheduledAt: scheduledAt(6),
       })
       .expect(201);
 
     const consultation = created.body.data.consultation;
     assert.equal(consultation.status, 'pending');
-    assert.equal(consultation.price, 100);
+    assert.equal(consultation.price, 0);
+    assert.equal(consultation.charge, 0);
+    assert.equal(consultation.billedMinutes, 0);
+    assert.equal(consultation.ratePerMinute, 3.33);
     assert.equal(consultation.mentor.id, mentor.userId);
 
     const wallet = await request(app)
       .get('/api/v1/wallet')
       .set(auth(member.token))
       .expect(200);
-    assert.equal(wallet.body.data.balance, 400);
+    assert.equal(wallet.body.data.balance, 500);
 
     const accepted = await request(app)
       .post(`/api/v1/consultations/${consultation.id}/accept`)
@@ -225,7 +227,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Positioning for a first fundraise',
-        durationMinutes: 30,
         scheduledAt: scheduledAt(6),
       })
       .expect(201);
@@ -248,7 +249,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Scaling a design system',
-        durationMinutes: 30,
         scheduledAt: scheduledAt(6),
       })
       .expect(201);
@@ -267,6 +267,12 @@ describe('consultations: lifecycle', () => {
     assert.ok(Array.isArray(joined.body.data.iceServers));
     assert.equal(typeof joined.body.data.roomId, 'string');
 
+    // Simulate the member having been present for 61 seconds.
+    const { Consultation } = await import('../src/models/Consultation.js');
+    await Consultation.findByIdAndUpdate(id, {
+      memberJoinedAt: new Date(Date.now() - 61_000),
+    });
+
     const completed = await request(app)
       .post(`/api/v1/consultations/${id}/complete`)
       .set(auth(mentor.token))
@@ -281,10 +287,12 @@ describe('consultations: lifecycle', () => {
       (transaction) => transaction.reference === `consultation:${id}:earning`,
     );
     assert.ok(earning, 'mentor earning transaction exists');
-    assert.equal(earning?.amountPaise, 10_000);
+    assert.equal(completed.body.data.consultation.billedMinutes, 2);
+    assert.equal(completed.body.data.consultation.charge, 6.66);
+    assert.equal(earning?.amountPaise, 666);
   });
 
-  it('refunds the member when the mentor declines', async () => {
+  it('does not charge the member when the mentor declines', async () => {
     const member = await signup();
     const mentor = await createMentor();
     await publishRate(mentor.userId);
@@ -296,7 +304,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Hiring your first designer',
-        durationMinutes: 30,
         scheduledAt: scheduledAt(6),
       })
       .expect(201);
@@ -325,7 +332,7 @@ describe('consultations: lifecycle', () => {
     assert.equal(afterSecond.body.data.balance, 500);
   });
 
-  it('refunds the member when they cancel before the session starts', async () => {
+  it('does not charge the member when they cancel before the session starts', async () => {
     const member = await signup();
     const mentor = await createMentor();
     await publishRate(mentor.userId);
@@ -337,7 +344,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Preparing for a staff interview',
-        durationMinutes: 30,
         scheduledAt: scheduledAt(30),
       })
       .expect(201);
@@ -372,7 +378,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'First booking',
-        durationMinutes: 60,
         scheduledAt: slot,
       })
       .expect(201);
@@ -383,7 +388,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Second booking',
-        durationMinutes: 30,
         scheduledAt: slot,
       })
       .expect(409);
@@ -402,7 +406,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Instant help please',
-        durationMinutes: 30,
         scheduledAt: new Date().toISOString(),
         instant: true,
       })
@@ -422,7 +425,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Instant help again',
-        durationMinutes: 30,
         scheduledAt: new Date().toISOString(),
         instant: true,
       })
@@ -444,7 +446,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Unpriced session',
-        durationMinutes: 30,
         scheduledAt: scheduledAt(6),
       })
       .expect(422);
@@ -463,7 +464,6 @@ describe('consultations: lifecycle', () => {
       .send({
         mentorId: mentor.userId,
         topic: 'Pending session',
-        durationMinutes: 30,
         scheduledAt: scheduledAt(6),
       })
       .expect(201);

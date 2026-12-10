@@ -112,6 +112,12 @@ function defaultBookingWhen(): string {
 
 type ProfileContentFilter = 'posts' | 'demos';
 
+/** The published per-minute rate, converting legacy hourly pricing if needed. */
+function perMinuteRate(expert: Expert): number {
+  if (expert.ratePerMinute && expert.ratePerMinute > 0) return expert.ratePerMinute;
+  return expert.ratePerHour > 0 ? Number((expert.ratePerHour / 60).toFixed(2)) : 0;
+}
+
 interface DemoConsultingVideo {
   id: string;
   expertId: string;
@@ -179,7 +185,6 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [selectedExpert, setSelectedExpert] = useState<Expert | null>(null);
 
   const [bookingExpert, setBookingExpert] = useState<Expert | null>(null);
-  const [bookingDuration, setBookingDuration] = useState<30 | 60>(30);
   const [bookingWhen, setBookingWhen] = useState<string>('');
   const [bookingTopic, setBookingTopic] = useState('');
 
@@ -737,7 +742,6 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const openBooking = (expert: Expert) => {
     setSelectedExpert(null);
     setBookingExpert(expert);
-    setBookingDuration(30);
     setBookingWhen(defaultBookingWhen());
     setBookingTopic('');
     setBookingError('');
@@ -747,8 +751,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     e.preventDefault();
     if (!bookingExpert || !bookingWhen || bookingSubmitting) return;
 
-    const price =
-      bookingDuration === 30 ? Math.round(bookingExpert.ratePerHour / 2) : bookingExpert.ratePerHour;
+    const ratePerMinute = perMinuteRate(bookingExpert);
     const scheduledAt = new Date(bookingWhen);
 
     if (Number.isNaN(scheduledAt.getTime())) {
@@ -759,9 +762,13 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       setBookingError('Pick a time at least 5 minutes from now.');
       return;
     }
-    if (wallet.balance < price) {
+    if (ratePerMinute <= 0) {
+      setBookingError('This mentor has not published a rate yet.');
+      return;
+    }
+    if (wallet.balance < ratePerMinute) {
       setBookingError(
-        `Insufficient wallet balance. Add Rs ${(price - wallet.balance).toLocaleString('en-US')} to confirm this session.`,
+        `Add Rs ${(ratePerMinute - wallet.balance).toLocaleString('en-US')} to start a session at Rs ${ratePerMinute}/min.`,
       );
       return;
     }
@@ -772,7 +779,6 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       const created = await bookConsultation({
         mentorId: bookingExpert.id,
         topic: bookingTopic.trim() || '1-on-1 Advisory & Idea Validation',
-        durationMinutes: bookingDuration,
         scheduledAt,
       });
       setSessions((prev) => [created, ...prev]);
@@ -1480,7 +1486,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                             className="rounded-2xl border border-[#0A131A]/15 dark:border-slate-800 bg-white dark:bg-[#0C1222] p-3.5"
                           >
                             <p className="text-xs font-semibold text-[#0070FF] dark:text-[#66B2FF] tabular-nums">
-                              {formatSessionTime(session.scheduledAt)} · {session.durationMinutes} min
+                              {formatSessionTime(session.scheduledAt)} · Rs {session.ratePerMinute}/min
                             </p>
                             <p className="mt-1 font-display text-sm font-bold text-[#0A131A] dark:text-white">
                               {session.topic}
@@ -1576,7 +1582,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                           </div>
                         </button>
                         <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white tabular-nums whitespace-nowrap">
-                          {expert.ratePerHour > 0 ? `Rs ${expert.ratePerHour}/hr` : 'Rate on request'}
+                          {expert.ratePerHour > 0
+                            ? `Rs ${perMinuteRate(expert)}/min`
+                            : 'Rate on request'}
                         </span>
                       </div>
 
@@ -1750,7 +1758,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {lastMessage ? lastMessage.text : `${expert.role} · Rs ${expert.ratePerHour}/hr`}
+                        {lastMessage ? lastMessage.text : `${expert.role} · Rs ${perMinuteRate(expert)}/min`}
                       </p>
                     </div>
                     <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
@@ -1839,7 +1847,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-amber-800 dark:text-amber-200 truncate">
-                      Mentor Application · {professionalApplication.sector} (Rs {professionalApplication.hourlyRate}/hr)
+                      Mentor Application · {professionalApplication.sector} (Rs{' '}
+                      {professionalApplication.perMinuteRate ??
+                        (
+                          (professionalApplication.perMinuteRatePaise
+                            ? professionalApplication.perMinuteRatePaise / 100
+                            : professionalApplication.hourlyRate / 60)
+                        ).toFixed(2)}
+                      /min)
                     </p>
                     <p className="text-[11px] text-amber-700/80 dark:text-amber-300/80 truncate">
                       Submitted {professionalApplication.submittedAt} · {professionalApplication.documents.length} documents attached
@@ -2007,7 +2022,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                               <span className="text-right">
                                 {formatSessionTime(session.scheduledAt)}
                                 <br />
-                                {session.durationMinutes} min · Rs {session.price}
+                                {session.billedMinutes > 0
+                                  ? `${session.billedMinutes} min · Rs ${session.charge}`
+                                  : `Rs ${session.ratePerMinute}/min · billed live`}
                               </span>
                             </div>
                             <h3 className="mt-2 font-display text-sm font-bold text-[#0A131A] dark:text-white">
@@ -2258,7 +2275,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                               <BadgeCheck className="w-3.5 h-3.5 text-[#0070FF] shrink-0" aria-hidden="true" />
                             </div>
                             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                              {expert.role} · Rs {expert.ratePerHour}/hr
+                              {expert.role} · Rs {perMinuteRate(expert)}/min
                             </p>
                           </div>
                         </button>
@@ -2439,7 +2456,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
                   <span className="absolute top-3.5 left-3.5 px-3 py-1 rounded-full bg-[#0A131A]/65 backdrop-blur-md text-white text-[11px] font-semibold inline-flex items-center gap-1 tabular-nums">
                     <BadgeCheck className="w-3.5 h-3.5 text-[#73EBFF]" aria-hidden="true" />
-                    <span>Rs {selectedExpert.ratePerHour}/hr</span>
+                    <span>Rs {perMinuteRate(selectedExpert)}/min</span>
                   </span>
 
                   <button
@@ -2686,7 +2703,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   Book 1-on-1 with {bookingExpert.name}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {bookingExpert.role} · Rs {bookingExpert.ratePerHour}/hr
+                  {bookingExpert.role} · Rs {perMinuteRate(bookingExpert)}/min
                 </p>
               </div>
               <button
@@ -2699,27 +2716,19 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               </button>
             </div>
 
-            <div>
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">Duration</span>
-              <div className="grid grid-cols-2 gap-2.5">
-                {([30, 60] as const).map((mins) => {
-                  const price =
-                    mins === 30 ? Math.round(bookingExpert.ratePerHour / 2) : bookingExpert.ratePerHour;
-                  return (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => setBookingDuration(mins)}
-                      className={`min-h-[48px] rounded-2xl border px-4 text-sm font-semibold tabular-nums transition-colors cursor-pointer ${bookingDuration === mins
-                        ? 'border-[#0070FF] bg-[#0070FF]/12 text-[#0070FF] dark:text-[#66B2FF]'
-                        : 'border-[#0A131A]/30 dark:border-slate-700 text-[#0A131A] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800'
-                        }`}
-                    >
-                      {mins} min · Rs {price}
-                    </button>
-                  );
-                })}
+            <div className="rounded-2xl border border-[#0070FF]/25 bg-[#0070FF]/8 px-4 py-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Pay as you talk
+                </span>
+                <span className="font-display text-lg font-bold tabular-nums text-[#0070FF] dark:text-[#73EBFF]">
+                  Rs {perMinuteRate(bookingExpert)}/min
+                </span>
               </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                No fixed slot is charged. You are billed for every started minute you are in the
+                call, and it stops the moment you leave.
+              </p>
             </div>
 
             <div>
@@ -2866,7 +2875,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     </div>
                   </div>
                   <span className="px-3 py-1.5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold tabular-nums shrink-0">
-                    Rs {Math.round(expert.ratePerHour / 2)}+
+                    Rs {Math.max(1, Math.round(perMinuteRate(expert)))}+
                   </span>
                 </button>
               ))}
@@ -3266,7 +3275,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                       <BadgeCheck className="w-4 h-4 text-[#0070FF] shrink-0" aria-hidden="true" />
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {partner.role} · Rs {partner.ratePerHour}/hr
+                      {partner.role} · Rs {perMinuteRate(partner)}/min
                     </p>
                   </div>
                 </div>
@@ -3465,6 +3474,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             avatarUrl: bookingMentor.photoUrl || bookingMentor.avatarUrl || null,
             bio: bookingMentor.bio || null,
             hourlyRate: bookingMentor.ratePerHour || 0,
+            perMinuteRate: perMinuteRate(bookingMentor),
             availabilitySlots: bookingMentor.availableSlots || [],
             isOnline: bookingMentor.isOnline || false,
           }}

@@ -6,7 +6,11 @@ import { Consultation } from '../models/Consultation.js';
 import { User } from '../models/User.js';
 import {
   acceptConsultation as acceptConsultationRecord,
+  beginMemberBilling as beginMemberBillingRecord,
   declineConsultation as declineConsultationRecord,
+  endConsultationForPresence,
+  onBillingEnded,
+  onBillingUpdate,
 } from '../services/consultation.service.js';
 import { verifyRecorderToken } from '../services/meeting.service.js';
 import { iceServers } from '../services/meeting.service.js';
@@ -17,6 +21,7 @@ interface SocketData {
   consultationId: string;
   userId: string | null;
   name: string;
+  isMember?: boolean;
 }
 
 interface SignalPayload {
@@ -126,7 +131,13 @@ async function authenticateSocket(socket: Socket): Promise<SocketData> {
     throw new Error('This session is not live.');
   }
 
-  return { kind: 'user', consultationId, userId, name: user.name };
+  return {
+    kind: 'user',
+    consultationId,
+    userId,
+    name: user.name,
+    isMember: String(consultation.memberId) === userId,
+  };
 }
 
 export function attachSocketServer(server: HttpServer): Server {
@@ -299,6 +310,25 @@ export function attachSocketServer(server: HttpServer): Server {
   // Meeting namespace (existing functionality)
   const meetingNamespace = io.of('/meeting');
 
+  // Live metering hooks: push cost to the room and end the session for both
+  // participants when the wallet can no longer cover the next minute.
+  onBillingUpdate(({ consultationId, billedMinutes, chargePaise, ratePaisePerMinute }) => {
+    broadcast(consultationId, 'billing-update', {
+      billedMinutes,
+      charge: Math.round(chargePaise) / 100,
+      ratePerMinute: Math.round(ratePaisePerMinute) / 100,
+    });
+  });
+  onBillingEnded((consultationId, reason) => {
+    stopRecordingFor(consultationId);
+    clearRecorderLimit(consultationId);
+    broadcast(consultationId, 'meeting-ended', { status: 'completed', reason });
+  });
+
+  // A dropped member socket gets a short grace period so a refresh or a mobile
+  // network blip does not instantly end a paid session.
+  const memberLeaveTimers = new Map<string, NodeJS.Timeout>();
+
   meetingNamespace.use(async (socket, next) => {
     try {
       socket.data.session = await authenticateSocket(socket);
@@ -311,6 +341,20 @@ export function attachSocketServer(server: HttpServer): Server {
   meetingNamespace.on('connection', (socket) => {
     const session = socket.data.session as SocketData;
     const room = roomName(session.consultationId);
+
+    if (session.kind === 'user' && session.isMember) {
+      const pendingEnd = memberLeaveTimers.get(session.consultationId);
+      if (pendingEnd) {
+        clearTimeout(pendingEnd);
+        memberLeaveTimers.delete(session.consultationId);
+      }
+      void beginMemberBillingRecord(session.consultationId).catch((error) => {
+        logger.error(
+          { err: error, consultationId: session.consultationId },
+          'Could not start member billing',
+        );
+      });
+    }
 
     socket.join(room);
     const members = ROOMS.get(session.consultationId) ?? new Set<string>();
@@ -368,6 +412,12 @@ export function attachSocketServer(server: HttpServer): Server {
       broadcast(session.consultationId, 'recording-state', { status: 'processing' });
     });
 
+    socket.on('leave-meeting', () => {
+      if (session.kind === 'user' && session.isMember) {
+        void endConsultationForPresence(session.consultationId, 'member-left');
+      }
+    });
+
     socket.on('disconnect', (reason) => {
       members.delete(socket.id);
       if (members.size === 0) ROOMS.delete(session.consultationId);
@@ -384,6 +434,22 @@ export function attachSocketServer(server: HttpServer): Server {
       if (remainingUsers.length === 0) {
         // Nobody is left to record; ask the recorder to wrap up and upload.
         stopRecordingFor(session.consultationId);
+      }
+
+      if (session.kind === 'user' && session.isMember) {
+        const consultationId = session.consultationId;
+        const timer = setTimeout(() => {
+          memberLeaveTimers.delete(consultationId);
+          const memberStillPresent = participantSockets(consultationId).some((peer) => {
+            const peerSession = peer.data.session as SocketData;
+            return peerSession.kind === 'user' && peerSession.isMember;
+          });
+          if (!memberStillPresent) {
+            void endConsultationForPresence(consultationId, 'member-left');
+          }
+        }, 10_000);
+        timer.unref();
+        memberLeaveTimers.set(consultationId, timer);
       }
 
       logger.info(

@@ -21,8 +21,14 @@ export interface Consultation {
   id: string;
   viewerRole: 'member' | 'mentor' | 'admin';
   topic: string;
-  durationMinutes: 30 | 60;
   scheduledAt: string;
+  /** Rupees charged for every started minute. */
+  ratePerMinute: number;
+  /** Minutes billed so far (final value for a completed session). */
+  billedMinutes: number;
+  /** Amount actually debited for this session. */
+  charge: number;
+  /** Backwards-compatible alias for `charge`. */
   price: number;
   currency: 'INR';
   status: ConsultationStatus;
@@ -68,7 +74,6 @@ export interface JoinResult {
 export interface BookConsultationInput {
   mentorId: string;
   topic: string;
-  durationMinutes: 30 | 60;
   scheduledAt: Date;
   /** Instant Connect: bypasses the scheduled-booking 5-minute lead rule. */
   instant?: boolean;
@@ -97,7 +102,6 @@ export async function bookConsultation(input: BookConsultationInput): Promise<Co
   const result = await api.post<{ consultation: Consultation }>('/consultations', {
     mentorId: input.mentorId,
     topic: input.topic,
-    durationMinutes: input.durationMinutes,
     scheduledAt: input.scheduledAt.toISOString(),
     ...(input.instant ? { instant: true } : {}),
   });
@@ -129,6 +133,14 @@ export async function completeConsultation(id: string): Promise<Consultation> {
   const result = await api.post<{ consultation: Consultation }>(
     `/consultations/${id}/complete`,
   );
+  return result.consultation;
+}
+
+/** Ends a live session for both participants and settles the metered charge. */
+export async function endConsultation(id: string, reason?: string): Promise<Consultation> {
+  const result = await api.post<{ consultation: Consultation }>(`/consultations/${id}/end`, {
+    reason,
+  });
   return result.consultation;
 }
 

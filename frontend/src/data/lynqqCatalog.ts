@@ -19,6 +19,8 @@ export interface Expert {
   isNew?: boolean;
   availableNow?: boolean;
   ratePerHour: number;
+  /** Rupees charged per started minute (preferred pricing unit). */
+  ratePerMinute?: number;
   sessionsCompleted: number;
   rating: string;
   /** Real mentor-directory metadata when the card comes from the API. */
@@ -91,8 +93,11 @@ export interface ConsultationSession {
   id: string;
   expertId: string;
   topic: string;
-  durationMinutes: 30 | 60;
+  /** Rupees charged per started minute. */
+  ratePerMinute: number;
+  billedMinutes: number;
   slot: string;
+  /** Minutes actually billed set the final charge. */
   price: number;
   status: 'Confirmed' | 'Completed';
 }
@@ -112,6 +117,7 @@ export const INITIAL_EXPERTS: Expert[] = [
     isNew: true,
     availableNow: true,
     ratePerHour: 240,
+    ratePerMinute: 4,
     sessionsCompleted: 148,
     rating: '4.9',
     bio: 'Advising Seed to Series B founders on B2B product-market fit, pricing architecture, and AI workflow integration.',
@@ -131,6 +137,7 @@ export const INITIAL_EXPERTS: Expert[] = [
     verified: true,
     availableNow: true,
     ratePerHour: 300,
+    ratePerMinute: 5,
     sessionsCompleted: 92,
     rating: '5.0',
     bio: 'Led 24 seed investments in developer tools and fintech. Focused on fundraising narrative, deck review, and unit economics.',
@@ -150,6 +157,7 @@ export const INITIAL_EXPERTS: Expert[] = [
     verified: true,
     availableNow: true,
     ratePerHour: 180,
+    ratePerMinute: 3,
     sessionsCompleted: 116,
     rating: '4.9',
     bio: 'Helps early-stage teams build tactile, high-trust consumer and SaaS interfaces without bloating engineering scope.',
@@ -170,6 +178,7 @@ export const INITIAL_EXPERTS: Expert[] = [
     isNew: true,
     availableNow: false,
     ratePerHour: 210,
+    ratePerMinute: 3.5,
     sessionsCompleted: 134,
     rating: '4.8',
     bio: 'Building repeatable organic and community-led distribution loops for technical and prosumer software startups.',
@@ -189,6 +198,7 @@ export const INITIAL_EXPERTS: Expert[] = [
     verified: true,
     availableNow: true,
     ratePerHour: 260,
+    ratePerMinute: 4.33,
     sessionsCompleted: 79,
     rating: '4.9',
     bio: 'Guides engineering and product leads through evaluation pipelines, agent reliability, and production LLM deployment.',
@@ -227,9 +237,10 @@ export const INITIAL_SESSIONS: ConsultationSession[] = [
     id: 'ses-1',
     expertId: 'exp-1',
     topic: 'Idea validation & B2B pricing review',
-    durationMinutes: 30,
+    ratePerMinute: 4,
+    billedMinutes: 0,
     slot: 'Thu · 2:30 PM',
-    price: 120,
+    price: 0,
     status: 'Confirmed',
   },
 ];

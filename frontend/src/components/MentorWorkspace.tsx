@@ -126,7 +126,8 @@ interface ClientRequest {
   clientRole: string;
   topic: string;
   slot: string;
-  durationMinutes: 30 | 60;
+  ratePerMinute: number;
+  billedMinutes: number;
   fee: number;
   status: 'Pending' | 'Confirmed' | 'Completed';
   canJoin?: boolean;
@@ -156,53 +157,6 @@ interface MentorDemoVideo {
   thumbnailUrl?: string | null;
 }
 
-const INITIAL_CLIENT_REQUESTS: ClientRequest[] = [
-  {
-    id: 'req-1',
-    clientName: 'Alex Morgan',
-    clientInitials: 'AM',
-    clientRole: 'Founder · FinPulse',
-    topic: 'B2B Usage-Based Pricing & Enterprise Tier Review',
-    slot: 'Tomorrow · 10:00 AM',
-    durationMinutes: 30,
-    fee: 120,
-    status: 'Pending',
-  },
-  {
-    id: 'req-2',
-    clientName: 'Priya Nair',
-    clientInitials: 'PN',
-    clientRole: 'Product Lead · StackGrid',
-    topic: 'Self-Serve PLG Onboarding Audit',
-    slot: 'Thu · 2:30 PM',
-    durationMinutes: 60,
-    fee: 240,
-    status: 'Pending',
-  },
-  {
-    id: 'req-3',
-    clientName: 'Liam Brooks',
-    clientInitials: 'LB',
-    clientRole: 'CEO · LedgerFlow',
-    topic: 'Seed Launch Discovery Prep',
-    slot: 'Fri · 11:00 AM',
-    durationMinutes: 30,
-    fee: 120,
-    status: 'Confirmed',
-  },
-  {
-    id: 'req-4',
-    clientName: 'Sofia Patel',
-    clientInitials: 'SP',
-    clientRole: 'Head of Product · Verve',
-    topic: 'Annual Contract Packaging Workshop',
-    slot: 'Mon · Completed',
-    durationMinutes: 60,
-    fee: 240,
-    status: 'Completed',
-  },
-];
-
 function initialsForClient(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'M';
@@ -224,8 +178,9 @@ function consultationToRequest(consultation: Consultation): ClientRequest {
     clientRole: 'LYNQQ member',
     topic: consultation.topic,
     slot: formatSessionTime(consultation.scheduledAt),
-    durationMinutes: consultation.durationMinutes,
-    fee: consultation.price,
+    ratePerMinute: consultation.ratePerMinute,
+    billedMinutes: consultation.billedMinutes,
+    fee: consultation.charge,
     status,
     canJoin: consultation.canJoin && consultation.status !== 'completed',
   };
@@ -434,7 +389,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
   const [profileSaveError, setProfileSaveError] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
-  const [hourlyRate, setHourlyRate] = useState<number>(0);
+  const [perMinuteRate, setPerMinuteRate] = useState<number>(0);
+  const [rateSaving, setRateSaving] = useState(false);
+  const [rateError, setRateError] = useState('');
   const [availableNow, setAvailableNow] = useState<boolean>(true);
   const [activeSlots, setActiveSlots] = useState<string[]>([]);
 
@@ -512,7 +469,13 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   // Fill any blank profile fields from the approved application.
   useEffect(() => {
     if (!mentorApplication) return;
-    setHourlyRate(mentorApplication.hourlyRate);
+    setPerMinuteRate(
+      mentorApplication.perMinuteRate ??
+        (mentorApplication.perMinuteRatePaise
+          ? mentorApplication.perMinuteRatePaise / 100
+          : Number((mentorApplication.hourlyRate / 60).toFixed(2))),
+    );
+    setActiveSlots(mentorApplication.availabilitySlots);
     setMentorTitle((current) => current || mentorApplication.roleTitle);
     setMentorCompany((current) => current || mentorApplication.company);
     setMentorBio((current) => current || mentorApplication.pitch);
@@ -750,14 +713,14 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         setRequests((prev) =>
           prev.map((req) => (req.id === requestId ? { ...req, status: 'Completed' } : req)),
         );
-        setAvailableBalance((prev) => prev + updated.price);
+        setAvailableBalance((prev) => prev + updated.charge);
         setPayoutHistory((prev) => [
           {
             id: `pay-${Date.now()}`,
             type: 'session',
             title: updated.topic,
-            subtitle: `${updated.member.name} · ${updated.durationMinutes} min 1-on-1`,
-            amount: updated.price,
+            subtitle: `${updated.member.name} · ${updated.billedMinutes} min · Rs ${updated.ratePerMinute}/min`,
+            amount: updated.charge,
             date: 'Just now',
             status: 'Settled',
           },
@@ -776,6 +739,42 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       setRequestsError(
         error instanceof Error ? error.message : 'Could not update the booking request.',
       );
+    }
+  };
+
+  const handleSaveRate = async () => {
+    if (!Number.isFinite(perMinuteRate) || perMinuteRate < 1) {
+      setRateError('Set a per-minute charge of at least Rs 1.');
+      return;
+    }
+    if (activeSlots.length === 0) {
+      setRateError('Select at least one booking window.');
+      return;
+    }
+    setRateSaving(true);
+    setRateError('');
+    try {
+      const { application } = await api.patch<{ application: ProfessionalApplication }>(
+        '/applications/me',
+        {
+          perMinuteRatePaise: Math.round(perMinuteRate * 100),
+          availabilitySlots: activeSlots,
+        },
+      );
+      setMentorApplication(application);
+      setPerMinuteRate(
+        application.perMinuteRate ??
+          (application.perMinuteRatePaise
+            ? Number((application.perMinuteRatePaise / 100).toFixed(2))
+            : perMinuteRate),
+      );
+      setShowAvailabilityModal(false);
+    } catch (error: unknown) {
+      setRateError(
+        error instanceof Error ? error.message : 'Could not save your rate. Please try again.',
+      );
+    } finally {
+      setRateSaving(false);
     }
   };
 
@@ -1408,7 +1407,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                         {req.topic}
                       </p>
                       <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        {req.slot} · {req.durationMinutes} min · Rs {req.fee}
+                        {req.slot} · Rs {req.ratePerMinute}/min
+                        {req.status === 'Completed'
+                          ? ` · ${req.billedMinutes} min · Rs ${req.fee}`
+                          : ''}
                       </p>
                     </div>
 
@@ -1825,7 +1827,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                       }`}
                   >
                     <span>{availableNow ? 'Accepting 1-on-1 Bookings' : 'Bookings Paused'}</span>
-                    <span className="tabular-nums">Rs {hourlyRate}/hr</span>
+                    <span className="tabular-nums">Rs {perMinuteRate}/min</span>
                   </button>
                 </div>
               </aside>
@@ -1941,14 +1943,17 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                               </div>
                             </div>
                             <span className="font-display text-sm font-bold text-[#0A131A] dark:text-white tabular-nums">
-                              Rs {req.fee}
+                              Rs {req.ratePerMinute}/min
                             </span>
                           </div>
 
                           <div className="mt-4 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                             <Clock className="w-3.5 h-3.5 text-[#0070FF] dark:text-[#66B2FF]" aria-hidden="true" />
                             <span>
-                              {req.slot} · {req.durationMinutes} min · {req.status}
+                              {req.slot} · {req.status}
+                              {req.status === 'Completed'
+                                ? ` · ${req.billedMinutes} min · Rs ${req.fee}`
+                                : ''}
                             </span>
                           </div>
 
@@ -2341,7 +2346,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     <Calendar className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
                   </span>
                   <span>
-                    Availability · {hourlyRate > 0 ? `Rs ${hourlyRate}/hr` : 'Set your rate'}
+                    Availability · {perMinuteRate > 0 ? `Rs ${perMinuteRate}/min` : 'Set your rate'}
                   </span>
                 </button>
               </div>
@@ -2441,9 +2446,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 className="px-2 py-1 hover:opacity-80 transition-opacity cursor-pointer"
               >
                 <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
-                  {hourlyRate > 0 ? `Rs ${hourlyRate}` : '—'}
+                  {perMinuteRate > 0 ? `Rs ${perMinuteRate}` : '—'}
                 </p>
-                <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Hourly Rate</p>
+                <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Per Minute</p>
               </button>
             </div>
 
@@ -3353,10 +3358,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="availability-title" className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
-                  Availability &amp; Hourly Rate
+                  Availability &amp; Per-Minute Rate
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Control when clients can book 1-on-1 consultations
+                  Set your live rate. Members are charged for every started minute.
                 </p>
               </div>
               <button
@@ -3371,18 +3376,24 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
             <div>
               <label htmlFor="mentor-rate-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                Hourly Rate (Rs)
+                Per-Minute Charge (Rs)
               </label>
               <input
                 id="mentor-rate-input"
                 type="number"
-                min={50}
-                max={2000}
-                step={10}
-                value={hourlyRate}
-                onChange={(e) => setHourlyRate(Number(e.target.value) || 0)}
+                min={1}
+                max={1000}
+                step={0.5}
+                value={perMinuteRate}
+                onChange={(e) => {
+                  setPerMinuteRate(Number(e.target.value) || 0);
+                  setRateError('');
+                }}
                 className="w-full min-h-[44px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-semibold text-[#0A131A] dark:text-white tabular-nums focus:outline-none focus:border-[#0070FF]"
               />
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                ≈ Rs {Math.round(perMinuteRate * 60)}/hr · billing stops when the member leaves
+              </p>
             </div>
 
             <div>
@@ -3410,12 +3421,19 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               </div>
             </div>
 
+            {rateError && (
+              <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                {rateError}
+              </p>
+            )}
+
             <button
               type="button"
-              onClick={() => setShowAvailabilityModal(false)}
-              className="w-full min-h-[46px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+              onClick={() => void handleSaveRate()}
+              disabled={rateSaving}
+              className="w-full min-h-[46px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              Save Availability
+              {rateSaving ? 'Saving…' : 'Save Rate & Availability'}
             </button>
           </div>
         </div>

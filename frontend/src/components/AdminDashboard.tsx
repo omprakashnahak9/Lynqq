@@ -53,6 +53,8 @@ interface AdminApplication {
   sector: string;
   experienceYears: string;
   hourlyRate: number;
+  perMinuteRatePaise?: number;
+  perMinuteRate?: number;
   expertise: string[];
   availabilitySlots: string[];
   portfolioUrl: string;
@@ -407,7 +409,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
                     <StatusBadge status={application.status} />
                   </div>
                   <div className={`mt-5 grid gap-4 text-sm md:grid-cols-3 ${mutedTextClass}`}>
-                    <p><strong className="text-current">Rate:</strong> Rs {application.hourlyRate}/hr</p>
+                    <p><strong className="text-current">Rate:</strong> Rs {application.perMinuteRate ?? (application.perMinuteRatePaise ? application.perMinuteRatePaise / 100 : application.hourlyRate / 60)}/min</p>
                     <p><strong className="text-current">Submitted:</strong> {formatDate(application.submittedAt)}</p>
                     <p><strong className="text-current">Availability:</strong> {application.availabilitySlots.join(', ')}</p>
                   </div>

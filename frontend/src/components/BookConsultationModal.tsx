@@ -28,6 +28,8 @@ interface Mentor {
   avatarUrl: string | null;
   bio: string | null;
   hourlyRate: number;
+  perMinuteRate?: number;
+  perMinuteRatePaise?: number;
   availabilitySlots: string[];
   isOnline: boolean;
 }
@@ -52,10 +54,17 @@ export function BookConsultationModal({
   const [mode, setMode] = useState<BookingMode>('choose');
   const [selectedSlot, setSelectedSlot] = useState<string>('');
   const [topic, setTopic] = useState('');
-  const [duration, setDuration] = useState<30 | 60>(30);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const perMinuteRate =
+    mentor.perMinuteRate ??
+    (mentor.perMinuteRatePaise
+      ? mentor.perMinuteRatePaise / 100
+      : mentor.hourlyRate > 0
+        ? Number((mentor.hourlyRate / 60).toFixed(2))
+        : 0);
 
   useEffect(() => {
     if (isOpen) {
@@ -67,7 +76,6 @@ export function BookConsultationModal({
       setMode('choose');
       setSelectedSlot('');
       setTopic('');
-      setDuration(30);
       setError('');
       setErrors({});
     }
@@ -90,7 +98,6 @@ export function BookConsultationModal({
       const consultation = await bookConsultation({
         mentorId: mentor.id,
         topic: topic.trim(),
-        durationMinutes: duration,
         scheduledAt: new Date(), // Instant = now
         instant: true,
       });
@@ -126,7 +133,6 @@ export function BookConsultationModal({
       const consultation = await bookConsultation({
         mentorId: mentor.id,
         topic: topic.trim(),
-        durationMinutes: duration,
         scheduledAt,
       });
 
@@ -266,6 +272,20 @@ export function BookConsultationModal({
                 </div>
               </div>
 
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Pay as you talk
+                  </span>
+                  <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums">
+                    Rs {perMinuteRate}/min
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  Billed for every started minute you are in the call. It stops the moment you leave.
+                </p>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
                   What would you like to discuss?
@@ -279,34 +299,6 @@ export function BookConsultationModal({
                   className={`w-full px-4 py-3 rounded-lg border bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 ${errors.topic ? 'border-red-500 focus:ring-red-500' : 'border-slate-300 dark:border-slate-600 focus:ring-green-500'}`}
                   disabled={isLoading}
                 />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Duration
-                </label>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setDuration(30)}
-                    className={`flex-1 px-4 py-3 rounded-lg border-2 font-medium transition-colors ${duration === 30
-                      ? 'border-green-500 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400'
-                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-green-500'
-                      }`}
-                    disabled={isLoading}
-                  >
-                    30 minutes
-                  </button>
-                  <button
-                    onClick={() => setDuration(60)}
-                    className={`flex-1 px-4 py-3 rounded-lg border-2 font-medium transition-colors ${duration === 60
-                      ? 'border-green-500 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400'
-                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-green-500'
-                      }`}
-                    disabled={isLoading}
-                  >
-                    60 minutes
-                  </button>
-                </div>
               </div>
 
               {error && (
@@ -409,32 +401,18 @@ export function BookConsultationModal({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Duration
-                </label>
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setDuration(30)}
-                    className={`flex-1 px-4 py-3 rounded-lg border-2 font-medium transition-colors ${duration === 30
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
-                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-blue-500'
-                      }`}
-                    disabled={isLoading}
-                  >
-                    30 minutes
-                  </button>
-                  <button
-                    onClick={() => setDuration(60)}
-                    className={`flex-1 px-4 py-3 rounded-lg border-2 font-medium transition-colors ${duration === 60
-                      ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400'
-                      : 'border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:border-blue-500'
-                      }`}
-                    disabled={isLoading}
-                  >
-                    60 minutes
-                  </button>
+              <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm font-medium text-blue-800 dark:text-blue-300">
+                    Pay as you talk
+                  </span>
+                  <span className="text-base font-bold text-blue-900 dark:text-blue-200 tabular-nums">
+                    Rs {perMinuteRate}/min
+                  </span>
                 </div>
+                <p className="text-xs text-blue-700 dark:text-blue-400 mt-1">
+                  No fixed slot is charged. Billing stops the moment you leave the call.
+                </p>
               </div>
 
               {error && (

@@ -13,6 +13,8 @@ export interface Mentor {
   bio: string | null;
   avatarUrl: string | null;
   hourlyRate: number;
+  perMinuteRatePaise: number;
+  perMinuteRate: number;
   expertise: string[];
   availabilitySlots: string[];
   experienceYears: string | null;
@@ -47,6 +49,7 @@ export function mentorToExpert(mentor: Mentor): Expert {
     verified: mentor.verified,
     availableNow: mentor.availabilitySlots.length > 0,
     ratePerHour: mentor.hourlyRate,
+    ratePerMinute: mentor.perMinuteRate || (mentor.hourlyRate > 0 ? Number((mentor.hourlyRate / 60).toFixed(2)) : 0),
     sessionsCompleted: 0,
     rating: '',
     bio: mentor.bio?.trim() || mentor.headlineRole || 'Mentor on LYNQQ.',

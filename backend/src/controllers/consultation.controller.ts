@@ -11,6 +11,7 @@ import {
   cancelConsultation,
   completeConsultation,
   declineConsultation,
+  endConsultation,
   getConsultation,
   joinConsultation,
   listConsultations,
@@ -28,7 +29,6 @@ export async function create(req: Request, res: Response): Promise<void> {
   const body = req.body as {
     mentorId: string;
     topic: string;
-    durationMinutes: 30 | 60;
     scheduledAt: Date;
   };
   const consultation = await bookConsultation(req.auth!.userId, body);
@@ -75,6 +75,18 @@ export async function cancel(req: Request, res: Response): Promise<void> {
 
 export async function complete(req: Request, res: Response): Promise<void> {
   const consultation = await completeConsultation(req.auth!.userId, req.auth!.role, String(req.params.id ?? ''));
+  endMeetingRoom(consultation.id, consultation.status);
+  sendData(res, { consultation });
+}
+
+export async function end(req: Request, res: Response): Promise<void> {
+  const { reason } = req.body as { reason?: string };
+  const consultation = await endConsultation(
+    req.auth!.userId,
+    req.auth!.role,
+    String(req.params.id ?? ''),
+    reason,
+  );
   endMeetingRoom(consultation.id, consultation.status);
   sendData(res, { consultation });
 }

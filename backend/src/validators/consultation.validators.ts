@@ -9,7 +9,6 @@ export const createConsultationSchema = z
   .object({
     mentorId: objectId,
     topic: z.string().trim().min(2, 'Describe what you want to cover.').max(160),
-    durationMinutes: z.union([z.literal(30), z.literal(60)]),
     scheduledAt: z.coerce.date(),
     // Instant Connect: the client sends "now"; the 5-minute lead rule below
     // only applies to scheduled bookings.

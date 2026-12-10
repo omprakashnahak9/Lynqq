@@ -36,6 +36,8 @@ export interface ProfessionalApplication {
   sector: Sector;
   experienceYears: string;
   hourlyRate: number;
+  perMinuteRatePaise?: number;
+  perMinuteRate?: number;
   expertise: string[];
   availabilitySlots: string[];
   portfolioUrl: string;
@@ -72,7 +74,7 @@ const SECTORS: Sector[] = ['Product & AI', 'Venture', 'Design', 'Growth'];
 
 const EXPERIENCE_OPTIONS = ['3–5 years', '5–8 years', '8–12 years', '12+ years'];
 
-const RATE_PRESETS = [150, 200, 300, 500];
+const RATE_PRESETS = [2, 3, 5, 8];
 
 const AVAILABILITY_OPTIONS = [
   'Weekday Mornings',
@@ -196,9 +198,16 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
   const [experienceYears, setExperienceYears] = useState<string>(
     existingApplication?.experienceYears || '5–8 years',
   );
-  const [hourlyRate, setHourlyRate] = useState<string>(
-    String(existingApplication?.hourlyRate || 200),
-  );
+  const [perMinuteRate, setPerMinuteRate] = useState<string>(() => {
+    const existing =
+      existingApplication?.perMinuteRate ??
+      (existingApplication?.perMinuteRatePaise
+        ? existingApplication.perMinuteRatePaise / 100
+        : existingApplication?.hourlyRate
+          ? Number((existingApplication.hourlyRate / 60).toFixed(2))
+          : 3);
+    return String(existing);
+  });
   const [expertise, setExpertise] = useState<string[]>(
     existingApplication?.expertise || [],
   );
@@ -234,7 +243,14 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       setCompany(existingApplication.company);
       setSector(existingApplication.sector);
       setExperienceYears(existingApplication.experienceYears);
-      setHourlyRate(String(existingApplication.hourlyRate));
+      setPerMinuteRate(
+        String(
+          existingApplication.perMinuteRate ??
+            (existingApplication.perMinuteRatePaise
+              ? existingApplication.perMinuteRatePaise / 100
+              : Number((existingApplication.hourlyRate / 60).toFixed(2))),
+        ),
+      );
       setExpertise(existingApplication.expertise);
       setAvailabilitySlots(existingApplication.availabilitySlots);
       setPortfolioUrl(existingApplication.portfolioUrl);
@@ -288,9 +304,11 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
 
   if (!isOpen) return null;
 
-  const parsedRate = Number(hourlyRate);
-  const halfHourRate =
-    Number.isFinite(parsedRate) && parsedRate > 0 ? Math.round(parsedRate / 2) : 0;
+  const parsedRate = Number(perMinuteRate);
+  const perMinuteRatePaise =
+    Number.isFinite(parsedRate) && parsedRate > 0 ? Math.round(parsedRate * 100) : 0;
+  const hourlyEstimate =
+    perMinuteRatePaise > 0 ? Math.round((perMinuteRatePaise / 100) * 60) : 0;
 
   const formattedHeadline = company.trim()
     ? `${roleTitle.trim()} · ${company.trim()}`
@@ -384,8 +402,8 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
         setErrorMsg('Select at least one expertise area to continue.');
         return;
       }
-      if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
-        setErrorMsg('Enter a valid hourly consultation rate in Rs.');
+      if (!Number.isFinite(parsedRate) || parsedRate < 1) {
+        setErrorMsg('Enter a per-minute charge of at least Rs 1.');
         return;
       }
       if (availabilitySlots.length === 0) {
@@ -436,7 +454,9 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       headlineRole: formattedHeadline,
       sector,
       experienceYears,
-      hourlyRate: Math.round(parsedRate),
+      hourlyRate: hourlyEstimate,
+      perMinuteRatePaise,
+      perMinuteRate: Number((perMinuteRatePaise / 100).toFixed(2)),
       expertise,
       availabilitySlots,
       portfolioUrl: portfolioUrl.trim(),
@@ -676,7 +696,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                   <div>
                     <p className="text-sm font-semibold">Expertise, Rate &amp; Availability</p>
                     <p className={`text-xs mt-0.5 ${isDark ? 'text-white/65' : 'text-[#0A131A]/65'}`}>
-                      Pick your advisory topics, set your Rs/hr rate, and choose call windows.
+                      Pick your advisory topics, set your per-minute charge, and choose call windows.
                     </p>
                   </div>
                 </div>
@@ -933,34 +953,34 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                         isDark ? 'text-white/80' : 'text-[#0A131A]'
                       }`}
                     >
-                      Hourly Rate (Rs)
+                      Per-Minute Charge (Rs)
                     </label>
                     <span
                       className={`text-xs tabular-nums ${
                         isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
                       }`}
                     >
-                      30-min call: Rs {halfHourRate}
+                      ≈ Rs {hourlyEstimate}/hr
                     </span>
                   </div>
 
                   <div className="grid grid-cols-4 gap-2 mb-2.5">
                     {RATE_PRESETS.map((preset) => {
-                      const selected = Number(hourlyRate) === preset;
+                      const selected = Number(perMinuteRate) === preset;
                       return (
                         <button
                           key={preset}
                           type="button"
                           aria-pressed={selected}
                           onClick={() => {
-                            setHourlyRate(String(preset));
+                            setPerMinuteRate(String(preset));
                             setErrorMsg('');
                           }}
                           className={`min-h-[44px] rounded-2xl text-xs font-semibold tabular-nums transition-all cursor-pointer ${getOptionButtonClass(
                             selected,
                           )}`}
                         >
-                          Rs {preset}
+                          Rs {preset}/min
                         </button>
                       );
                     })}
@@ -978,22 +998,26 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                       id="apply-rate-input"
                       type="number"
                       min={1}
-                      value={hourlyRate}
+                      step={0.5}
+                      value={perMinuteRate}
                       onChange={(e) => {
-                        setHourlyRate(e.target.value);
+                        setPerMinuteRate(e.target.value);
                         setErrorMsg('');
                       }}
-                      placeholder="200"
-                      className={`w-full min-h-[46px] pl-10 pr-14 rounded-2xl text-sm font-semibold tabular-nums focus:outline-none transition-colors ${inputSurfaceClass}`}
+                      placeholder="3"
+                      className={`w-full min-h-[46px] pl-10 pr-16 rounded-2xl text-sm font-semibold tabular-nums focus:outline-none transition-colors ${inputSurfaceClass}`}
                     />
                     <span
                       className={`absolute right-4 top-1/2 -translate-y-1/2 text-xs ${
                         isDark ? 'text-white/50' : 'text-[#0A131A]/50'
                       }`}
                     >
-                      / hr
+                      / min
                     </span>
                   </div>
+                  <p className={`mt-2 text-[11px] ${isDark ? 'text-white/50' : 'text-[#0A131A]/55'}`}>
+                    Members are charged for every started minute while they are in the call.
+                  </p>
                 </div>
 
                 <div>
@@ -1352,7 +1376,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                       Expertise &amp; Rate
                     </p>
                     <p className="mt-1 font-semibold tabular-nums">
-                      Rs {Math.round(parsedRate)}/hr · Rs {halfHourRate} per 30 min
+                      Rs {parsedRate}/min · billed by the minute
                     </p>
                     <p className={`mt-0.5 text-xs ${isDark ? 'text-white/70' : 'text-[#0A131A]/70'}`}>
                       {expertise.join(' · ')}
@@ -1488,7 +1512,12 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                     Proposed Rate
                   </span>
                   <span className="font-semibold tabular-nums">
-                    Rs {existingApplication?.hourlyRate || Math.round(parsedRate)}/hr
+                    Rs{' '}
+                    {existingApplication?.perMinuteRate ??
+                      (existingApplication
+                        ? Number((existingApplication.hourlyRate / 60).toFixed(2))
+                        : parsedRate)}
+                    /min
                   </span>
                 </div>
                 <div className="px-4 py-3 flex items-center justify-between gap-3">

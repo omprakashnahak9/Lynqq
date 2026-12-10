@@ -18,7 +18,7 @@ import { AppError } from '../utils/AppError.js';
 import { sendData } from '../utils/http.js';
 
 import { updateProfileSchema } from '../validators/user.validators.js';
-import { multipartApplicationSchema } from '../validators/application.validators.js';
+import { multipartApplicationSchema, updateApplicationRateSchema } from '../validators/application.validators.js';
 
 import { adminRouter } from './admin.routes.js';
 import { authRouter } from './auth.routes.js';
@@ -68,6 +68,14 @@ apiRouter.get(
   '/applications/me',
   authenticate,
   asyncHandler(applicationController.getMine),
+);
+
+apiRouter.patch(
+  '/applications/me',
+  authenticate,
+  verifyOrigin,
+  validate({ body: updateApplicationRateSchema }),
+  asyncHandler(applicationController.updateMine),
 );
 
 apiRouter.delete(

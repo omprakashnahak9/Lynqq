@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { getAccessToken, socketBaseUrl } from '../lib/api';
 import {
-  completeConsultation,
   consultationStatusLabel,
+  endConsultation,
   joinConsultation,
   type Consultation,
   type IceServerConfig,
@@ -58,6 +58,12 @@ export function MeetingRoom({
   const [cameraOff, setCameraOff] = useState(false);
   const [blackout, setBlackout] = useState(false);
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString());
+  const [billing, setBilling] = useState({
+    billedMinutes: initialConsultation.billedMinutes,
+    charge: initialConsultation.charge,
+    ratePerMinute: initialConsultation.ratePerMinute,
+  });
+  const [endedReason, setEndedReason] = useState<string>('');
 
   const socketRef = useRef<Socket | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -244,7 +250,15 @@ export function MeetingRoom({
           setRecordingState(recordingStatus);
         });
 
-        socket.on('meeting-ended', () => {
+        socket.on(
+          'billing-update',
+          (payload: { billedMinutes: number; charge: number; ratePerMinute: number }) => {
+            setBilling(payload);
+          },
+        );
+
+        socket.on('meeting-ended', ({ reason }: { reason?: string } = {}) => {
+          setEndedReason(reason ?? '');
           setStatus('ended');
           cleanup();
         });
@@ -316,15 +330,24 @@ export function MeetingRoom({
   };
 
   const handleLeave = async () => {
-    if (isMentor) {
-      try {
-        const updated = await completeConsultation(consultation.id);
-        onEnded?.(updated);
-      } catch (caught) {
-        setError(
-          caught instanceof Error ? caught.message : 'Could not wrap up the session cleanly.',
-        );
-      }
+    // Leaving ends the session for both sides immediately. The backend settles
+    // the final partial minute before closing the room.
+    socketRef.current?.emit('leave-meeting');
+    try {
+      const updated = await endConsultation(
+        consultation.id,
+        isMentor ? 'mentor-left' : 'member-left',
+      );
+      setBilling({
+        billedMinutes: updated.billedMinutes,
+        charge: updated.charge,
+        ratePerMinute: updated.ratePerMinute,
+      });
+      onEnded?.(updated);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : 'Could not end the session cleanly.',
+      );
     }
     cleanup();
     onClose();
@@ -349,8 +372,16 @@ export function MeetingRoom({
         <div className="absolute inset-0 z-[95] flex flex-col items-center justify-center gap-3 bg-black/95 px-8 text-center">
           <p className="font-display text-lg font-bold">Session ended</p>
           <p className="max-w-sm text-sm text-white/60">
-            The recording will be saved privately. The summary appears on your session card when
-            it is ready.
+            {endedReason === 'wallet-empty'
+              ? 'Your wallet could not cover the next minute, so the session stopped.'
+              : endedReason === 'member-left'
+                ? 'The member left the session. Billing stopped at this point.'
+                : endedReason === 'mentor-left'
+                  ? 'The mentor ended the session. Billing stopped at this point.'
+                  : 'The recording will be saved privately. The summary appears on your session card when it is ready.'}
+          </p>
+          <p className="text-sm font-semibold tabular-nums text-[#73EBFF]">
+            {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
           </p>
           <button
             type="button"
@@ -368,11 +399,14 @@ export function MeetingRoom({
             {consultation.topic}
           </h1>
           <p className="truncate text-xs text-white/55">
-            {consultation.mentor.name} · {consultation.durationMinutes} min ·{' '}
+            {consultation.mentor.name} · Rs {billing.ratePerMinute}/min ·{' '}
             {consultationStatusLabel(consultation.status)}
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-1 text-[11px] font-semibold tabular-nums text-emerald-300">
+            {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
+          </span>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${
               recordingState === 'recording'

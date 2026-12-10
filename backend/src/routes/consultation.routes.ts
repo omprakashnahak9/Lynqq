@@ -77,6 +77,15 @@ consultationRouter.post(
 );
 
 consultationRouter.post(
+  '/:id/end',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema, body: cancelConsultationSchema }),
+  asyncHandler(consultationController.end),
+);
+
+consultationRouter.post(
   '/:id/join',
   authenticate,
   verifyOrigin,

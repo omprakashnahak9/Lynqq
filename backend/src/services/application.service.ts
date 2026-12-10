@@ -7,6 +7,11 @@ import {
 } from '../models/ProfessionalApplication.js';
 import { AppError } from '../utils/AppError.js';
 import { deleteApplicationDocument, uploadApplicationDocument } from './cloudinary.service.js';
+import {
+  hourlyFromPerMinute,
+  perMinuteFromHourly,
+  effectivePerMinutePaise,
+} from '../utils/pricing.js';
 import type { ProfessionalApplicationInput } from '../validators/application.validators.js';
 
 export interface ApplicationFile {
@@ -89,10 +94,18 @@ export async function submitApplication(
   );
 
   const company = input.company.trim();
+  const perMinuteRatePaise =
+    input.perMinuteRatePaise ??
+    perMinuteFromHourly(input.hourlyRate ?? 0);
+  if (perMinuteRatePaise < 100) {
+    throw AppError.validation('Set a per-minute charge of at least Rs 1.');
+  }
   const application = await ProfessionalApplication.create({
     userId,
     ...input,
     company,
+    perMinuteRatePaise,
+    hourlyRate: hourlyFromPerMinute(perMinuteRatePaise),
     headlineRole: company ? `${input.roleTitle} · ${company}` : input.roleTitle,
     documents,
     status: 'Pending Approval',
@@ -107,6 +120,28 @@ export async function getOwnApplication(userId: string): Promise<PublicProfessio
   if (!application) {
     throw AppError.notFound('You have not submitted a professional application.');
   }
+  return toPublicProfessionalApplication(application);
+}
+
+/** Lets an existing professional update their live per-minute charge. */
+export async function updateOwnRate(
+  userId: string,
+  input: { perMinuteRatePaise: number; availabilitySlots?: string[] },
+): Promise<PublicProfessionalApplication> {
+  const application = await ProfessionalApplication.findOne({ userId });
+  if (!application) {
+    throw AppError.notFound('You have not submitted a professional application.');
+  }
+
+  application.perMinuteRatePaise = effectivePerMinutePaise({
+    perMinuteRatePaise: input.perMinuteRatePaise,
+    hourlyRate: application.hourlyRate,
+  });
+  application.hourlyRate = hourlyFromPerMinute(application.perMinuteRatePaise);
+  if (input.availabilitySlots) {
+    application.availabilitySlots = input.availabilitySlots;
+  }
+  await application.save();
   return toPublicProfessionalApplication(application);
 }
 

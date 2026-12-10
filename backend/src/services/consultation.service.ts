@@ -6,7 +6,8 @@ import { Consultation, type ConsultationStatus, type IConsultation } from '../mo
 import { ProfessionalApplication } from '../models/ProfessionalApplication.js';
 import { User, type UserRole } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
-import { creditWallet, debitWallet } from './wallet.service.js';
+import { creditWallet, debitWallet, getWallet } from './wallet.service.js';
+import { effectivePerMinutePaise, MIN_BILLING_MINUTES, paiseToRupees } from '../utils/pricing.js';
 import { iceServers, signMediaToken } from './meeting.service.js';
 import { signedRecordingUrl } from './recording.service.js';
 
@@ -20,8 +21,14 @@ export interface PublicConsultation {
   id: string;
   viewerRole: 'member' | 'mentor' | 'admin';
   topic: string;
-  durationMinutes: 30 | 60;
   scheduledAt: string;
+  /** Rupees charged for every started minute. */
+  ratePerMinute: number;
+  /** Minutes billed so far (or final, for a completed session). */
+  billedMinutes: number;
+  /** Amount actually debited for this session. */
+  charge: number;
+  /** Backwards-compatible alias for `charge`. */
   price: number;
   currency: 'INR';
   status: ConsultationStatus;
@@ -53,6 +60,8 @@ export interface PublicConsultation {
 
 const MEMBER_CANCELLABLE: ConsultationStatus[] = ['pending', 'accepted'];
 const LIVE_STATUSES = new Set<ConsultationStatus>(['accepted', 'in_progress']);
+/** Nominal slot reserved for overlap/join-window purposes, not billing. */
+const DEFAULT_SLOT_MINUTES = 60;
 
 function toRupees(paise: number): number {
   return Math.round(paise) / 100;
@@ -112,6 +121,16 @@ async function toPublicConsultation(
 
   const { opensAt, closesAt } = joinWindow(doc);
   const canJoin = canJoinNow(doc);
+  const legacyDuration = doc.durationMinutes || 0;
+  const legacyPrice = doc.pricePaise ?? 0;
+  const ratePaisePerMinute =
+    doc.ratePaisePerMinute ||
+    (legacyPrice > 0 && legacyDuration > 0
+      ? Math.round(legacyPrice / legacyDuration)
+      : 0);
+  const chargePaise = doc.chargePaise || legacyPrice;
+  const billedMinutes =
+    doc.billedMinutes || (legacyPrice > 0 ? legacyDuration : 0);
 
   let recordingUrl: string | null = null;
   if (doc.recording.status === 'ready') {
@@ -132,9 +151,11 @@ async function toPublicConsultation(
     id: String(doc._id),
     viewerRole,
     topic: doc.topic,
-    durationMinutes: doc.durationMinutes,
     scheduledAt: doc.scheduledAt.toISOString(),
-    price: toRupees(doc.pricePaise),
+    ratePerMinute: paiseToRupees(ratePaisePerMinute),
+    billedMinutes,
+    charge: toRupees(chargePaise),
+    price: toRupees(chargePaise),
     currency: 'INR',
     status: doc.status,
     member: participants.get(memberId) ?? fallbackParticipant(memberId),
@@ -169,7 +190,7 @@ async function publicOne(doc: IConsultation, viewerId: string): Promise<PublicCo
   return toPublicConsultation(doc, viewerId, participants);
 }
 
-async function mentorRatePaise(mentorId: string): Promise<{ rateRupees: number; name: string }> {
+async function mentorRate(mentorId: string): Promise<{ ratePaise: number; name: string }> {
   const mentor = await User.findById(mentorId).select('name role').lean();
   if (!mentor || mentor.role !== 'mentor') {
     throw AppError.notFound('Mentor not found.');
@@ -179,18 +200,15 @@ async function mentorRatePaise(mentorId: string): Promise<{ rateRupees: number; 
     userId: mentorId,
     status: 'Approved',
   })
-    .select('hourlyRate')
-    .lean<{ hourlyRate: number } | null>();
+    .select('hourlyRate perMinuteRatePaise')
+    .lean<{ hourlyRate: number; perMinuteRatePaise?: number } | null>();
 
-  if (!application || !Number.isFinite(application.hourlyRate) || application.hourlyRate <= 0) {
-    throw AppError.validation('This mentor has not published a session rate yet.');
+  const ratePaise = application ? effectivePerMinutePaise(application) : 0;
+  if (!application || ratePaise < 100) {
+    throw AppError.validation('This mentor has not published a per-minute rate yet.');
   }
 
-  return { rateRupees: application.hourlyRate, name: mentor.name };
-}
-
-function priceFor(rateRupees: number, durationMinutes: 30 | 60): number {
-  return durationMinutes === 30 ? Math.round(rateRupees / 2) : Math.round(rateRupees);
+  return { ratePaise, name: mentor.name };
 }
 
 /**
@@ -272,7 +290,6 @@ export async function bookConsultation(
   input: {
     mentorId: string;
     topic: string;
-    durationMinutes: 30 | 60;
     scheduledAt: Date;
   },
 ): Promise<PublicConsultation> {
@@ -280,51 +297,48 @@ export async function bookConsultation(
     throw AppError.validation('You cannot book a session with yourself.');
   }
 
-  const rate = await mentorRatePaise(input.mentorId);
-  const priceRupees = priceFor(rate.rateRupees, input.durationMinutes);
-  if (priceRupees < 1) {
-    throw AppError.validation('This session price is invalid.');
+  const rate = await mentorRate(input.mentorId);
+  const wallet = await getWallet(memberId);
+  const balancePaise = Math.round(wallet.balance * 100);
+  if (balancePaise < rate.ratePaise) {
+    throw AppError.conflict(
+      `Add Rs ${paiseToRupees(rate.ratePaise - balancePaise)} to your wallet to start a session at Rs ${paiseToRupees(rate.ratePaise)}/min.`,
+      {
+        balance: wallet.balance,
+        ratePerMinute: paiseToRupees(rate.ratePaise),
+        shortfall: paiseToRupees(rate.ratePaise - balancePaise),
+      },
+    );
   }
-  const pricePaise = priceRupees * 100;
 
   await assertSlotFree({
     memberId,
     mentorId: input.mentorId,
     scheduledAt: input.scheduledAt,
-    durationMinutes: input.durationMinutes,
+    durationMinutes: DEFAULT_SLOT_MINUTES,
   });
 
   const consultationId = new Types.ObjectId();
-  const reference = `consultation:${String(consultationId)}:debit`;
-
-  // Hold the fee before creating the booking. The reference keeps the debit
-  // idempotent if the member retries the request.
-  await debitWallet(memberId, pricePaise, `1-on-1 session with ${rate.name}`, {
-    reference,
-    type: 'session',
+  const consultation = await Consultation.create({
+    _id: consultationId,
+    memberId,
+    mentorId: input.mentorId,
+    topic: input.topic,
+    durationMinutes: DEFAULT_SLOT_MINUTES,
+    scheduledAt: input.scheduledAt,
+    ratePaisePerMinute: rate.ratePaise,
+    pricePaise: 0,
+    billedMinutes: 0,
+    chargePaise: 0,
+    status: 'pending',
+    roomId: randomUUID(),
   });
 
-  try {
-    const consultation = await Consultation.create({
-      _id: consultationId,
-      memberId,
-      mentorId: input.mentorId,
-      topic: input.topic,
-      durationMinutes: input.durationMinutes,
-      scheduledAt: input.scheduledAt,
-      pricePaise,
-      status: 'pending',
-      roomId: randomUUID(),
-    });
-
-    return publicOne(consultation, memberId);
-  } catch (error) {
-    await creditWallet(memberId, pricePaise, 'Session booking refund', {
-      reference: `consultation:${String(consultationId)}:refund`,
-      type: 'refund',
-    });
-    throw error;
-  }
+  logger.info(
+    { consultationId: String(consultationId), mentorId: input.mentorId, ratePaise: rate.ratePaise },
+    'Per-minute consultation booked',
+  );
+  return publicOne(consultation, memberId);
 }
 
 export async function listConsultations(
@@ -411,7 +425,11 @@ export async function declineConsultation(
 }
 
 async function refundMember(doc: IConsultation): Promise<void> {
-  await creditWallet(String(doc.memberId), doc.pricePaise, 'Session booking refund', {
+  // Pay-per-minute bookings never debit upfront. Only legacy bookings that
+  // still hold a fee are refundable, and only if nothing has been metered.
+  const refundable = doc.pricePaise ?? 0;
+  if (refundable <= 0 || (doc.chargePaise ?? 0) > 0) return;
+  await creditWallet(String(doc.memberId), refundable, 'Session booking refund', {
     reference: `consultation:${String(doc._id)}:refund`,
     type: 'refund',
   });
@@ -440,6 +458,298 @@ export async function cancelConsultation(
   return publicOne(doc, userId);
 }
 
+/* ------------------------------ live billing ------------------------------ */
+
+export interface BillingSnapshot {
+  consultationId: string;
+  billedMinutes: number;
+  chargePaise: number;
+  ratePaisePerMinute: number;
+}
+
+type BillingUpdateListener = (snapshot: BillingSnapshot) => void;
+type BillingEndedListener = (consultationId: string, reason: string) => void;
+
+const billingUpdateListeners = new Set<BillingUpdateListener>();
+const billingEndedListeners = new Set<BillingEndedListener>();
+const METERS = new Map<string, ReturnType<typeof setInterval>>();
+
+/** The socket layer subscribes to push live cost updates into the room. */
+export function onBillingUpdate(listener: BillingUpdateListener): () => void {
+  billingUpdateListeners.add(listener);
+  return () => billingUpdateListeners.delete(listener);
+}
+
+/** Fired when billing itself (not a user) ended the live session. */
+export function onBillingEnded(listener: BillingEndedListener): () => void {
+  billingEndedListeners.add(listener);
+  return () => billingEndedListeners.delete(listener);
+}
+
+function emitBilling(snapshot: BillingSnapshot): void {
+  for (const listener of billingUpdateListeners) {
+    try {
+      listener(snapshot);
+    } catch (error) {
+      logger.warn({ err: error }, 'Billing update listener failed');
+    }
+  }
+}
+
+function emitEnded(consultationId: string, reason: string): void {
+  for (const listener of billingEndedListeners) {
+    try {
+      listener(consultationId, reason);
+    } catch (error) {
+      logger.warn({ err: error }, 'Billing ended listener failed');
+    }
+  }
+}
+
+function stopMeter(consultationId: string): void {
+  const timer = METERS.get(consultationId);
+  if (timer) clearInterval(timer);
+  METERS.delete(consultationId);
+}
+
+/**
+ * Starts metering the member's presence. Called when the member's meeting socket
+ * connects; every started minute is debited from their wallet. The first debit
+ * happens after 60 seconds, and the final partial minute is settled on leave.
+ */
+export async function beginMemberBilling(consultationId: string): Promise<void> {
+  const doc = await Consultation.findById(consultationId)
+    .select('status memberJoinedAt')
+    .lean<{ status: ConsultationStatus; memberJoinedAt: Date | null } | null>();
+  if (!doc || !LIVE_STATUSES.has(doc.status)) return;
+
+  if (!doc.memberJoinedAt) {
+    await Consultation.updateOne(
+      { _id: consultationId, memberJoinedAt: null },
+      { $set: { memberJoinedAt: new Date() } },
+    );
+  }
+
+  if (METERS.has(consultationId)) return;
+  const timer = setInterval(() => {
+    void chargeNextMinute(consultationId);
+  }, 60_000);
+  // A waiting meter should never keep the process alive on shutdown.
+  timer.unref?.();
+  METERS.set(consultationId, timer);
+}
+
+async function chargeNextMinute(consultationId: string): Promise<void> {
+  const doc = await Consultation.findById(consultationId)
+    .select('memberId status memberJoinedAt ratePaisePerMinute billedMinutes')
+    .lean<{
+      memberId: Types.ObjectId;
+      status: ConsultationStatus;
+      memberJoinedAt: Date | null;
+      ratePaisePerMinute: number;
+      billedMinutes: number;
+    } | null>();
+
+  if (!doc || !LIVE_STATUSES.has(doc.status) || !doc.memberJoinedAt) {
+    stopMeter(consultationId);
+    return;
+  }
+
+  const rate = doc.ratePaisePerMinute ?? 0;
+  if (rate < 100) return;
+
+  const nextMinute = (doc.billedMinutes ?? 0) + 1;
+  try {
+    await debitWallet(String(doc.memberId), rate, 'Live 1-on-1 session', {
+      reference: `consultation:${consultationId}:minute:${nextMinute}`,
+      type: 'session',
+    });
+  } catch (error) {
+    stopMeter(consultationId);
+    logger.warn(
+      { consultationId, err: error },
+      'Billing stopped because the member wallet could not cover the next minute',
+    );
+    await finalizeBilling(consultationId, 'wallet-empty');
+    emitEnded(consultationId, 'wallet-empty');
+    return;
+  }
+
+  const updated = await Consultation.findOneAndUpdate(
+    {
+      _id: consultationId,
+      billedMinutes: nextMinute - 1,
+      status: { $in: ['accepted', 'in_progress'] },
+    },
+    { $inc: { billedMinutes: 1, chargePaise: rate } },
+    { new: true },
+  );
+
+  if (updated) {
+    emitBilling({
+      consultationId,
+      billedMinutes: updated.billedMinutes,
+      chargePaise: updated.chargePaise,
+      ratePaisePerMinute: updated.ratePaisePerMinute,
+    });
+  }
+}
+
+/** Charges every minute up to `targetMinutes`, stopping if the wallet runs dry. */
+async function chargeUpTo(doc: IConsultation, targetMinutes: number): Promise<IConsultation> {
+  let current = doc;
+  let guard = 0;
+  while ((current.billedMinutes ?? 0) < targetMinutes && guard < 10_000) {
+    guard += 1;
+    const nextMinute = current.billedMinutes + 1;
+    try {
+      await debitWallet(
+        String(current.memberId),
+        current.ratePaisePerMinute,
+        'Live 1-on-1 session',
+        {
+          reference: `consultation:${String(current._id)}:minute:${nextMinute}`,
+          type: 'session',
+        },
+      );
+    } catch (error) {
+      logger.warn(
+        { consultationId: String(current._id), err: error },
+        'Could not settle a billing minute; stopping at the amount already paid',
+      );
+      break;
+    }
+
+    const updated = await Consultation.findOneAndUpdate(
+      { _id: current._id, billedMinutes: nextMinute - 1 },
+      { $inc: { billedMinutes: 1, chargePaise: current.ratePaisePerMinute } },
+      { new: true },
+    );
+
+    if (updated) {
+      current = updated;
+    } else {
+      const fresh = await Consultation.findById(current._id);
+      if (!fresh || (fresh.billedMinutes ?? 0) <= (current.billedMinutes ?? 0)) break;
+      current = fresh;
+    }
+  }
+  return current;
+}
+
+/**
+ * Stops the meter, charges for the member's actual presence (rounding a started
+ * minute up), credits the mentor and marks the session completed. Idempotent.
+ */
+async function finalizeBilling(
+  consultationId: string,
+  reason: string,
+): Promise<IConsultation> {
+  stopMeter(consultationId);
+
+  const doc = await Consultation.findById(consultationId);
+  if (!doc) throw AppError.notFound('Session not found.');
+  if (doc.status === 'completed') return doc;
+  if (!LIVE_STATUSES.has(doc.status)) return doc;
+
+  const endedAt = new Date();
+  let current: IConsultation = doc;
+
+  if (doc.memberJoinedAt && (doc.ratePaisePerMinute ?? 0) >= 100) {
+    const elapsedMs = Math.max(0, endedAt.getTime() - doc.memberJoinedAt.getTime());
+    const targetMinutes = Math.max(MIN_BILLING_MINUTES, Math.ceil(elapsedMs / 60_000));
+    current = await chargeUpTo(doc, targetMinutes);
+  }
+
+  current.status = 'completed';
+  current.endedAt = endedAt;
+
+  // No recording means a summary can never be produced; resolve it now instead
+  // of leaving the UI waiting forever.
+  if (current.recording.status === 'none' || current.recording.status === 'failed') {
+    current.summary.status = 'unavailable';
+    current.summary.error = 'No recording was captured for this session.';
+  }
+  await Consultation.updateOne(
+    { _id: current._id },
+    {
+      $set: {
+        status: current.status,
+        endedAt: current.endedAt,
+        'summary.status': current.summary.status,
+        'summary.error': current.summary.error,
+      },
+    },
+  );
+
+  if ((current.chargePaise ?? 0) > 0) {
+    await creditWallet(
+      String(current.mentorId),
+      current.chargePaise,
+      '1-on-1 session earning',
+      {
+        reference: `consultation:${consultationId}:earning`,
+        type: 'earning',
+      },
+    );
+  }
+
+  emitBilling({
+    consultationId,
+    billedMinutes: current.billedMinutes,
+    chargePaise: current.chargePaise,
+    ratePaisePerMinute: current.ratePaisePerMinute,
+  });
+  logger.info(
+    {
+      consultationId,
+      reason,
+      billedMinutes: current.billedMinutes,
+      chargePaise: current.chargePaise,
+    },
+    'Consultation billed and completed',
+  );
+  return current;
+}
+
+/** Socket-side hook: the member's presence ended, so end the session for both. */
+export async function endConsultationForPresence(
+  consultationId: string,
+  reason = 'member-left',
+): Promise<void> {
+  try {
+    const doc = await Consultation.findById(consultationId).select('status');
+    if (!doc || !LIVE_STATUSES.has(doc.status)) return;
+    await finalizeBilling(consultationId, reason);
+    emitEnded(consultationId, reason);
+  } catch (error) {
+    logger.error({ err: error, consultationId, reason }, 'Failed to end consultation');
+  }
+}
+
+/** Ends a live session on behalf of a participant (member or mentor). */
+export async function endConsultation(
+  userId: string,
+  role: UserRole,
+  id: string,
+  reason?: string,
+): Promise<PublicConsultation> {
+  const doc = await Consultation.findById(id);
+  if (!doc) throw AppError.notFound('Session not found.');
+  assertParticipant(doc, userId, role);
+
+  if (doc.status === 'completed' || doc.status === 'cancelled' || doc.status === 'declined') {
+    return publicOne(doc, userId);
+  }
+  if (!LIVE_STATUSES.has(doc.status)) {
+    throw AppError.conflict('This session is not live.');
+  }
+
+  const settled = await finalizeBilling(id, reason ?? 'ended-by-participant');
+  return publicOne(settled, userId);
+}
+
+
 export async function completeConsultation(
   userId: string,
   role: UserRole,
@@ -456,35 +766,8 @@ export async function completeConsultation(
     throw AppError.conflict('This session cannot be completed.');
   }
 
-  doc.status = 'completed';
-  doc.endedAt = new Date();
-  await doc.save();
-
-  await creditWallet(String(doc.mentorId), doc.pricePaise, '1-on-1 session earning', {
-    reference: `consultation:${String(doc._id)}:earning`,
-    type: 'earning',
-  });
-
-  // When the recorder never produced a file (disabled, agent failure, or an
-  // empty room) the summary can never be generated. Resolve it now instead of
-  // leaving the UI on "being prepared" forever. If the recording is still in
-  // flight, the upload path marks the summary pending and it resolves there.
-  if (doc.recording.status === 'none' || doc.recording.status === 'failed') {
-    doc.summary.status = 'unavailable';
-    doc.summary.error = 'No recording was captured for this session.';
-    await Consultation.updateOne(
-      { _id: id },
-      {
-        $set: {
-          'summary.status': 'unavailable',
-          'summary.error': 'No recording was captured for this session.',
-        },
-      },
-    );
-  }
-
-  logger.info({ consultationId: id, mentorId: userId }, 'Consultation completed');
-  return publicOne(doc, userId);
+  const settled = await finalizeBilling(id, 'completed-by-mentor');
+  return publicOne(settled, userId);
 }
 
 export interface JoinResult {
@@ -502,6 +785,22 @@ export async function joinConsultation(
   const doc = await Consultation.findById(id);
   if (!doc) throw AppError.notFound('Session not found.');
   assertParticipant(doc, userId, role);
+
+  if (String(doc.memberId) === userId && (doc.ratePaisePerMinute ?? 0) >= 100) {
+    const wallet = await getWallet(userId);
+    const balancePaise = Math.round(wallet.balance * 100);
+    if (balancePaise < doc.ratePaisePerMinute) {
+      const shortfall = paiseToRupees(doc.ratePaisePerMinute - balancePaise);
+      throw AppError.conflict(
+        `Add Rs ${shortfall} to your wallet to keep talking at Rs ${paiseToRupees(doc.ratePaisePerMinute)}/min.`,
+        {
+          balance: wallet.balance,
+          ratePerMinute: paiseToRupees(doc.ratePaisePerMinute),
+          shortfall,
+        },
+      );
+    }
+  }
 
   if (doc.status === 'pending') {
     throw AppError.conflict('The mentor has not accepted this session yet.');

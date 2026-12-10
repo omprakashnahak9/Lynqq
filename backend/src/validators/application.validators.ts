@@ -28,7 +28,10 @@ export const professionalApplicationSchema = z
     company: z.string().trim().max(120).default(''),
     sector: z.enum(['Product & AI', 'Venture', 'Design', 'Growth']),
     experienceYears: z.enum(['3–5 years', '5–8 years', '8–12 years', '12+ years']),
-    hourlyRate: z.number().int().min(1).max(1_000_000),
+    /** Primary pricing input: paise charged per started minute. */
+    perMinuteRatePaise: z.number().int().min(100).max(100_000).optional(),
+    /** Legacy hourly rate; accepted so older clients keep working. */
+    hourlyRate: z.number().int().min(1).max(1_000_000).optional(),
     expertise: expertiseSelection,
     availabilitySlots: availabilitySelection,
     portfolioUrl: z
@@ -40,6 +43,17 @@ export const professionalApplicationSchema = z
       })
       .default(''),
     pitch: z.string().trim().min(20).max(2000),
+  })
+  .strict()
+  .refine((value) => value.perMinuteRatePaise !== undefined || value.hourlyRate !== undefined, {
+    path: ['perMinuteRatePaise'],
+    message: 'Set your per-minute charge.',
+  });
+
+export const updateApplicationRateSchema = z
+  .object({
+    perMinuteRatePaise: z.number().int().min(100).max(100_000),
+    availabilitySlots: z.array(z.enum(['Weekday Mornings', 'Weekday Evenings', 'Weekends', 'Flexible Slots'])).min(1).max(4).optional(),
   })
   .strict();
 

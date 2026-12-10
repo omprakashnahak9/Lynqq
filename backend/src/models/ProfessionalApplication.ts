@@ -1,4 +1,10 @@
 import mongoose, { Schema, type Model } from 'mongoose';
+import {
+  effectivePerMinutePaise,
+  MAX_PER_MINUTE_PAISE,
+  MIN_PER_MINUTE_PAISE,
+  paiseToRupees,
+} from '../utils/pricing.js';
 
 export type ApplicationSector = 'Product & AI' | 'Venture' | 'Design' | 'Growth';
 export type ApplicationDocumentId = 'gov_id' | 'role_proof' | 'certifications';
@@ -23,7 +29,10 @@ export interface IProfessionalApplication {
   headlineRole: string;
   sector: ApplicationSector;
   experienceYears: string;
+  /** Legacy field kept in sync for older ranking/profile views. */
   hourlyRate: number;
+  /** What the member is actually charged for every started minute. */
+  perMinuteRatePaise: number;
   expertise: string[];
   availabilitySlots: string[];
   portfolioUrl: string;
@@ -87,6 +96,11 @@ const professionalApplicationSchema = new Schema<IProfessionalApplication>(
       required: true,
     },
     hourlyRate: { type: Number, required: true, min: 1, max: 1_000_000 },
+    perMinuteRatePaise: {
+      type: Number,
+      min: MIN_PER_MINUTE_PAISE,
+      max: MAX_PER_MINUTE_PAISE,
+    },
     expertise: {
       type: [String],
       required: true,
@@ -144,6 +158,9 @@ export interface PublicProfessionalApplication {
   sector: ApplicationSector;
   experienceYears: string;
   hourlyRate: number;
+  perMinuteRatePaise: number;
+  /** Rupees charged per started minute, with up to two decimals. */
+  perMinuteRate: number;
   expertise: string[];
   availabilitySlots: string[];
   portfolioUrl: string;
@@ -162,6 +179,7 @@ export interface PublicProfessionalApplication {
 export function toPublicProfessionalApplication(
   application: IProfessionalApplication & { _id: unknown },
 ): PublicProfessionalApplication {
+  const perMinuteRatePaise = effectivePerMinutePaise(application);
   return {
     id: String(application._id),
     roleTitle: application.roleTitle,
@@ -170,6 +188,8 @@ export function toPublicProfessionalApplication(
     sector: application.sector,
     experienceYears: application.experienceYears,
     hourlyRate: application.hourlyRate,
+    perMinuteRatePaise,
+    perMinuteRate: paiseToRupees(perMinuteRatePaise),
     expertise: application.expertise,
     availabilitySlots: application.availabilitySlots,
     portfolioUrl: application.portfolioUrl,
