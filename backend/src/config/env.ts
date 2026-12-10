@@ -39,7 +39,7 @@ const envSchema = z
 
     ACCESS_TOKEN_SECRET: z.string().min(32).optional(),
     ACCESS_TOKEN_TTL: z.string().default('15m'),
-    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+    REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
     BCRYPT_COST: z.coerce.number().int().min(10).max(15).default(12),
 
     COOKIE_DOMAIN: z.string().optional(),

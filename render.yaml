@@ -25,6 +25,9 @@ services:
         sync: false
       - key: ACCESS_TOKEN_SECRET
         sync: false
+      # Session (refresh token) lifetime: 7 days, sliding on each refresh.
+      - key: REFRESH_TOKEN_TTL_DAYS
+        value: "7"
       - key: FRONTEND_URL
         sync: false
       - key: CLOUDINARY_CLOUD_NAME
