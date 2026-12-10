@@ -392,7 +392,8 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [perMinuteRate, setPerMinuteRate] = useState<number>(0);
   const [rateSaving, setRateSaving] = useState(false);
   const [rateError, setRateError] = useState('');
-  const [availableNow, setAvailableNow] = useState<boolean>(true);
+  const [availableNow, setAvailableNow] = useState<boolean>(() => user?.mentorAvailable !== false);
+  const [availabilityError, setAvailabilityError] = useState('');
   const [activeSlots, setActiveSlots] = useState<string[]>([]);
 
   const [profileContentFilter, setProfileContentFilter] = useState<MentorContentFilter>('posts');
@@ -416,6 +417,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     setMentorCompany(user?.company ?? '');
     setMentorBio(user?.bio ?? '');
     setMentorPhoto(user?.avatarUrl ?? null);
+    setAvailableNow(user?.mentorAvailable !== false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
@@ -793,6 +795,22 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     } catch (error: unknown) {
       setRequestsError(
         error instanceof Error ? error.message : 'Could not update the booking request.',
+      );
+    }
+  };
+
+  /** Online/offline toggle: persists to the server so member lists and
+   * instant-connect reflect it immediately (not just local state). */
+  const handleToggleAvailability = async () => {
+    const next = !availableNow;
+    setAvailableNow(next);
+    setAvailabilityError('');
+    try {
+      await api.patch('/applications/me/availability', { online: next });
+    } catch (error: unknown) {
+      setAvailableNow(!next);
+      setAvailabilityError(
+        error instanceof Error ? error.message : 'Could not update your online status.',
       );
     }
   };
@@ -1875,7 +1893,8 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setAvailableNow((prev) => !prev)}
+                    onClick={() => void handleToggleAvailability()}
+                    aria-pressed={availableNow}
                     className={`w-full min-h-[42px] px-4 rounded-2xl border text-xs font-semibold flex items-center justify-between cursor-pointer ${availableNow
                       ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
                       : 'border-[#0A131A]/20 dark:border-white/15 bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300'
@@ -1884,6 +1903,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     <span>{availableNow ? 'Accepting 1-on-1 Bookings' : 'Bookings Paused'}</span>
                     <span className="tabular-nums">Rs {perMinuteRate}/min</span>
                   </button>
+                  {availabilityError && (
+                    <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                      {availabilityError}
+                    </p>
+                  )}
                 </div>
               </aside>
             </div>
@@ -2417,7 +2441,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setAvailableNow((prev) => !prev)}
+                  onClick={() => void handleToggleAvailability()}
                   aria-pressed={availableNow}
                   aria-label={availableNow ? 'You are online. Tap to go offline.' : 'You are offline. Tap to go online.'}
                   title={availableNow ? 'Online — tap to go offline' : 'Offline — tap to go online'}

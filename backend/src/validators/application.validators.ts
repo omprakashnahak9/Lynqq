@@ -50,6 +50,12 @@ export const professionalApplicationSchema = z
     message: 'Set your per-minute charge.',
   });
 
+export const mentorAvailabilitySchema = z
+  .object({
+    online: z.boolean(),
+  })
+  .strict();
+
 export const updateApplicationRateSchema = z
   .object({
     perMinuteRatePaise: z.number().int().min(100).max(100_000),

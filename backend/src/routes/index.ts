@@ -5,7 +5,7 @@ import * as applicationController from '../controllers/application.controller.js
 import * as authController from '../controllers/auth.controller.js';
 
 import { applicationUpload } from '../middleware/applicationUpload.js';
-import { authenticate } from '../middleware/authenticate.js';
+import { authenticate, requireRole } from '../middleware/authenticate.js';
 import { uploadLimiter } from '../middleware/rateLimiters.js';
 import { avatarUpload } from '../middleware/upload.js';
 import { validate } from '../middleware/validate.js';
@@ -18,7 +18,7 @@ import { AppError } from '../utils/AppError.js';
 import { sendData } from '../utils/http.js';
 
 import { updateProfileSchema } from '../validators/user.validators.js';
-import { multipartApplicationSchema, updateApplicationRateSchema } from '../validators/application.validators.js';
+import { mentorAvailabilitySchema, multipartApplicationSchema, updateApplicationRateSchema } from '../validators/application.validators.js';
 
 import { adminRouter } from './admin.routes.js';
 import { authRouter } from './auth.routes.js';
@@ -76,6 +76,15 @@ apiRouter.patch(
   verifyOrigin,
   validate({ body: updateApplicationRateSchema }),
   asyncHandler(applicationController.updateMine),
+);
+
+apiRouter.patch(
+  '/applications/me/availability',
+  authenticate,
+  requireRole('mentor'),
+  verifyOrigin,
+  validate({ body: mentorAvailabilitySchema }),
+  asyncHandler(applicationController.updateAvailability),
 );
 
 apiRouter.delete(

@@ -211,7 +211,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     sendInstantConnectRequest,
     onInstantConnectAccepted,
     onInstantConnectDeclined,
-    onConsultationUpdate
+    onConsultationUpdate,
+    onMentorPresenceUpdate
   } = usePresenceSocket();
 
   // Profile state
@@ -258,16 +259,23 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
   }, [profileName]);
 
-  const loadMentors = useCallback(async () => {
-    setMentorsStatus('loading');
+  const loadMentors = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setMentorsStatus('loading');
     try {
       const mentors = await fetchMentors();
       setExperts(mentors.map(mentorToExpert));
       setMentorsStatus('ready');
     } catch {
-      setMentorsStatus('error');
+      if (!options?.silent) setMentorsStatus('error');
     }
   }, []);
+
+  // Live: a mentor toggling online/offline refreshes the directory instantly.
+  useEffect(() => {
+    onMentorPresenceUpdate(() => {
+      void loadMentors({ silent: true });
+    });
+  }, [loadMentors, onMentorPresenceUpdate]);
 
   useEffect(() => {
     if (!user?.id) return;

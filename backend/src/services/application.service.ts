@@ -13,6 +13,7 @@ import {
   effectivePerMinutePaise,
 } from '../utils/pricing.js';
 import type { ProfessionalApplicationInput } from '../validators/application.validators.js';
+import { User } from '../models/User.js';
 
 export interface ApplicationFile {
   buffer: Buffer;
@@ -124,6 +125,27 @@ export async function getOwnApplication(userId: string): Promise<PublicProfessio
 }
 
 /** Lets an existing professional update their live per-minute charge. */
+/**
+ * Sets the mentor's online/offline availability. Effective online status is
+ * this flag combined with a live presence socket (see socket layer).
+ */
+export async function setMentorAvailability(
+  userId: string,
+  online: boolean,
+): Promise<{ mentorAvailable: boolean; isOnline: boolean }> {
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { $set: { mentorAvailable: online } },
+    { new: true },
+  ).select('socketId mentorAvailable');
+  if (!user) {
+    throw AppError.notFound('Account not found.');
+  }
+  const isOnline = online && Boolean(user.socketId);
+  await User.updateOne({ _id: userId }, { $set: { isOnline } });
+  return { mentorAvailable: online, isOnline };
+}
+
 export async function updateOwnRate(
   userId: string,
   input: { perMinuteRatePaise: number; availabilitySlots?: string[] },

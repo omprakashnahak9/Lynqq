@@ -19,6 +19,8 @@ export interface AuthUser {
   location?: string | null;
   onboardingCompleted?: boolean;
   emailVerified?: boolean;
+  isOnline?: boolean;
+  mentorAvailable?: boolean;
 }
 
 export interface SessionPayload {

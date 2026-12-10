@@ -17,6 +17,7 @@ interface MentorUserSource {
   avatarUrl: string | null;
   industries?: string[];
   isOnline?: boolean;
+  mentorAvailable?: boolean;
   createdAt?: Date;
 }
 
@@ -71,7 +72,7 @@ function resolveSector(user: MentorUserSource, application: MentorApplicationSou
 export async function listMentors(): Promise<PublicMentor[]> {
   const [users, applications] = await Promise.all([
     User.find({ role: 'mentor' })
-      .select('name title company bio avatarUrl industries isOnline createdAt')
+      .select('name title company bio avatarUrl industries isOnline mentorAvailable createdAt')
       .sort({ createdAt: -1 })
       .lean<MentorUserSource[]>(),
     ProfessionalApplication.find({ status: 'Approved' })
@@ -122,7 +123,7 @@ export async function listMentors(): Promise<PublicMentor[]> {
         verified: true,
         postCount: postCountByUser.get(String(user._id)) ?? 0,
         joinedAt: user.createdAt ?? null,
-        isOnline: user.isOnline ?? false,
+        isOnline: (user.isOnline ?? false) && user.mentorAvailable !== false,
       };
     })
     .sort((a, b) => b.postCount - a.postCount || a.name.localeCompare(b.name));

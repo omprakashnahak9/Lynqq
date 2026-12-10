@@ -29,6 +29,8 @@ export interface IUser {
   lastLoginAt: Date | null;
   tokenVersion: number;
   isOnline: boolean;
+  /** Mentor-controlled availability toggle; effective online = socket && this. */
+  mentorAvailable: boolean;
   lastSeenAt: Date | null;
   socketId: string | null;
   createdAt: Date;
@@ -109,6 +111,7 @@ const userSchema = new Schema<IUser>(
     lastLoginAt: { type: Date, default: null },
     tokenVersion: { type: Number, default: 0, min: 0 },
     isOnline: { type: Boolean, default: false, index: true },
+    mentorAvailable: { type: Boolean, default: true },
     lastSeenAt: { type: Date, default: null },
     socketId: { type: String, default: null, select: false },
   },
@@ -147,6 +150,7 @@ export interface PublicUser {
   onboardingCompleted: boolean;
   emailVerified: boolean;
   isOnline: boolean;
+  mentorAvailable: boolean;
   createdAt: Date;
 }
 
@@ -168,6 +172,7 @@ type PublicUserSource = Pick<
   | 'onboardingCompleted'
   | 'emailVerified'
   | 'isOnline'
+  | 'mentorAvailable'
   | 'createdAt'
 > & { _id: unknown };
 
@@ -190,6 +195,7 @@ export function toPublicUser(user: PublicUserSource): PublicUser {
     onboardingCompleted: user.onboardingCompleted ?? false,
     emailVerified: user.emailVerified,
     isOnline: user.isOnline ?? false,
+    mentorAvailable: user.mentorAvailable ?? true,
     createdAt: user.createdAt,
   };
 }
@@ -222,7 +228,7 @@ export function toPublicProfile(user: PublicUserSource): PublicProfile {
     persona: user.persona ?? null,
     industries: user.industries ?? [],
     topics: user.topics ?? [],
-    isOnline: user.isOnline ?? false,
+    isOnline: (user.isOnline ?? false) && user.mentorAvailable !== false,
     createdAt: user.createdAt,
   };
 }

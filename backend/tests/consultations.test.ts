@@ -633,4 +633,25 @@ describe('consultations: lifecycle', () => {
       .expect(200);
     assert.equal(mine.body.data.withdrawals.length, 0);
   });
+
+  it('mentor availability toggle drives directory online status', async () => {
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+
+    const { setMentorAvailability } = await import('../src/services/application.service.js');
+    const { listMentors } = await import('../src/services/mentor.service.js');
+    const { User } = await import('../src/models/User.js');
+
+    const off = await setMentorAvailability(mentor.userId, false);
+    assert.equal(off.mentorAvailable, false);
+    assert.equal(off.isOnline, false);
+
+    const listedOff = (await listMentors()).find((m) => m.id === mentor.userId);
+    assert.equal(listedOff?.isOnline, false);
+
+    const on = await setMentorAvailability(mentor.userId, true);
+    assert.equal(on.mentorAvailable, true);
+    const stored = await User.findById(mentor.userId).select('mentorAvailable').lean();
+    assert.equal(stored?.mentorAvailable, true);
+  });
 });

@@ -47,7 +47,7 @@ export function mentorToExpert(mentor: Mentor): Expert {
     company,
     sector: mentor.sector,
     verified: mentor.verified,
-    availableNow: mentor.availabilitySlots.length > 0,
+    availableNow: mentor.isOnline,
     ratePerHour: mentor.hourlyRate,
     ratePerMinute: mentor.perMinuteRate || (mentor.hourlyRate > 0 ? Number((mentor.hourlyRate / 60).toFixed(2)) : 0),
     sessionsCompleted: 0,

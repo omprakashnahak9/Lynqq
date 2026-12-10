@@ -4,13 +4,16 @@ import {
   type ApplicationFile,
   type ApplicationFiles,
   getOwnApplication,
+  setMentorAvailability,
   updateOwnRate,
   withdrawApplication,
 } from '../services/application.service.js';
 import {
+  mentorAvailabilitySchema,
   professionalApplicationSchema,
   updateApplicationRateSchema,
 } from '../validators/application.validators.js';
+import { broadcastMentorPresence } from '../realtime/socket.js';
 import { sendData, sendNoContent } from '../utils/http.js';
 
 function uploadedFiles(req: Request): ApplicationFiles {
@@ -45,6 +48,13 @@ export async function updateMine(req: Request, res: Response): Promise<void> {
   const input = updateApplicationRateSchema.parse(req.body);
   const application = await updateOwnRate(req.auth!.userId, input);
   sendData(res, { application });
+}
+
+export async function updateAvailability(req: Request, res: Response): Promise<void> {
+  const { online } = mentorAvailabilitySchema.parse(req.body);
+  const result = await setMentorAvailability(req.auth!.userId, online);
+  broadcastMentorPresence(req.auth!.userId, result.isOnline);
+  sendData(res, result);
 }
 
 export async function withdraw(req: Request, res: Response): Promise<void> {

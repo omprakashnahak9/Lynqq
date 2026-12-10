@@ -169,7 +169,7 @@ export function attachSocketServer(server: HttpServer): Server {
       if (!token) throw new Error('Missing auth token');
 
       const claims = await verifyAccessToken(token);
-      const user = await User.findById(claims.userId).select('name role tokenVersion').lean();
+      const user = await User.findById(claims.userId).select('name role tokenVersion mentorAvailable').lean();
       if (!user) throw new Error('Account no longer exists.');
       if (user.tokenVersion !== claims.tokenVersion || user.role !== claims.role) {
         throw new Error('Your session is no longer valid.');
@@ -178,6 +178,7 @@ export function attachSocketServer(server: HttpServer): Server {
       socket.data.userId = String(user._id);
       socket.data.userName = user.name;
       socket.data.userRole = user.role;
+      socket.data.mentorAvailable = user.mentorAvailable !== false;
       next();
     } catch (error) {
       next(new Error(error instanceof Error ? error.message : 'Unauthorised'));
@@ -190,14 +191,19 @@ export function attachSocketServer(server: HttpServer): Server {
 
     console.log(`👤 User connected: ${userName} (${userId})`);
 
-    // Track online status
+    // Track online status. A mentor who toggled themselves offline stays
+    // offline even though their presence socket is connected.
     ONLINE_USERS.set(userId, socket.id);
     if (socket.data.userRole === 'admin') ADMIN_SOCKETS.add(socket.id);
+    const effectiveOnline = socket.data.mentorAvailable !== false;
     await User.findByIdAndUpdate(userId, {
-      isOnline: true,
+      isOnline: effectiveOnline,
       lastSeenAt: new Date(),
       socketId: socket.id,
     });
+    if (socket.data.userRole === 'mentor') {
+      broadcastMentorPresence(userId, effectiveOnline);
+    }
 
     console.log(`✅ Set ${userName} isOnline=true in database`);
 
@@ -206,6 +212,11 @@ export function attachSocketServer(server: HttpServer): Server {
     // Handle instant connect request
     socket.on('instant-connect-request', async (data: { mentorId: string; consultationId: string }) => {
       try {
+        const mentor = await User.findById(data.mentorId).select('mentorAvailable').lean();
+        if (!mentor || mentor.mentorAvailable === false) {
+          socket.emit('instant-connect-error', { message: 'Mentor is not online' });
+          return;
+        }
         const mentorSocketId = ONLINE_USERS.get(data.mentorId);
         if (!mentorSocketId) {
           socket.emit('instant-connect-error', { message: 'Mentor is not online' });
@@ -501,6 +512,11 @@ export function attachSocketServer(server: HttpServer): Server {
   });
 
   return io;
+}
+
+/** Broadcasts a mentor's effective online status to every dashboard. */
+export function broadcastMentorPresence(mentorId: string, isOnline: boolean): void {
+  io?.of('/').emit('mentor-presence-updated', { mentorId, isOnline });
 }
 
 /** Sends a control event into a consultation room if anyone is connected. */
