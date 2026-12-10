@@ -83,7 +83,7 @@ import { MeetingRoom } from './MeetingRoom';
 import { InstantConnectNotifications } from './InstantConnectNotifications';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { joinConsultation } from '../lib/consultations';
-import { fetchWallet, type WalletSnapshot } from '../lib/wallet';
+import { fetchWallet, requestWithdrawal, type WalletSnapshot } from '../lib/wallet';
 
 type MentorTabKey = 'feed' | 'requests' | 'earnings' | 'profile';
 type RequestsSubTab = 'bookings' | 'messages';
@@ -249,16 +249,28 @@ const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
 /** Maps the server wallet snapshot to the mentor payout history rows. */
 function walletSnapshotToPayouts(snapshot: WalletSnapshot): PayoutTransaction[] {
   return snapshot.transactions
-    .filter((tx) => tx.type === 'earning' && tx.amount > 0)
-    .map((tx) => ({
-      id: tx.id,
-      type: 'session' as const,
-      title: tx.title,
-      subtitle: '1-on-1 session earning',
-      amount: tx.amount,
-      date: tx.date,
-      status: 'Settled' as const,
-    }));
+    .filter((tx) => (tx.type === 'earning' || tx.type === 'withdrawal') && tx.amount > 0)
+    .map((tx) =>
+      tx.type === 'withdrawal'
+        ? {
+            id: tx.id,
+            type: 'withdrawal' as const,
+            title: tx.title,
+            subtitle: 'Awaiting admin approval',
+            amount: tx.amount,
+            date: tx.date,
+            status: 'Processing' as const,
+          }
+        : {
+            id: tx.id,
+            type: 'session' as const,
+            title: tx.title,
+            subtitle: '1-on-1 session earning',
+            amount: tx.amount,
+            date: tx.date,
+            status: 'Settled' as const,
+          },
+    );
 }
 
 interface MentorWorkspaceProps {
@@ -394,7 +406,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
   // Presence socket - mentors need to connect to show as online and to
   // receive live consultation updates without refreshing.
-  const { onConsultationUpdate } = usePresenceSocket();
+  const { onConsultationUpdate, onWithdrawalUpdate } = usePresenceSocket();
 
   // Mirror the signed-in account into the editable profile form. Only re-run on
   // account changes so in-progress edits are never clobbered.
@@ -653,7 +665,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       // A completed/ended session credits this mentor's wallet server-side.
       void loadWallet({ silent: true });
     });
-  }, [loadRequests, loadWallet, onConsultationUpdate]);
+    onWithdrawalUpdate(() => {
+      // Admin approved/rejected our withdrawal — balance/history changed.
+      void loadWallet({ silent: true });
+    });
+  }, [loadRequests, loadWallet, onConsultationUpdate, onWithdrawalUpdate]);
 
   // Keeps the mentor's join buttons in sync with the room window, and silently
   // re-syncs requests while the tab is visible as a socket safety net.
@@ -884,21 +900,21 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     }
   }, [showChatOverlay, activeThread?.messages.length]);
 
-  const handleConfirmWithdraw = (amount: number, method: PayoutMethod) => {
-    setAvailableBalance((prev) => Number((prev - amount).toFixed(2)));
-    setPayoutHistory((prev) => [
-      {
-        id: `wd-${Date.now()}`,
-        type: 'withdrawal',
-        title: `Withdrawal to ${method.label}`,
-        subtitle: method.eta,
-        amount,
-        date: 'Just now',
-        status: 'Processing',
-      },
-      ...prev,
-    ]);
-    setWithdrawSuccess(`Withdrawal of Rs ${amount.toLocaleString('en-US')} initiated to ${method.label}.`);
+  const handleConfirmWithdraw = async (
+    amount: number,
+    method: PayoutMethod,
+  ): Promise<string | null> => {
+    try {
+      // Server holds the funds and sends the request to the admin queue.
+      await requestWithdrawal(amount, method.label);
+    } catch (error: unknown) {
+      return error instanceof Error ? error.message : 'Could not send the withdrawal request.';
+    }
+    setWithdrawSuccess(
+      `Withdrawal request of Rs ${amount.toLocaleString('en-US')} sent to the admin for approval (${method.label}).`,
+    );
+    void loadWallet({ silent: true });
+    return null;
   };
 
   const handleAddPayoutMethod = (e: React.FormEvent) => {

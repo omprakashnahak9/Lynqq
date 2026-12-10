@@ -17,8 +17,10 @@ import {
 import type {ThemeMode} from '../App';
 import {ApiError, api} from '../lib/api';
 import type {AuthUser} from '../lib/auth';
+import type {WithdrawalRequestDto} from '../lib/wallet';
+import {usePresenceSocket} from '../hooks/usePresenceSocket';
 
-type AdminSection = 'overview' | 'users' | 'applications';
+type AdminSection = 'overview' | 'users' | 'applications' | 'withdrawals';
 type ApplicationStatus = 'Pending Approval' | 'Approved' | 'Rejected';
 type StatusFilter = 'All' | ApplicationStatus;
 
@@ -97,6 +99,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
   const [applications, setApplications] = useState<PageResult<AdminApplication> | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyApplicationId, setBusyApplicationId] = useState<string | null>(null);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRequestDto[]>([]);
+  const [busyWithdrawalId, setBusyWithdrawalId] = useState<string | null>(null);
+  const {onWithdrawalUpdate} = usePresenceSocket();
   const [previewDocument, setPreviewDocument] = useState<{
     application: AdminApplication;
     document: ApplicationDocument;
@@ -116,14 +121,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
       });
       if (statusFilter !== 'All') applicationQuery.set('status', statusFilter);
 
-      const [nextOverview, nextUsers, nextApplications] = await Promise.all([
+      const [nextOverview, nextUsers, nextApplications, nextWithdrawals] = await Promise.all([
         api.get<AdminOverview>('/admin/overview'),
         api.get<PageResult<AdminUser>>(`/admin/users?page=${usersPage}&limit=25`),
         api.get<PageResult<AdminApplication>>(`/admin/applications?${applicationQuery.toString()}`),
+        api.get<{withdrawals: WithdrawalRequestDto[]}>('/admin/withdrawals'),
       ]);
       setOverview(nextOverview);
       setUsers(nextUsers);
       setApplications(nextApplications);
+      setWithdrawals(nextWithdrawals.withdrawals);
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
@@ -134,6 +141,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
+
+  // Live: new mentor withdrawal requests (and other admins' decisions)
+  // refresh the queue without a manual reload.
+  useEffect(() => {
+    onWithdrawalUpdate(() => {
+      void loadDashboard();
+    });
+  }, [loadDashboard, onWithdrawalUpdate]);
+
+  const updateWithdrawal = async (withdrawalId: string, status: 'approved' | 'rejected') => {
+    setBusyWithdrawalId(withdrawalId);
+    setErrorMessage('');
+    setNotice('');
+    try {
+      await api.patch(`/admin/withdrawals/${withdrawalId}`, {status});
+      setNotice(
+        status === 'approved'
+          ? 'Withdrawal approved. Please complete the payout to the mentor.'
+          : 'Withdrawal rejected. The amount has been refunded to the mentor wallet.',
+      );
+      await loadDashboard();
+    } catch (error) {
+      setErrorMessage(getErrorMessage(error));
+    } finally {
+      setBusyWithdrawalId(null);
+    }
+  };
 
   useEffect(() => {
     if (!previewDocument) return;
@@ -200,6 +234,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
     {id: 'overview', label: 'Overview', icon: <ShieldCheck className="h-4 w-4" />},
     {id: 'users', label: 'Users', icon: <Users className="h-4 w-4" />},
     {id: 'applications', label: 'Applications', icon: <BriefcaseBusiness className="h-4 w-4" />},
+    {id: 'withdrawals', label: 'Withdrawals', icon: <ArrowDownToLine className="h-4 w-4" />},
   ];
 
   return (
@@ -477,6 +512,73 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
                 <div className={`rounded-3xl border px-5 py-12 text-center ${panelClass}`}>
                   <p className="font-semibold">No applications in this view.</p>
                   <p className={`mt-1 text-sm ${mutedTextClass}`}>New professional applications will appear here.</p>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {section === 'withdrawals' && (
+          <section className="mt-8" aria-labelledby="admin-withdrawals-title">
+            <div className="mb-5">
+              <h1 id="admin-withdrawals-title" className="font-display text-2xl font-bold sm:text-3xl">Withdrawal requests</h1>
+              <p className={`mt-1 text-sm ${mutedTextClass}`}>{withdrawals.length} mentor requests · funds are held until you decide</p>
+            </div>
+            <div className="space-y-4">
+              {withdrawals.map((withdrawal) => {
+                const badgeClass =
+                  withdrawal.status === 'approved'
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : withdrawal.status === 'rejected'
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
+                return (
+                  <article key={withdrawal.id} className={`rounded-3xl border p-5 sm:p-6 ${panelClass}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div>
+                        <h2 className="font-display text-xl font-bold tabular-nums">Rs {withdrawal.amount.toLocaleString('en-US')}</h2>
+                        <p className={`mt-1 text-sm ${mutedTextClass}`}>
+                          {withdrawal.mentor?.name ?? 'Mentor unavailable'} · {withdrawal.mentor?.email ?? '—'}
+                        </p>
+                      </div>
+                      <span className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ${badgeClass}`}>
+                        {withdrawal.status}
+                      </span>
+                    </div>
+                    <div className={`mt-4 grid gap-4 text-sm md:grid-cols-3 ${mutedTextClass}`}>
+                      <p><strong className="text-current">Payout method:</strong> {withdrawal.methodLabel}</p>
+                      <p><strong className="text-current">Requested:</strong> {formatDate(withdrawal.createdAt)}</p>
+                      <p><strong className="text-current">Reviewed:</strong> {withdrawal.reviewedAt ? formatDate(withdrawal.reviewedAt) : '—'}</p>
+                    </div>
+                    {withdrawal.status === 'pending' && (
+                      <div className="mt-6 flex flex-wrap gap-2 border-t border-current/10 pt-5">
+                        <button
+                          type="button"
+                          disabled={busyWithdrawalId === withdrawal.id}
+                          onClick={() => void updateWithdrawal(withdrawal.id, 'approved')}
+                          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-emerald-500 px-5 text-sm font-semibold text-white disabled:opacity-50"
+                        >
+                          <Check className="h-4 w-4" />
+                          Approve withdrawal
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyWithdrawalId === withdrawal.id}
+                          onClick={() => void updateWithdrawal(withdrawal.id, 'rejected')}
+                          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-rose-500/40 px-5 text-sm font-semibold text-rose-600 dark:text-rose-300 disabled:opacity-50"
+                        >
+                          <X className="h-4 w-4" />
+                          Reject &amp; refund
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+              {!loading && withdrawals.length === 0 && (
+                <div className={`rounded-3xl border px-5 py-12 text-center ${panelClass}`}>
+                  <p className="font-semibold">No withdrawal requests yet.</p>
+                  <p className={`mt-1 text-sm ${mutedTextClass}`}>When a mentor requests a payout, it will appear here for approval.</p>
                 </div>
               )}
             </div>

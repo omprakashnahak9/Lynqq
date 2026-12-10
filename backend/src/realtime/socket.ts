@@ -13,6 +13,7 @@ import {
   onBillingUpdate,
   onConsultationChanged,
 } from '../services/consultation.service.js';
+import { onWithdrawalChanged } from '../services/withdrawal.service.js';
 import { verifyRecorderToken } from '../services/meeting.service.js';
 import { iceServers } from '../services/meeting.service.js';
 import { verifyAccessToken } from '../services/token.service.js';
@@ -33,6 +34,7 @@ interface SignalPayload {
 
 const ROOMS = new Map<string, Set<string>>();
 const ONLINE_USERS = new Map<string, string>(); // userId -> socketId
+const ADMIN_SOCKETS = new Set<string>(); // presence socketIds of online admins
 let io: Server | null = null;
 
 function roomName(consultationId: string): string {
@@ -190,6 +192,7 @@ export function attachSocketServer(server: HttpServer): Server {
 
     // Track online status
     ONLINE_USERS.set(userId, socket.id);
+    if (socket.data.userRole === 'admin') ADMIN_SOCKETS.add(socket.id);
     await User.findByIdAndUpdate(userId, {
       isOnline: true,
       lastSeenAt: new Date(),
@@ -303,6 +306,7 @@ export function attachSocketServer(server: HttpServer): Server {
     socket.on('disconnect', async () => {
       console.log(`👋 User disconnected: ${userName} (${userId})`);
       ONLINE_USERS.delete(userId);
+      ADMIN_SOCKETS.delete(socket.id);
       await User.findByIdAndUpdate(userId, {
         isOnline: false,
         lastSeenAt: new Date(),
@@ -328,6 +332,20 @@ export function attachSocketServer(server: HttpServer): Server {
     };
     notifyUser(change.memberId, 'consultation-updated', payload);
     notifyUser(change.mentorId, 'consultation-updated', payload);
+  });
+
+  // Withdrawal flow: new requests go to every online admin; decisions go to
+  // the requesting mentor (their wallet balance changes either way).
+  onWithdrawalChanged((change) => {
+    const payload = {
+      withdrawalId: change.withdrawalId,
+      type: change.type,
+      status: change.status,
+    };
+    if (ADMIN_SOCKETS.size > 0) {
+      io?.of('/').to([...ADMIN_SOCKETS]).emit('withdrawal-updated', payload);
+    }
+    notifyUser(change.mentorId, 'withdrawal-updated', payload);
   });
 
   // Live metering hooks: push cost to the room and end the session for both

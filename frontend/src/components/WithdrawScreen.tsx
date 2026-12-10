@@ -49,7 +49,8 @@ interface WithdrawScreenProps {
   onSelectMethod: (id: string) => void;
   onOpenAddMethod: () => void;
   onClose: () => void;
-  onConfirmWithdraw: (amount: number, method: WithdrawPayoutMethod) => void;
+  /** Resolves to an error message on failure, or null once the server accepts. */
+  onConfirmWithdraw: (amount: number, method: WithdrawPayoutMethod) => Promise<string | null>;
 }
 
 const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
@@ -146,7 +147,7 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
     setAmountInput(formatted);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     setError('');
     if (!activeMethod) {
       setResult({
@@ -182,7 +183,16 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
     const remainingBalance = Number((availableBalance - roundedAmount).toFixed(2));
     const referenceId = `LNK-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    onConfirmWithdraw(roundedAmount, activeMethod);
+    const serverError = await onConfirmWithdraw(roundedAmount, activeMethod);
+    if (serverError) {
+      setResult({
+        status: 'failure',
+        amount: roundedAmount,
+        method: activeMethod,
+        reason: serverError,
+      });
+      return;
+    }
     setAmountInput('');
     setResult({
       status: 'success',
@@ -308,7 +318,7 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
                 </h2>
                 <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 max-w-xs mx-auto leading-relaxed">
                   {isSuccess
-                    ? 'Your payout request has been initiated and is being processed.'
+                    ? 'Your withdrawal request has been sent to the admin for approval. The amount is held from your balance until it is approved.'
                     : result.reason}
                 </p>
               </div>

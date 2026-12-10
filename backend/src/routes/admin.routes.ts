@@ -11,6 +11,11 @@ import {
   applicationIdParamsSchema,
   applicationReviewSchema,
 } from '../validators/admin.validators.js';
+import {
+  adminWithdrawalsQuerySchema,
+  reviewWithdrawalSchema,
+  withdrawalIdParamsSchema,
+} from '../validators/withdrawal.validators.js';
 
 export const adminRouter = Router();
 
@@ -37,4 +42,15 @@ adminRouter.patch(
   verifyOrigin,
   validate({ params: applicationIdParamsSchema, body: applicationReviewSchema }),
   asyncHandler(adminController.reviewApplication),
+);
+adminRouter.get(
+  '/withdrawals',
+  validate({ query: adminWithdrawalsQuerySchema }),
+  asyncHandler(adminController.withdrawals),
+);
+adminRouter.patch(
+  '/withdrawals/:id',
+  verifyOrigin,
+  validate({ params: withdrawalIdParamsSchema, body: reviewWithdrawalSchema }),
+  asyncHandler(adminController.reviewWithdrawalRequest),
 );

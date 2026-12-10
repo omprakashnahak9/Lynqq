@@ -1,6 +1,6 @@
 import mongoose, { Schema, type Model, type Types } from 'mongoose';
 
-export type WalletTransactionType = 'topup' | 'session' | 'refund' | 'earning';
+export type WalletTransactionType = 'topup' | 'session' | 'refund' | 'earning' | 'withdrawal';
 export type WalletTransactionStatus = 'Completed' | 'Pending';
 
 export interface IWalletTransaction {
@@ -27,7 +27,7 @@ const walletTransactionSchema = new Schema<IWalletTransaction>(
   {
     type: {
       type: String,
-      enum: ['topup', 'session', 'refund', 'earning'],
+      enum: ['topup', 'session', 'refund', 'earning', 'withdrawal'],
       required: true,
     },
     title: {

@@ -576,4 +576,61 @@ describe('consultations: lifecycle', () => {
       .expect(200);
     assert.equal(fetched.body.data.consultation.recording.status, 'ready');
   });
+
+  it('holds mentor withdrawal funds, then refunds on admin rejection', async () => {
+    const mentor = await createMentor();
+    await fundWallet(mentor.userId); // Rs 500
+
+    const created = await request(app)
+      .post('/api/v1/wallet/withdrawals')
+      .set(auth(mentor.token))
+      .send({ amount: 200, methodLabel: 'Bank Account (ACH ·••• 4821)' })
+      .expect(201);
+    const withdrawal = created.body.data.withdrawal;
+    assert.equal(withdrawal.status, 'pending');
+    assert.equal(withdrawal.amount, 200);
+
+    // Funds are held immediately.
+    const held = await request(app).get('/api/v1/wallet').set(auth(mentor.token)).expect(200);
+    assert.equal(held.body.data.balance, 300);
+
+    const mine = await request(app)
+      .get('/api/v1/wallet/withdrawals/me')
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(mine.body.data.withdrawals.length, 1);
+
+    // Admin rejects via the service the admin route calls: full refund.
+    const { reviewWithdrawal } = await import('../src/services/withdrawal.service.js');
+    const reviewed = await reviewWithdrawal(mentor.userId, withdrawal.id, 'rejected');
+    assert.equal(reviewed.status, 'rejected');
+
+    const refunded = await request(app).get('/api/v1/wallet').set(auth(mentor.token)).expect(200);
+    assert.equal(refunded.body.data.balance, 500);
+
+    // Re-reviewing is a no-op (no double refund).
+    await reviewWithdrawal(mentor.userId, withdrawal.id, 'rejected');
+    const stillRefunded = await request(app)
+      .get('/api/v1/wallet')
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(stillRefunded.body.data.balance, 500);
+  });
+
+  it('rejects a withdrawal above the mentor balance', async () => {
+    const mentor = await createMentor();
+    await fundWallet(mentor.userId);
+
+    await request(app)
+      .post('/api/v1/wallet/withdrawals')
+      .set(auth(mentor.token))
+      .send({ amount: 9999, methodLabel: 'Bank Account (ACH ·••• 4821)' })
+      .expect(409);
+
+    const mine = await request(app)
+      .get('/api/v1/wallet/withdrawals/me')
+      .set(auth(mentor.token))
+      .expect(200);
+    assert.equal(mine.body.data.withdrawals.length, 0);
+  });
 });

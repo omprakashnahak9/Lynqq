@@ -8,6 +8,15 @@ import {
   applicationIdParamsSchema,
   applicationReviewSchema,
 } from '../validators/admin.validators.js';
+import {
+  adminWithdrawalsQuerySchema,
+  reviewWithdrawalSchema,
+  withdrawalIdParamsSchema,
+} from '../validators/withdrawal.validators.js';
+import {
+  listWithdrawalsForAdmin,
+  reviewWithdrawal,
+} from '../services/withdrawal.service.js';
 
 export async function overview(_req: Request, res: Response): Promise<void> {
   sendData(res, await adminService.getOverview());
@@ -33,6 +42,19 @@ export async function reviewApplication(req: Request, res: Response): Promise<vo
     status,
   );
   sendData(res, { application });
+}
+
+export async function withdrawals(req: Request, res: Response): Promise<void> {
+  const { status } = adminWithdrawalsQuerySchema.parse(req.query);
+  const withdrawals = await listWithdrawalsForAdmin(status);
+  sendData(res, { withdrawals });
+}
+
+export async function reviewWithdrawalRequest(req: Request, res: Response): Promise<void> {
+  const { status } = reviewWithdrawalSchema.parse(req.body);
+  const { id } = withdrawalIdParamsSchema.parse(req.params);
+  const withdrawal = await reviewWithdrawal(req.auth!.userId, id, status);
+  sendData(res, { withdrawal });
 }
 
 export async function applicationDocument(req: Request, res: Response): Promise<void> {

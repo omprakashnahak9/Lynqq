@@ -18,6 +18,12 @@ export interface ConsultationUpdateEvent {
   status: string;
 }
 
+export interface WithdrawalUpdateEvent {
+  withdrawalId: string;
+  type: string;
+  status: string;
+}
+
 interface UsePresenceSocketReturn {
   isConnected: boolean;
   sendInstantConnectRequest: (mentorId: string, topic: string) => void;
@@ -28,6 +34,7 @@ interface UsePresenceSocketReturn {
   onInstantConnectAccepted: (callback: (data: { requestId: string; mentorId: string }) => void) => void;
   onInstantConnectDeclined: (callback: (data: { requestId: string }) => void) => void;
   onConsultationUpdate: (callback: (data: ConsultationUpdateEvent) => void) => void;
+  onWithdrawalUpdate: (callback: (data: WithdrawalUpdateEvent) => void) => void;
 }
 
 export function usePresenceSocket(): UsePresenceSocketReturn {
@@ -37,6 +44,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const acceptedCallbackRef = useRef<((data: { requestId: string; mentorId: string }) => void) | null>(null);
   const declinedCallbackRef = useRef<((data: { requestId: string }) => void) | null>(null);
   const consultationUpdateCallbackRef = useRef<((data: ConsultationUpdateEvent) => void) | null>(null);
+  const withdrawalUpdateCallbackRef = useRef<((data: WithdrawalUpdateEvent) => void) | null>(null);
 
   useEffect(() => {
     const token = getAccessToken();
@@ -88,6 +96,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     socket.on('consultation-updated', (data: ConsultationUpdateEvent) => {
       consultationUpdateCallbackRef.current?.(data);
+    });
+
+    socket.on('withdrawal-updated', (data: WithdrawalUpdateEvent) => {
+      withdrawalUpdateCallbackRef.current?.(data);
     });
 
     socket.on('instant-connect-sent', (data: { requestId: string }) => {
@@ -160,6 +172,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     consultationUpdateCallbackRef.current = callback;
   };
 
+  const onWithdrawalUpdate = (callback: (data: WithdrawalUpdateEvent) => void) => {
+    withdrawalUpdateCallbackRef.current = callback;
+  };
+
   return {
     isConnected,
     sendInstantConnectRequest,
@@ -170,5 +186,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     onInstantConnectAccepted,
     onInstantConnectDeclined,
     onConsultationUpdate,
+    onWithdrawalUpdate,
   };
 }

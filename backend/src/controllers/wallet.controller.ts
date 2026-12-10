@@ -6,6 +6,10 @@ import {
   verifyTopUp,
 } from '../services/wallet.service.js';
 import { sendData } from '../utils/http.js';
+import {
+  listOwnWithdrawals,
+  requestWithdrawal,
+} from '../services/withdrawal.service.js';
 
 export async function get(req: Request, res: Response): Promise<void> {
   sendData(res, await getWallet(req.auth!.userId));
@@ -28,4 +32,15 @@ export async function verify(req: Request, res: Response): Promise<void> {
 export async function spend(req: Request, res: Response): Promise<void> {
   const { amount, title } = req.body as { amount: number; title: string };
   sendData(res, await spendFromWallet(req.auth!.userId, amount, title));
+}
+
+export async function createWithdrawal(req: Request, res: Response): Promise<void> {
+  const { amount, methodLabel } = req.body as { amount: number; methodLabel: string };
+  const withdrawal = await requestWithdrawal(req.auth!.userId, { amount, methodLabel });
+  sendData(res, { withdrawal }, 201);
+}
+
+export async function listWithdrawals(req: Request, res: Response): Promise<void> {
+  const withdrawals = await listOwnWithdrawals(req.auth!.userId);
+  sendData(res, { withdrawals });
 }
