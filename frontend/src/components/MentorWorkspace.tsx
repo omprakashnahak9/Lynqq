@@ -2335,8 +2335,8 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* Centered Floating Availability & Rate Pill */}
-              <div className="absolute left-1/2 -translate-x-1/2 bottom-0 z-10">
+              {/* Centered Floating Availability & Rate Pill + online/offline toggle */}
+              <div className="absolute left-1/2 -translate-x-1/2 bottom-0 z-10 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAvailabilityModal(true)}
@@ -2348,6 +2348,36 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   <span>
                     Availability · {perMinuteRate > 0 ? `Rs ${perMinuteRate}/min` : 'Set your rate'}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAvailableNow((prev) => !prev)}
+                  aria-pressed={availableNow}
+                  aria-label={availableNow ? 'You are online. Tap to go offline.' : 'You are offline. Tap to go online.'}
+                  title={availableNow ? 'Online — tap to go offline' : 'Offline — tap to go online'}
+                  className={`min-h-[44px] px-3.5 py-1.5 rounded-full border shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap hover:scale-[1.02] active:scale-[0.98] transition-all cursor-pointer ${
+                    availableNow
+                      ? 'bg-white dark:bg-[#0E162B] border-emerald-500/50 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-white dark:bg-[#0E162B] border-[#0A131A]/20 dark:border-white/18 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <span
+                    className={`relative flex h-2.5 w-2.5 ${
+                      availableNow ? '' : 'opacity-70'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {availableNow && (
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60" />
+                    )}
+                    <span
+                      className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                        availableNow ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'
+                      }`}
+                    />
+                  </span>
+                  {availableNow ? 'Online' : 'Offline'}
                 </button>
               </div>
             </div>
