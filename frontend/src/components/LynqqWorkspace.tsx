@@ -75,6 +75,7 @@ import {
   consultationStatusLabel,
   fetchRecordingBlob,
   formatSessionTime,
+  getConsultation,
   isJoinWindowOpen,
   listConsultations,
   type Consultation,
@@ -861,7 +862,18 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     if (!session.recording.url) return;
     setSessionError('');
     try {
-      const blob = await fetchRecordingBlob(session.recording.url);
+      let blob: Blob;
+      try {
+        blob = await fetchRecordingBlob(session.recording.url);
+      } catch {
+        // Signed recording URLs expire after an hour; a dashboard left open
+        // past that holds a dead URL. Refresh the session for a fresh signed
+        // URL and retry once.
+        const fresh = await getConsultation(session.id);
+        setSessions((prev) => prev.map((item) => (item.id === fresh.id ? fresh : item)));
+        if (!fresh.recording.url) throw new Error('Recording is not available yet.');
+        blob = await fetchRecordingBlob(fresh.recording.url);
+      }
       if (recordingViewer) URL.revokeObjectURL(recordingViewer.url);
       setRecordingViewer({ id: session.id, url: URL.createObjectURL(blob) });
     } catch (error: unknown) {

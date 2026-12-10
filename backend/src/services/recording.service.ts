@@ -93,7 +93,12 @@ export function signedRecordingUrl(publicId: string, mimeType: string): string |
   if (!env.cloudinaryConfigured) return null;
   try {
     const format = mimeType.includes('mp4') ? 'mp4' : 'webm';
+    // Recordings are uploaded as resource_type "video" + type "private"; the
+    // signer must use the same values or Cloudinary 404s the (image) URL and
+    // the browser fetch fails outright.
     return cloudinary.utils.private_download_url(publicId, format, {
+      resource_type: 'video',
+      type: 'private',
       expires_at: Math.floor(Date.now() / 1000) + 60 * 60,
     });
   } catch (error) {
