@@ -37,6 +37,31 @@ export const postListQuerySchema = z
     author: z.union([z.literal('me'), objectIdSchema]).optional(),
     sector: sectorSchema.optional(),
     saved: z.union([z.literal('1'), z.literal('0')]).optional(),
+    sort: z.enum(['new', 'top']).default('new'),
+  })
+  .strict();
+
+export const sharePostSchema = z
+  .object({
+    channel: z.enum(['native', 'copy', 'link']).optional(),
+  })
+  .strict();
+
+export const editPostCommentSchema = z
+  .object({
+    body: z
+      .string()
+      .trim()
+      .min(1, 'Write a comment before posting.')
+      .max(1000, 'Comments must be at most 1000 characters.'),
+  })
+  .strict();
+
+export const postCommentsQuerySchema = z
+  .object({
+    /** Load comments older than this comment id (earlier pages). */
+    before: objectIdSchema.optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
   })
   .strict();
 

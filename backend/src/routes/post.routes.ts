@@ -9,9 +9,12 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   createPostCommentSchema,
   createPostSchema,
+  editPostCommentSchema,
+  postCommentsQuerySchema,
   postCommentParamsSchema,
   postIdParamsSchema,
   postListQuerySchema,
+  sharePostSchema,
 } from '../validators/post.validators.js';
 
 export const postRouter = Router();
@@ -68,11 +71,33 @@ postRouter.post(
 );
 
 postRouter.post(
+  '/:id/share',
+  verifyOrigin,
+  interactionLimiter,
+  validate({ params: postIdParamsSchema, body: sharePostSchema }),
+  asyncHandler(postController.share),
+);
+
+postRouter.get(
+  '/:id/comments',
+  validate({ params: postIdParamsSchema, query: postCommentsQuerySchema }),
+  asyncHandler(postController.comments),
+);
+
+postRouter.post(
   '/:id/comments',
   verifyOrigin,
   interactionLimiter,
   validate({ params: postIdParamsSchema, body: createPostCommentSchema }),
   asyncHandler(postController.comment),
+);
+
+postRouter.patch(
+  '/:id/comments/:commentId',
+  verifyOrigin,
+  interactionLimiter,
+  validate({ params: postCommentParamsSchema, body: editPostCommentSchema }),
+  asyncHandler(postController.updateComment),
 );
 
 postRouter.delete(

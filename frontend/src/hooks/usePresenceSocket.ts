@@ -29,6 +29,12 @@ export interface MentorPresenceEvent {
   isOnline: boolean;
 }
 
+export interface PostEngagementEvent {
+  postId: string;
+  type: 'like' | 'comment' | 'share' | 'bookmark';
+  actorId: string;
+}
+
 interface UsePresenceSocketReturn {
   isConnected: boolean;
   sendInstantConnectRequest: (mentorId: string, topic: string) => void;
@@ -41,6 +47,7 @@ interface UsePresenceSocketReturn {
   onConsultationUpdate: (callback: (data: ConsultationUpdateEvent) => void) => void;
   onWithdrawalUpdate: (callback: (data: WithdrawalUpdateEvent) => void) => void;
   onMentorPresenceUpdate: (callback: (data: MentorPresenceEvent) => void) => void;
+  onPostEngagement: (callback: (data: PostEngagementEvent) => void) => void;
 }
 
 export function usePresenceSocket(): UsePresenceSocketReturn {
@@ -52,6 +59,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const consultationUpdateCallbackRef = useRef<((data: ConsultationUpdateEvent) => void) | null>(null);
   const withdrawalUpdateCallbackRef = useRef<((data: WithdrawalUpdateEvent) => void) | null>(null);
   const mentorPresenceCallbackRef = useRef<((data: MentorPresenceEvent) => void) | null>(null);
+  const postEngagementCallbackRef = useRef<((data: PostEngagementEvent) => void) | null>(null);
 
   useEffect(() => {
     const token = getAccessToken();
@@ -111,6 +119,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     socket.on('mentor-presence-updated', (data: MentorPresenceEvent) => {
       mentorPresenceCallbackRef.current?.(data);
+    });
+
+    socket.on('post-engagement', (data: PostEngagementEvent) => {
+      postEngagementCallbackRef.current?.(data);
     });
 
     socket.on('instant-connect-sent', (data: { requestId: string }) => {
@@ -191,6 +203,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     mentorPresenceCallbackRef.current = callback;
   };
 
+  const onPostEngagement = (callback: (data: PostEngagementEvent) => void) => {
+    postEngagementCallbackRef.current = callback;
+  };
+
   return {
     isConnected,
     sendInstantConnectRequest,
@@ -203,5 +219,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     onConsultationUpdate,
     onWithdrawalUpdate,
     onMentorPresenceUpdate,
+    onPostEngagement,
   };
 }

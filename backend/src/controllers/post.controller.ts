@@ -4,8 +4,11 @@ import {
   createPost,
   deleteComment,
   deletePost,
+  editComment,
   getPost,
+  listComments,
   listPosts,
+  sharePost,
   toggleBookmark,
   toggleLike,
   type PostImageFile,
@@ -54,6 +57,25 @@ export async function comment(req: Request, res: Response): Promise<void> {
     (req.body as { body: string }).body,
   );
   sendData(res, { comment: created }, 201);
+}
+
+export async function share(req: Request, res: Response): Promise<void> {
+  sendData(res, await sharePost(req.params.id!, req.auth!.userId));
+}
+
+export async function comments(req: Request, res: Response): Promise<void> {
+  const result = await listComments(req.params.id!, req.query as unknown as { before?: string; limit: number });
+  sendData(res, result);
+}
+
+export async function updateComment(req: Request, res: Response): Promise<void> {
+  const comment = await editComment(
+    req.params.id!,
+    req.params.commentId!,
+    req.auth!.userId,
+    (req.body as { body: string }).body,
+  );
+  sendData(res, { comment });
 }
 
 export async function removeComment(req: Request, res: Response): Promise<void> {

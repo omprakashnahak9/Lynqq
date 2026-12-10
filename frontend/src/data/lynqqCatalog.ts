@@ -39,6 +39,7 @@ export interface PostComment {
   authorId?: string;
   timeAgo: string;
   text: string;
+  edited?: boolean;
 }
 
 export interface InsightPost {
@@ -53,6 +54,11 @@ export interface InsightPost {
   likes: number;
   liked: boolean;
   bookmarked: boolean;
+  shares?: number;
+  commentCount?: number;
+  /** Older comments exist beyond the feed payload; load them on demand. */
+  hasMoreComments?: boolean;
+  commentsCursor?: string | null;
   mediaVariant?: PostMediaVariant;
   mediaTitle?: string;
   mediaSubtitle?: string;

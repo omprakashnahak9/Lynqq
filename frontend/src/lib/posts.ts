@@ -29,6 +29,7 @@ export interface PostComment {
   id: string;
   body: string;
   createdAt: string;
+  editedAt: string | null;
   author: {
     id: string;
     name: string;
@@ -56,10 +57,13 @@ export interface Post {
   author: PostAuthor;
   likeCount: number;
   commentCount: number;
+  bookmarkCount: number;
+  shareCount: number;
   liked: boolean;
   bookmarked: boolean;
   isMine: boolean;
   comments: PostComment[];
+  commentsTruncated: boolean;
   createdAt: string;
 }
 
@@ -145,12 +149,17 @@ export function toInsightPost(post: Post): InsightPost {
     likes: post.likeCount,
     liked: post.liked,
     bookmarked: post.bookmarked,
+    shares: post.shareCount ?? 0,
+    commentCount: post.commentCount,
+    hasMoreComments: post.commentsTruncated,
+    commentsCursor: post.comments[0]?.id ?? null,
     comments: post.comments.map((comment) => ({
       id: comment.id,
       author: comment.author.name,
       authorId: comment.author.id,
       timeAgo: formatRelativeTime(comment.createdAt),
       text: comment.body,
+      edited: Boolean(comment.editedAt),
     })),
     // Legacy fields for backward compatibility
     imageUrl: post.imageUrl,
@@ -302,6 +311,39 @@ export function addPostComment(
 
 export function deletePostComment(postId: string, commentId: string): Promise<void> {
   return api.delete<void>(`/posts/${postId}/comments/${commentId}`);
+}
+
+export function editPostComment(
+  postId: string,
+  commentId: string,
+  body: string,
+): Promise<{ comment: PostComment }> {
+  return api.patch<{ comment: PostComment }>(`/posts/${postId}/comments/${commentId}`, { body });
+}
+
+export interface PostCommentsPage {
+  items: PostComment[];
+  nextCursor: string | null;
+}
+
+/** Older comments page (chronological), for "load earlier comments". */
+export function fetchPostComments(
+  postId: string,
+  options: { before?: string; limit?: number } = {},
+): Promise<PostCommentsPage> {
+  const query = new URLSearchParams();
+  if (options.before) query.set('before', options.before);
+  if (options.limit) query.set('limit', String(options.limit));
+  const suffix = query.toString();
+  return api.get<PostCommentsPage>(`/posts/${postId}/comments${suffix ? `?${suffix}` : ''}`);
+}
+
+/** Records a share server-side and returns the new count + canonical URL. */
+export function sharePost(
+  postId: string,
+  channel?: 'native' | 'copy' | 'link',
+): Promise<{ shareCount: number; url: string }> {
+  return api.post<{ shareCount: number; url: string }>(`/posts/${postId}/share`, { channel });
 }
 
 export function deletePost(postId: string): Promise<void> {

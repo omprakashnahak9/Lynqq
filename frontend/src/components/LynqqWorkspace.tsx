@@ -19,8 +19,10 @@ import {
   MessageSquare,
   Moon,
   Pause,
+  Pencil,
   Play,
   Search,
+  Share2,
   Send,
   Star,
   Sun,
@@ -53,10 +55,14 @@ import { ApiError, api } from '../lib/api';
 import {
   addPostComment,
   deletePostComment,
+  editPostComment,
+  fetchPostComments,
   fetchPosts,
+  formatRelativeTime,
   insightPostAuthor,
   isRealId,
   postAuthorToExpert,
+  sharePost,
   toInsightPost,
   togglePostBookmark,
   togglePostLike,
@@ -181,6 +187,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
   const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editCommentDraft, setEditCommentDraft] = useState('');
+  const [engagementNotice, setEngagementNotice] = useState('');
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
 
   const [selectedExpert, setSelectedExpert] = useState<Expert | null>(null);
@@ -212,7 +221,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     onInstantConnectAccepted,
     onInstantConnectDeclined,
     onConsultationUpdate,
-    onMentorPresenceUpdate
+    onMentorPresenceUpdate,
+    onPostEngagement
   } = usePresenceSocket();
 
   // Profile state
@@ -788,6 +798,140 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     }
   };
 
+  const handleSharePost = async (post: InsightPost) => {
+    setFeedActionError('');
+    const shareUrl = `${window.location.origin}/?post=${post.id}`;
+    const shareData = { title: post.title, text: post.excerpt, url: shareUrl };
+    let channel: 'native' | 'copy' | undefined;
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+        channel = 'native';
+      } else {
+        await navigator.clipboard.writeText(shareUrl);
+        channel = 'copy';
+        setEngagementNotice('Link copied to clipboard.');
+      }
+    } catch (error: unknown) {
+      // User dismissed the native sheet, or clipboard is unavailable.
+      if (error instanceof Error && error.name === 'AbortError') return;
+      setFeedActionError('Could not share this post. Copy the link from your address bar instead.');
+      return;
+    }
+    if (!channel || !isRealId(post.id)) return;
+    const previousShares = post.shares ?? 0;
+    setPosts((prev) =>
+      prev.map((item) => (item.id === post.id ? { ...item, shares: previousShares + 1 } : item)),
+    );
+    try {
+      const result = await sharePost(post.id, channel);
+      setPosts((prev) =>
+        prev.map((item) => (item.id === post.id ? { ...item, shares: result.shareCount } : item)),
+      );
+    } catch {
+      setPosts((prev) =>
+        prev.map((item) => (item.id === post.id ? { ...item, shares: previousShares } : item)),
+      );
+    }
+  };
+
+  const handleLoadEarlierComments = async (post: InsightPost) => {
+    const first = post.comments[0];
+    if (!first) return;
+    setFeedActionError('');
+    try {
+      const page = await fetchPostComments(post.id, { before: first.id, limit: 20 });
+      setPosts((prev) =>
+        prev.map((item) =>
+          item.id === post.id
+            ? {
+                ...item,
+                comments: [
+                  ...page.items.map((comment) => ({
+                    id: comment.id,
+                    author: comment.author.name,
+                    authorId: comment.author.id,
+                    timeAgo: formatRelativeTime(comment.createdAt),
+                    text: comment.body,
+                    edited: Boolean(comment.editedAt),
+                  })),
+                  ...item.comments,
+                ],
+                hasMoreComments: page.nextCursor !== null,
+                commentsCursor: page.nextCursor,
+              }
+            : item,
+        ),
+      );
+    } catch (error: unknown) {
+      setFeedActionError(
+        error instanceof Error ? error.message : 'Could not load earlier comments.',
+      );
+    }
+  };
+
+  const handleEditComment = async (postId: string, commentId: string) => {
+    const text = editCommentDraft.trim();
+    if (!text) return;
+    setFeedActionError('');
+    try {
+      const { comment } = await editPostComment(postId, commentId, text);
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === postId
+            ? {
+                ...post,
+                comments: post.comments.map((item) =>
+                  item.id === commentId ? { ...item, text: comment.body, edited: true } : item,
+                ),
+              }
+            : post,
+        ),
+      );
+      setEditingCommentId(null);
+      setEditCommentDraft('');
+    } catch (error: unknown) {
+      setFeedActionError(
+        error instanceof Error ? error.message : 'Could not edit the comment.',
+      );
+    }
+  };
+
+  // Live engagement toasts for the post author (like/comment/share/bookmark).
+  useEffect(() => {
+    onPostEngagement(({ type }) => {
+      setEngagementNotice(
+        type === 'like'
+          ? 'Someone liked your post.'
+          : type === 'comment'
+            ? 'Someone commented on your post.'
+            : type === 'share'
+              ? 'Someone shared your post.'
+              : 'Someone saved your post.',
+      );
+    });
+  }, [onPostEngagement]);
+
+  useEffect(() => {
+    if (!engagementNotice) return;
+    const timer = window.setTimeout(() => setEngagementNotice(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [engagementNotice]);
+
+  // Deep link from a shared post (?post=<id>): once the feed has loaded,
+  // scroll that post into view and open its comments.
+  const deepLinkScrolledRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkScrolledRef.current) return;
+    const targetId = new URLSearchParams(window.location.search).get('post');
+    if (!targetId || !posts.some((post) => post.id === targetId)) return;
+    deepLinkScrolledRef.current = true;
+    setExpandedPostId(targetId);
+    document
+      .getElementById(`post-${targetId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [posts]);
+
   const openBooking = (expert: Expert) => {
     setSelectedExpert(null);
     setBookingExpert(expert);
@@ -1198,6 +1342,15 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   </div>
                 )}
 
+                {engagementNotice && (
+                  <div
+                    role="status"
+                    className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                  >
+                    {engagementNotice}
+                  </div>
+                )}
+
                 {feedStatus === 'loading' && posts.length === 0 && (
                   <div className="rounded-3xl border border-[#0A131A]/15 dark:border-slate-800 bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
                     Loading the latest insights…
@@ -1226,6 +1379,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   return (
                     <article
                       key={post.id}
+                      id={`post-${post.id}`}
                       className="rounded-3xl border border-[#0A131A]/20 dark:border-white/10 bg-white dark:bg-[#0B1020] p-5 sm:p-6 shadow-sm hover:shadow-[0_8px_24px_rgba(10,19,26,0.08)] dark:hover:shadow-none transition-all duration-200 space-y-4 group cursor-pointer"
                     >
                       {/* Post Author Row */}
@@ -1396,7 +1550,19 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                             className="min-h-[38px] px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#0A131A]/5 dark:hover:bg-white/5 tabular-nums transition-colors cursor-pointer"
                           >
                             <MessageSquare className="w-4 h-4" aria-hidden="true" />
-                            <span>{post.comments.length}</span>
+                            <span>{post.commentCount ?? post.comments.length}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleSharePost(post);
+                            }}
+                            aria-label="Share post"
+                            className="min-h-[38px] px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-[#0A131A]/5 dark:hover:bg-white/5 tabular-nums transition-colors cursor-pointer"
+                          >
+                            <Share2 className="w-4 h-4" aria-hidden="true" />
+                            <span>{post.shares ?? 0}</span>
                           </button>
                         </div>
 
@@ -1440,26 +1606,74 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
                       {isExpanded && (
                         <div className="pt-3 border-t border-[#0A131A]/10 dark:border-white/10 space-y-3">
+                          {post.hasMoreComments && (
+                            <button
+                              type="button"
+                              onClick={() => void handleLoadEarlierComments(post)}
+                              className="text-xs font-semibold text-[#0070FF] dark:text-[#73EBFF] hover:underline cursor-pointer"
+                            >
+                              Load earlier comments
+                            </button>
+                          )}
                           {post.comments.map((comment) => (
                             <div key={comment.id} className="rounded-2xl bg-[#0A131A]/5 dark:bg-white/5 px-4 py-3 text-sm">
                               <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
+                                <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                                     <span className="font-semibold text-[#0A131A] dark:text-white">{comment.author}</span>
                                     <span aria-hidden="true">·</span>
                                     <span>{comment.timeAgo}</span>
+                                    {comment.edited && <span>(edited)</span>}
                                   </div>
-                                  <p className="mt-1 text-slate-700 dark:text-slate-300">{comment.text}</p>
+                                  {editingCommentId === comment.id ? (
+                                    <div className="mt-2 flex items-center gap-2">
+                                      <input
+                                        type="text"
+                                        value={editCommentDraft}
+                                        onChange={(e) => setEditCommentDraft(e.target.value)}
+                                        className="flex-1 min-h-[36px] px-3 rounded-full border border-[#0A131A]/20 dark:border-white/10 bg-white dark:bg-[#0C152B] text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleEditComment(post.id, comment.id)}
+                                        className="min-h-[36px] px-3.5 rounded-full bg-[#0A131A] dark:bg-white text-white dark:text-[#0A131A] text-xs font-semibold hover:opacity-90 cursor-pointer"
+                                      >
+                                        Save
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingCommentId(null)}
+                                        className="min-h-[36px] px-3 text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <p className="mt-1 text-slate-700 dark:text-slate-300">{comment.text}</p>
+                                  )}
                                 </div>
-                                {comment.authorId && comment.authorId === user?.id && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeleteComment(post.id, comment.id)}
-                                    aria-label="Delete comment"
-                                    className="min-h-[30px] min-w-[30px] rounded-full flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
-                                  >
-                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                                  </button>
+                                {comment.authorId && comment.authorId === user?.id && editingCommentId !== comment.id && (
+                                  <div className="flex items-center shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingCommentId(comment.id);
+                                        setEditCommentDraft(comment.text);
+                                      }}
+                                      aria-label="Edit comment"
+                                      className="min-h-[30px] min-w-[30px] rounded-full flex items-center justify-center text-slate-400 hover:text-[#0070FF] hover:bg-[#0070FF]/10 cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteComment(post.id, comment.id)}
+                                      aria-label="Delete comment"
+                                      className="min-h-[30px] min-w-[30px] rounded-full flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                    >
+                                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             </div>

@@ -14,6 +14,7 @@ import {
   onConsultationChanged,
 } from '../services/consultation.service.js';
 import { onWithdrawalChanged } from '../services/withdrawal.service.js';
+import { onPostEngagement } from '../services/post.service.js';
 import { verifyRecorderToken } from '../services/meeting.service.js';
 import { iceServers } from '../services/meeting.service.js';
 import { verifyAccessToken } from '../services/token.service.js';
@@ -397,6 +398,16 @@ export function attachSocketServer(server: HttpServer): Server {
       io?.of('/').to([...ADMIN_SOCKETS]).emit('withdrawal-updated', payload);
     }
     notifyUser(change.mentorId, 'withdrawal-updated', payload);
+  });
+
+  // Post engagement: notify the author when someone likes/comments/shares
+  // or bookmarks their post.
+  onPostEngagement((event) => {
+    notifyUser(event.postAuthorId, 'post-engagement', {
+      postId: event.postId,
+      type: event.type,
+      actorId: event.actorId,
+    });
   });
 
   // Live metering hooks: push cost to the room and end the session for both

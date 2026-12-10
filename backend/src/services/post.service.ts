@@ -20,6 +20,54 @@ import {
   type UploadedMediaItem,
 } from './cloudinary.service.js';
 import type { CreatePostInput, PostListQuery } from '../validators/post.validators.js';
+import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
+
+/* ------------------------- engagement notifications ------------------------ */
+
+export type PostEngagementType = 'like' | 'unlike' | 'comment' | 'share' | 'bookmark';
+
+export interface PostEngagement {
+  type: PostEngagementType;
+  postId: string;
+  postAuthorId: string;
+  actorId: string;
+}
+
+type PostEngagementListener = (event: PostEngagement) => void;
+const engagementListeners = new Set<PostEngagementListener>();
+
+/** Socket layer subscribes to notify post authors about new engagement. */
+export function onPostEngagement(listener: PostEngagementListener): () => void {
+  engagementListeners.add(listener);
+  return () => engagementListeners.delete(listener);
+}
+
+function emitEngagement(event: PostEngagement): void {
+  if (event.actorId === event.postAuthorId) return;
+  for (const listener of engagementListeners) {
+    try {
+      listener(event);
+    } catch (error) {
+      logger.warn({ err: error }, 'Post engagement listener failed');
+    }
+  }
+}
+
+/** Atomically adjusts a denormalized counter, never below zero. */
+async function bumpCounter(
+  postId: string,
+  field: 'likeCount' | 'bookmarkCount' | 'commentCount' | 'shareCount',
+  delta: 1 | -1,
+): Promise<void> {
+  if (delta === 1) {
+    await Post.updateOne({ _id: postId }, { $inc: { [field]: 1 } });
+  } else {
+    await Post.updateOne({ _id: postId }, [
+      { $set: { [field]: { $max: [{ $subtract: [`$${field}`, 1] }, 0] } } },
+    ]);
+  }
+}
 
 export interface PostImageFile {
   buffer: Buffer;
@@ -38,6 +86,7 @@ interface PostCommentRecord {
   _id: Types.ObjectId;
   author: Types.ObjectId;
   body: string;
+  editedAt?: Date | null;
   createdAt: Date;
 }
 
@@ -87,6 +136,7 @@ export interface PublicPostComment {
   id: string;
   body: string;
   createdAt: Date;
+  editedAt: Date | null;
   author: {
     id: string;
     name: string;
@@ -114,12 +164,19 @@ export interface PublicPost {
   author: PublicPostAuthor;
   likeCount: number;
   commentCount: number;
+  bookmarkCount: number;
+  shareCount: number;
   liked: boolean;
   bookmarked: boolean;
   isMine: boolean;
   comments: PublicPostComment[];
+  /** True when the feed payload caps comments and older ones load on demand. */
+  commentsTruncated: boolean;
   createdAt: Date;
 }
+
+/** Comments embedded in feed payloads; the rest paginate via the comments endpoint. */
+const FEED_COMMENT_LIMIT = 5;
 
 function toPublicAuthor(
   user: AuthorSource | undefined,
@@ -211,17 +268,25 @@ async function hydratePosts(posts: PostRecord[], viewerId: string): Promise<Publ
       mediaDurations: post.mediaDurations ?? [],
       mediaThumbnails: post.mediaThumbnails ?? [],
       author,
-      likeCount: post.likes.length,
-      commentCount: post.comments.length,
+      // Counters are maintained on every transition; fall back to array
+      // lengths for legacy posts written before counters existed.
+      likeCount: post.likeCount > 0 ? post.likeCount : post.likes.length,
+      commentCount: post.commentCount > 0 ? post.commentCount : post.comments.length,
+      bookmarkCount: post.bookmarkCount > 0 ? post.bookmarkCount : post.bookmarks.length,
+      shareCount: post.shareCount ?? 0,
       liked: post.likes.some((id) => String(id) === viewerId),
       bookmarked: post.bookmarks.some((id) => String(id) === viewerId),
       isMine: String(post.author) === viewerId,
-      comments: post.comments.map((comment) => {
+      // Feed payloads carry only the most recent comments; older pages load
+      // via GET /posts/:id/comments so a viral post stays cheap to render.
+      commentsTruncated: post.comments.length > FEED_COMMENT_LIMIT,
+      comments: post.comments.slice(-FEED_COMMENT_LIMIT).map((comment) => {
         const commentAuthor = userMap.get(String(comment.author));
         return {
           id: String(comment._id),
           body: comment.body,
           createdAt: comment.createdAt,
+          editedAt: comment.editedAt ?? null,
           author: {
             id: String(comment.author),
             name: commentAuthor?.name ?? 'LYNQQ member',
@@ -383,14 +448,18 @@ export async function listPosts(
   if (!query.author || query.saved === '1') {
     filter.videoPlacement = { $ne: 'profile' };
   }
-  if (query.before) filter._id = { $lt: new Types.ObjectId(query.before) };
+  if (query.before && query.sort !== 'top') {
+    filter._id = { $lt: new Types.ObjectId(query.before) };
+  }
 
+  // "top" ranks by the denormalized like counter (indexed); it is a single
+  // ranked page without cursor pagination.
   const documents = await Post.find(filter)
-    .sort({ _id: -1 })
-    .limit(query.limit + 1)
+    .sort(query.sort === 'top' ? { likeCount: -1, _id: -1 } : { _id: -1 })
+    .limit(query.sort === 'top' ? query.limit : query.limit + 1)
     .lean();
 
-  const hasMore = documents.length > query.limit;
+  const hasMore = query.sort !== 'top' && documents.length > query.limit;
   const page = hasMore ? documents.slice(0, query.limit) : documents;
   const items = await hydratePosts(page as unknown as PostRecord[], viewerId);
 
@@ -424,6 +493,7 @@ export async function toggleLike(
     .lean<{ likes: Types.ObjectId[] }>();
 
   if (unliked) {
+    await bumpCounter(postId, 'likeCount', -1);
     return { liked: false, likeCount: unliked.likes.length };
   }
 
@@ -432,10 +502,17 @@ export async function toggleLike(
     { $addToSet: { likes: userIdValue } },
     { new: true },
   )
-    .select('likes')
-    .lean<{ likes: Types.ObjectId[] }>();
+    .select('likes author')
+    .lean<{ likes: Types.ObjectId[]; author: Types.ObjectId }>();
 
   if (!liked) throw AppError.notFound('Post not found.');
+  await bumpCounter(postId, 'likeCount', 1);
+  emitEngagement({
+    type: 'like',
+    postId,
+    postAuthorId: String(liked.author),
+    actorId: userId,
+  });
   return { liked: true, likeCount: liked.likes.length };
 }
 
@@ -454,6 +531,7 @@ export async function toggleBookmark(
     .lean<{ bookmarks: Types.ObjectId[] }>();
 
   if (removed) {
+    await bumpCounter(postId, 'bookmarkCount', -1);
     return { bookmarked: false, bookmarkCount: removed.bookmarks.length };
   }
 
@@ -462,10 +540,17 @@ export async function toggleBookmark(
     { $addToSet: { bookmarks: userIdValue } },
     { new: true },
   )
-    .select('bookmarks')
-    .lean<{ bookmarks: Types.ObjectId[] }>();
+    .select('bookmarks author')
+    .lean<{ bookmarks: Types.ObjectId[]; author: Types.ObjectId }>();
 
   if (!added) throw AppError.notFound('Post not found.');
+  await bumpCounter(postId, 'bookmarkCount', 1);
+  emitEngagement({
+    type: 'bookmark',
+    postId,
+    postAuthorId: String(added.author),
+    actorId: userId,
+  });
   return { bookmarked: true, bookmarkCount: added.bookmarks.length };
 }
 
@@ -486,16 +571,24 @@ export async function addComment(
           _id: commentId,
           author: new Types.ObjectId(userId),
           body,
+          editedAt: null,
           createdAt,
         },
       },
     },
     { new: false },
   )
-    .select('_id')
-    .lean();
+    .select('author')
+    .lean<{ author: Types.ObjectId }>();
 
   if (!updated) throw AppError.notFound('Post not found.');
+  await bumpCounter(postId, 'commentCount', 1);
+  emitEngagement({
+    type: 'comment',
+    postId,
+    postAuthorId: String(updated.author),
+    actorId: userId,
+  });
 
   const author = await User.findById(userId).select('name avatarUrl').lean();
 
@@ -503,6 +596,7 @@ export async function addComment(
     id: String(commentId),
     body,
     createdAt,
+    editedAt: null,
     author: {
       id: userId,
       name: author?.name ?? 'LYNQQ member',
@@ -534,6 +628,113 @@ export async function deleteComment(
   if (result.modifiedCount === 0) {
     throw AppError.notFound('Comment not found.');
   }
+  await bumpCounter(postId, 'commentCount', -1);
+}
+
+/** Records a share, bumps the counter and returns the canonical deep link. */
+export async function sharePost(
+  postId: string,
+  userId: string,
+): Promise<{ shareCount: number; url: string }> {
+  const updated = await Post.findOneAndUpdate(
+    { _id: postId },
+    { $inc: { shareCount: 1 } },
+    { new: true },
+  )
+    .select('shareCount author')
+    .lean<{ shareCount: number; author: Types.ObjectId }>();
+
+  if (!updated) throw AppError.notFound('Post not found.');
+  emitEngagement({
+    type: 'share',
+    postId,
+    postAuthorId: String(updated.author),
+    actorId: userId,
+  });
+  const base = env.FRONTEND_URL.replace(/\/+$/, '');
+  return { shareCount: updated.shareCount, url: `${base}/?post=${postId}` };
+}
+
+/**
+ * Paginated comments for one post, oldest first. With `before`, returns the
+ * page immediately older than that comment (for "load earlier" in the UI).
+ */
+export async function listComments(
+  postId: string,
+  query: { before?: string; limit: number },
+): Promise<{ items: PublicPostComment[]; nextCursor: string | null }> {
+  const post = await Post.findById(postId).select('comments').lean<PostRecord | null>();
+  if (!post) throw AppError.notFound('Post not found.');
+
+  const sorted = [...post.comments].sort((a, b) =>
+    a._id.toString() < b._id.toString() ? -1 : a._id.toString() > b._id.toString() ? 1 : 0,
+  );
+  const older = query.before
+    ? sorted.filter((comment) => comment._id.toString() < query.before!)
+    : sorted;
+  const page = older.slice(-query.limit);
+  const nextCursor =
+    page.length > 0 && older.length > page.length ? String(page[0]!._id) : null;
+
+  const authorIds = Array.from(new Set(page.map((comment) => String(comment.author))));
+  const authors = await User.find({ _id: { $in: authorIds } })
+    .select('name avatarUrl')
+    .lean<AuthorSource[]>();
+  const authorMap = new Map(authors.map((author) => [String(author._id), author]));
+
+  return {
+    items: page.map((comment) => ({
+      id: String(comment._id),
+      body: comment.body,
+      createdAt: comment.createdAt,
+      editedAt: comment.editedAt ?? null,
+      author: {
+        id: String(comment.author),
+        name: authorMap.get(String(comment.author))?.name ?? 'LYNQQ member',
+        avatarUrl: authorMap.get(String(comment.author))?.avatarUrl ?? null,
+      },
+    })),
+    nextCursor,
+  };
+}
+
+/** Edits one of the caller's own comments (author only, within the edit window). */
+export async function editComment(
+  postId: string,
+  commentId: string,
+  userId: string,
+  body: string,
+): Promise<PublicPostComment> {
+  const post = await Post.findById(postId).select('comments').lean<PostRecord | null>();
+  if (!post) throw AppError.notFound('Post not found.');
+
+  const comment = post.comments.find((item) => String(item._id) === commentId);
+  if (!comment) throw AppError.notFound('Comment not found.');
+  if (String(comment.author) !== userId) {
+    throw AppError.forbidden('You can only edit your own comments.');
+  }
+
+  const editedAt = new Date();
+  const result = await Post.updateOne(
+    { _id: postId, 'comments._id': new Types.ObjectId(commentId) },
+    { $set: { 'comments.$.body': body, 'comments.$.editedAt': editedAt } },
+  );
+  if (result.modifiedCount === 0) {
+    throw AppError.notFound('Comment not found.');
+  }
+
+  const author = await User.findById(userId).select('name avatarUrl').lean();
+  return {
+    id: commentId,
+    body,
+    createdAt: comment.createdAt,
+    editedAt,
+    author: {
+      id: userId,
+      name: author?.name ?? 'LYNQQ member',
+      avatarUrl: author?.avatarUrl ?? null,
+    },
+  };
 }
 
 export async function deletePost(

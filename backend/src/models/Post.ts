@@ -9,6 +9,7 @@ export interface IPostComment {
   _id: Types.ObjectId;
   author: Types.ObjectId;
   body: string;
+  editedAt: Date | null;
   createdAt: Date;
 }
 
@@ -35,6 +36,12 @@ export interface IPost {
   likes: Types.ObjectId[];
   bookmarks: Types.ObjectId[];
   comments: Types.DocumentArray<IPostComment>;
+  // Denormalized engagement counters (maintained atomically with each
+  // transition; arrays above remain the source of truth for membership).
+  likeCount: number;
+  bookmarkCount: number;
+  commentCount: number;
+  shareCount: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -52,6 +59,10 @@ const commentSchema = new Schema(
       trim: true,
       minlength: 1,
       maxlength: 1000,
+    },
+    editedAt: {
+      type: Date,
+      default: null,
     },
   },
   {
@@ -167,6 +178,10 @@ const postSchema = new Schema<IPost>(
       type: [commentSchema],
       default: [],
     },
+    likeCount: { type: Number, default: 0, min: 0 },
+    bookmarkCount: { type: Number, default: 0, min: 0 },
+    commentCount: { type: Number, default: 0, min: 0 },
+    shareCount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true, versionKey: false },
 );
@@ -175,6 +190,8 @@ postSchema.index({ author: 1, _id: -1 });
 postSchema.index({ sector: 1, _id: -1 });
 postSchema.index({ videoPlacement: 1, _id: -1 });
 postSchema.index({ bookmarks: 1 });
+postSchema.index({ likeCount: -1, _id: -1 });
+postSchema.index({ shareCount: -1, _id: -1 });
 
 // Validate that all media array lengths match
 postSchema.pre('save', function (next) {

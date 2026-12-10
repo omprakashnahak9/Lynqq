@@ -510,4 +510,78 @@ describe('posts: deletion', () => {
       .set(auth(member.token))
       .expect(404);
   });
+
+  it('tracks share counts, comment edits, and comment pagination', async () => {
+    const mentor = await createMentor();
+    const member = await signup();
+    const other = await signup();
+
+    const created = await request(app)
+      .post('/api/v1/posts')
+      .set(auth(mentor.token))
+      .send(basePost)
+      .expect(201);
+    const postId = created.body.data.post.id as string;
+
+    // Share: counter bumps and a canonical deep link comes back.
+    const shared = await request(app)
+      .post(`/api/v1/posts/${postId}/share`)
+      .set(auth(member.token))
+      .send({ channel: 'copy' })
+      .expect(200);
+    assert.equal(shared.body.data.shareCount, 1);
+    assert.ok(String(shared.body.data.url).includes(`?post=${postId}`));
+
+    // Like bumps the denormalized counter.
+    await request(app)
+      .post(`/api/v1/posts/${postId}/like`)
+      .set(auth(member.token))
+      .expect(200);
+
+    // Comments: add three, edit the first as its author.
+    const commentIds: string[] = [];
+    for (const body of ['First comment here', 'Second comment here', 'Third comment here']) {
+      const res = await request(app)
+        .post(`/api/v1/posts/${postId}/comments`)
+        .set(auth(member.token))
+        .send({ body })
+        .expect(201);
+      commentIds.push(res.body.data.comment.id as string);
+    }
+
+    const edited = await request(app)
+      .patch(`/api/v1/posts/${postId}/comments/${commentIds[0]}`)
+      .set(auth(member.token))
+      .send({ body: 'First comment, edited' })
+      .expect(200);
+    assert.equal(edited.body.data.comment.body, 'First comment, edited');
+    assert.ok(edited.body.data.comment.editedAt);
+
+    // Someone else cannot edit it.
+    await request(app)
+      .patch(`/api/v1/posts/${postId}/comments/${commentIds[0]}`)
+      .set(auth(other.token))
+      .send({ body: 'Hijacked comment text' })
+      .expect(403);
+
+    // Pagination: page before the third comment returns the first two.
+    const page = await request(app)
+      .get(`/api/v1/posts/${postId}/comments?before=${commentIds[2]}&limit=2`)
+      .set(auth(member.token))
+      .expect(200);
+    assert.deepEqual(
+      page.body.data.items.map((c: { id: string }) => c.id),
+      [commentIds[0], commentIds[1]],
+    );
+    assert.equal(page.body.data.nextCursor, null);
+
+    // Feed detail reflects counters.
+    const detail = await request(app)
+      .get(`/api/v1/posts/${postId}`)
+      .set(auth(other.token))
+      .expect(200);
+    assert.equal(detail.body.data.post.likeCount, 1);
+    assert.equal(detail.body.data.post.commentCount, 3);
+    assert.equal(detail.body.data.post.shareCount, 1);
+  });
 });

@@ -15,6 +15,7 @@ import {
 import type { Expert, InsightPost } from '../data/lynqqCatalog';
 import { ExpertAvatar } from './ExpertPortrait';
 import { PostMediaCarousel } from './PostMediaCarousel';
+import { isRealId, sharePost } from '../lib/posts';
 
 interface ProfilePostCardProps {
   post: InsightPost;
@@ -56,6 +57,7 @@ export const ProfilePostCard: React.FC<ProfilePostCardProps> = ({
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shares, setShares] = useState(post.shares ?? 0);
 
   const displayName = authorName ?? author.name;
   const displayRole =
@@ -108,19 +110,30 @@ export const ProfilePostCard: React.FC<ProfilePostCardProps> = ({
   const hasMenu = Boolean(onDelete || onBookmark);
 
   const handleShare = async () => {
-    const shareUrl = `${window.location.origin}/post/${post.id}`;
+    const shareUrl = `${window.location.origin}/?post=${post.id}`;
+    let channel: 'native' | 'copy' | undefined;
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
-        await navigator.share({ title: post.title, url: shareUrl });
+        await navigator.share({ title: post.title, text: post.excerpt, url: shareUrl });
+        channel = 'native';
       } catch {
-        // Sharing was dismissed.
+        return; // Sharing was dismissed.
       }
-      return;
+    } else {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        channel = 'copy';
+      } catch {
+        return; // Clipboard unavailable.
+      }
     }
+    if (!isRealId(post.id)) return;
+    setShares((prev) => prev + 1);
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      const result = await sharePost(post.id, channel);
+      setShares(result.shareCount);
     } catch {
-      // Clipboard unavailable.
+      setShares((prev) => Math.max(0, prev - 1));
     }
   };
 
@@ -314,26 +327,18 @@ export const ProfilePostCard: React.FC<ProfilePostCardProps> = ({
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
           >
             <MessageSquare className="h-4 w-4" aria-hidden="true" />
-            <span>{post.comments.length}</span>
+            <span>{post.commentCount ?? post.comments.length}</span>
           </button>
           <button
             type="button"
-            onClick={onOpen}
-            aria-label="Repost"
+            onClick={() => void handleShare()}
+            aria-label="Share post"
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
           >
-            <Repeat2 className="h-4 w-4" aria-hidden="true" />
-            <span>0</span>
+            <Send className="h-4 w-4" aria-hidden="true" />
+            <span>{shares}</span>
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleShare()}
-          aria-label="Share post"
-          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
-        >
-          <Send className="h-4 w-4" aria-hidden="true" />
-        </button>
       </div>
 
       {/* Analytics footer */}
