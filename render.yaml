@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: lynqq-backend
+    runtime: node
+    rootDir: backend
+    # Production build: install dev deps (tsc/tsx are devDependencies) and
+    # compile TypeScript. NEVER use `npm run dev` here — it is a watch-mode
+    # dev server and tsx is not installed in production deploys.
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: ACCESS_TOKEN_SECRET
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: RECORDING_STORAGE
+        value: cloudinary
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
