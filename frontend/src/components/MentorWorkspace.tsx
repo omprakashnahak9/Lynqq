@@ -83,6 +83,7 @@ import { MeetingRoom } from './MeetingRoom';
 import { InstantConnectNotifications } from './InstantConnectNotifications';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { joinConsultation } from '../lib/consultations';
+import { fetchWallet, type WalletSnapshot } from '../lib/wallet';
 
 type MentorTabKey = 'feed' | 'requests' | 'earnings' | 'profile';
 type RequestsSubTab = 'bookings' | 'messages';
@@ -245,35 +246,20 @@ const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
   { id: 'stripe', kind: 'wallet', label: 'Stripe Connect Payouts', eta: 'Same-day settlement · Rs 0 fee' },
 ];
 
-const INITIAL_PAYOUT_HISTORY: PayoutTransaction[] = [
-  {
-    id: 'pay-1',
-    type: 'session',
-    title: 'Annual Contract Packaging Workshop',
-    subtitle: 'Sofia Patel · 60 min 1-on-1',
-    amount: 240,
-    date: 'Yesterday',
-    status: 'Settled',
-  },
-  {
-    id: 'pay-2',
-    type: 'withdrawal',
-    title: 'Withdrawal to Bank (ACH ·••• 4821)',
-    subtitle: 'Standard bank payout',
-    amount: 600,
-    date: 'Nov 14',
-    status: 'Completed',
-  },
-  {
-    id: 'pay-3',
-    type: 'session',
-    title: 'B2B Pricing Architecture Review',
-    subtitle: 'Marcus Lee · 60 min 1-on-1',
-    amount: 240,
-    date: 'Nov 12',
-    status: 'Settled',
-  },
-];
+/** Maps the server wallet snapshot to the mentor payout history rows. */
+function walletSnapshotToPayouts(snapshot: WalletSnapshot): PayoutTransaction[] {
+  return snapshot.transactions
+    .filter((tx) => tx.type === 'earning' && tx.amount > 0)
+    .map((tx) => ({
+      id: tx.id,
+      type: 'session' as const,
+      title: tx.title,
+      subtitle: '1-on-1 session earning',
+      amount: tx.amount,
+      date: tx.date,
+      status: 'Settled' as const,
+    }));
+}
 
 interface MentorWorkspaceProps {
   user: AuthUser | null;
@@ -307,12 +293,14 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [messageDraft, setMessageDraft] = useState('');
   const chatMessagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Earnings & Withdrawal state
-  const [availableBalance, setAvailableBalance] = useState<number>(1840);
+  // Earnings & Withdrawal state — balance/history come from the real wallet API.
+  const [availableBalance, setAvailableBalance] = useState<number>(0);
+  const [walletStatus, setWalletStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [walletError, setWalletError] = useState('');
   const [payoutMethods, setPayoutMethods] = useState<PayoutMethod[]>(INITIAL_PAYOUT_METHODS);
   const [payoutMethodId, setPayoutMethodId] = useState<string>('ach');
   const [withdrawSuccess, setWithdrawSuccess] = useState<string>('');
-  const [payoutHistory, setPayoutHistory] = useState<PayoutTransaction[]>(INITIAL_PAYOUT_HISTORY);
+  const [payoutHistory, setPayoutHistory] = useState<PayoutTransaction[]>([]);
   const [showWithdrawScreen, setShowWithdrawScreen] = useState(false);
   const [showEarningsScreen, setShowEarningsScreen] = useState(false);
   const [showAccountsScreen, setShowAccountsScreen] = useState(false);
@@ -619,14 +607,53 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     void loadRequests();
   }, [user?.id, loadRequests]);
 
+  /** Loads the mentor's real wallet balance and earning history. */
+  const loadWallet = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!user?.id) return;
+      if (!options?.silent) {
+        setWalletStatus('loading');
+        setWalletError('');
+      }
+      try {
+        const snapshot = await fetchWallet();
+        setAvailableBalance(snapshot.balance);
+        setPayoutHistory(walletSnapshotToPayouts(snapshot));
+        setWalletStatus('ready');
+        setWalletError('');
+      } catch (error: unknown) {
+        if (options?.silent) return;
+        setWalletStatus('error');
+        setWalletError(
+          error instanceof Error ? error.message : 'Could not load your wallet.',
+        );
+      }
+    },
+    [user?.id],
+  );
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void loadWallet();
+  }, [user?.id, loadWallet]);
+
+  // Refresh the wallet whenever the earnings tab is opened.
+  useEffect(() => {
+    if (activeTab === 'earnings') {
+      void loadWallet({ silent: true });
+    }
+  }, [activeTab, loadWallet]);
+
   // Live updates: refresh booking requests as soon as the backend reports a
   // change for this mentor (new booking, cancellation, session ended,
   // recording ready, summary done) — no manual page refresh needed.
   useEffect(() => {
     onConsultationUpdate(() => {
       void loadRequests({ silent: true });
+      // A completed/ended session credits this mentor's wallet server-side.
+      void loadWallet({ silent: true });
     });
-  }, [loadRequests, onConsultationUpdate]);
+  }, [loadRequests, loadWallet, onConsultationUpdate]);
 
   // Keeps the mentor's join buttons in sync with the room window, and silently
   // re-syncs requests while the tab is visible as a socket safety net.
@@ -735,19 +762,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         setRequests((prev) =>
           prev.map((req) => (req.id === requestId ? { ...req, status: 'Completed' } : req)),
         );
-        setAvailableBalance((prev) => prev + updated.charge);
-        setPayoutHistory((prev) => [
-          {
-            id: `pay-${Date.now()}`,
-            type: 'session',
-            title: updated.topic,
-            subtitle: `${updated.member.name} · ${updated.billedMinutes} min · Rs ${updated.ratePerMinute}/min`,
-            amount: updated.charge,
-            date: 'Just now',
-            status: 'Settled',
-          },
-          ...prev,
-        ]);
+        // The server credits the metered earning on completion; reload the
+        // real wallet instead of guessing the balance locally.
+        void loadWallet({ silent: true });
       } else {
         setRequests((prev) =>
           prev.map((req) =>
@@ -2164,7 +2181,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                         Your balance
                       </p>
                       <p className="mt-0.5 font-display text-2xl sm:text-[2rem] font-bold tracking-[-0.03em] text-[#0A131A] tabular-nums leading-none">
-                        Rs {availableBalance.toLocaleString('en-US')}
+                        {walletStatus === 'loading' ? 'Rs …' : `Rs ${availableBalance.toLocaleString('en-US')}`}
                       </p>
                     </div>
                   </div>
@@ -2260,6 +2277,16 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   </button>
                 </div>
 
+                {walletStatus === 'error' && walletError && (
+                  <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                    {walletError}
+                  </p>
+                )}
+                {walletStatus === 'ready' && visibleTransactions.length === 0 && (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    No session earnings yet. Completed 1-on-1 sessions will appear here.
+                  </p>
+                )}
                 <div className="space-y-3">
                   {visibleTransactions.map((tx) => (
                     <div

@@ -2,7 +2,7 @@ import { api } from './api';
 
 export interface WalletTransactionDto {
   id: string;
-  type: 'topup' | 'session';
+  type: 'topup' | 'session' | 'refund' | 'earning';
   title: string;
   date: string;
   amount: number;

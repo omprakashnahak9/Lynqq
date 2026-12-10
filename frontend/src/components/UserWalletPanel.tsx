@@ -10,7 +10,7 @@ import {
 
 export interface WalletTransaction {
   id: string;
-  type: 'topup' | 'session';
+  type: 'topup' | 'session' | 'refund' | 'earning';
   title: string;
   date: string;
   amount: number;
