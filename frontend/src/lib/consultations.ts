@@ -154,8 +154,11 @@ export async function joinConsultation(id: string): Promise<JoinResult> {
  * appears in a media URL.
  */
 export async function fetchRecordingBlob(url: string): Promise<Blob> {
+  // No credentials: the URL itself is authorised (signed Cloudinary URL or a
+  // media-token path). Sending credentials cross-origin breaks playback —
+  // Cloudinary answers with `access-control-allow-origin: *`, which browsers
+  // reject for credentialed fetches ("Failed to fetch").
   const response = await fetch(apiUrl(url), {
-    credentials: 'include',
     cache: 'no-store',
   });
   if (!response.ok) {
