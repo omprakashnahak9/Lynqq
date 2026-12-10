@@ -421,6 +421,22 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
+  // The `user` prop is a login-time snapshot and goes stale after toggles;
+  // always re-read the persisted availability when this workspace mounts.
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    api
+      .get<{ user: AuthUser }>('/users/me')
+      .then(({ user: fresh }) => {
+        if (active) setAvailableNow(fresh.mentorAvailable !== false);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
   // Cleanup attachment preview URLs when composer is closed
   useEffect(() => {
     if (!showComposer && attachments.length > 0) {
@@ -806,7 +822,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     setAvailableNow(next);
     setAvailabilityError('');
     try {
-      await api.patch('/applications/me/availability', { online: next });
+      const result = await api.patch<{ mentorAvailable: boolean; isOnline: boolean }>(
+        '/applications/me/availability',
+        { online: next },
+      );
+      setAvailableNow(result.mentorAvailable);
     } catch (error: unknown) {
       setAvailableNow(!next);
       setAvailabilityError(
@@ -2470,6 +2490,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 </button>
               </div>
             </div>
+
+            {availabilityError && (
+              <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
+                {availabilityError}
+              </p>
+            )}
 
             {/* Advisory identity from the approved application */}
             <div className="rounded-3xl border border-[#0A131A]/25 dark:border-white/[0.12] bg-white/90 dark:bg-[#0A1020]/82 backdrop-blur-md p-5 shadow-[0_4px_18px_rgba(10,19,26,0.06)] dark:shadow-none space-y-3">
