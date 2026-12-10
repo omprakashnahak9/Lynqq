@@ -18,5 +18,8 @@ backend/storage/
 # AI Studio artifacts
 .aistudio/
 
+# Local agent working files
+.agents/
+
 # Keep docs text-only
 docs/*.png
