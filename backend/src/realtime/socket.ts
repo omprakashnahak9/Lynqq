@@ -42,14 +42,15 @@ function recorderTimers(): Map<string, NodeJS.Timeout> {
 
 function participantSockets(consultationId: string): Socket[] {
   if (!io) return [];
+  const namespace = io.of('/meeting');
   const ids = ROOMS.get(consultationId) ?? new Set<string>();
   return [...ids]
-    .map((id) => io!.sockets.sockets.get(id))
+    .map((id) => namespace.sockets.get(id))
     .filter((socket): socket is Socket => Boolean(socket));
 }
 
 function broadcast(consultationId: string, event: string, payload: unknown): void {
-  io?.to(roomName(consultationId)).emit(event, payload);
+  io?.of('/meeting').to(roomName(consultationId)).emit(event, payload);
 }
 
 function stopRecordingFor(consultationId: string): void {

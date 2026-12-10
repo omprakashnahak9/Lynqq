@@ -17,6 +17,14 @@ async function bootstrap(): Promise<void> {
   console.log('✅ MongoDB connected successfully!');
   console.log('🔍 Creating database indexes...');
 
+  // Drop conflicting roomId index if it exists
+  try {
+    await Consultation.collection.dropIndex('roomId_1');
+    console.log('🗑️  Dropped old roomId index');
+  } catch (error) {
+    // Index doesn't exist, that's fine
+  }
+
   await Promise.all([
     ProfessionalApplication.createIndexes(),
     Wallet.createIndexes(),

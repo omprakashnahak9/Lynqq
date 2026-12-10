@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import * as consultationController from '../controllers/consultation.controller.js';
 import { authenticate, requireRole } from '../middleware/authenticate.js';
-import { authenticateRecorder } from '../middleware/authenticateRecorder.js';import { consultationLimiter, recordingLimiter } from '../middleware/rateLimiters.js';
-import { recordingUpload } from '../middleware/recordingUpload.js';
+import { authenticateRecorder } from '../middleware/authenticateRecorder.js';
+import { consultationLimiter, recordingLimiter } from '../middleware/rateLimiters.js';
+import { cleanupRecordingUpload, recordingUpload } from '../middleware/recordingUpload.js';
 import { validate } from '../middleware/validate.js';
 import { verifyOrigin } from '../middleware/verifyOrigin.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -100,8 +101,10 @@ consultationRouter.post(
   '/:id/recording',
   authenticateRecorder,
   recordingLimiter,
+  validate({ params: consultationIdSchema }),
   recordingUpload.single('recording'),
-  validate({ params: consultationIdSchema, body: recordingUploadSchema }),
+  validate({ body: recordingUploadSchema }),
+  cleanupRecordingUpload,
   asyncHandler(consultationController.uploadRecording),
 );
 

@@ -64,7 +64,7 @@ export function RecorderPage() {
       return;
     }
 
-    const socket: Socket = io(socketBaseUrl(), {
+    const socket: Socket = io(`${socketBaseUrl()}/meeting`, {
       auth: { token, kind: 'recorder', consultationId },
       transports: ['websocket', 'polling'],
       reconnection: false,

@@ -9,7 +9,9 @@ import { AppError } from '../utils/AppError.js';
 const RUNNING = new Map<string, Browser>();
 
 function recorderUrl(consultationId: string, token: string): string {
-  const base = (env.RECORDER_URL_BASE ?? env.FRONTEND_URL).replace(/\/+$/, '');
+  const base = (env.RECORDER_URL_BASE ?? env.FRONTEND_URL)
+    .replace(/\/+$/, '')
+    .replace(/\/recorder$/i, '');
   const params = new URLSearchParams({ consultationId, token });
   // The token lives in the hash so it never reaches an HTTP access log.
   return `${base}/recorder#${params.toString()}`;

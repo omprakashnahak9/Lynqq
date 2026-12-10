@@ -181,7 +181,7 @@ export function MeetingRoom({
         const token = getAccessToken();
         if (!token) throw new Error('Your session expired. Please sign in again.');
 
-        const socket = io(socketBaseUrl(), {
+        const socket = io(`${socketBaseUrl()}/meeting`, {
           auth: { token, kind: 'user', consultationId: initialConsultation.id },
           transports: ['websocket', 'polling'],
           reconnectionAttempts: 3,
