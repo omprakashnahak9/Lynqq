@@ -78,6 +78,7 @@ import {
 import type { ProfessionalApplication } from './ApplyProfessionalScreen';
 import {
   acceptConsultation,
+  cancelConsultation,
   completeConsultation,
   declineConsultation,
   formatSessionTime,
@@ -804,6 +805,22 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       setAvailableNow(!next);
       setAvailabilityError(
         error instanceof Error ? error.message : 'Could not update your online status.',
+      );
+    }
+  };
+
+  /** Mentor cancels a confirmed upcoming session; the member is notified live. */
+  const handleCancelRequest = async (requestId: string) => {
+    if (!window.confirm('Cancel this session? The member will be notified immediately.')) return;
+    setRequestsError('');
+    try {
+      await cancelConsultation(requestId);
+      consultationsRef.current.delete(requestId);
+      setRequests((prev) => prev.filter((req) => req.id !== requestId));
+      void loadRequests({ silent: true });
+    } catch (error: unknown) {
+      setRequestsError(
+        error instanceof Error ? error.message : 'Could not cancel this session.',
       );
     }
   };
@@ -2449,6 +2466,15 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                               >
                                 Mark Completed
                               </button>
+                              {!canJoin && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCancelRequest(req.id)}
+                                  className="min-h-[42px] px-4 rounded-full border border-rose-500/35 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  Cancel session
+                                </button>
+                              )}
                             </>
                           )}
                           <button

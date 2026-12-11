@@ -206,6 +206,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [editCommentDraft, setEditCommentDraft] = useState('');
   const [engagementNotice, setEngagementNotice] = useState('');
   const [instantWaiting, setInstantWaiting] = useState<{ mentorName: string; consultationId: string } | null>(null);
+  const [sessionNotice, setSessionNotice] = useState('');
+  const sessionsRef = useRef<Consultation[]>([]);
   const instantWaitingRef = useRef<{ mentorName: string; consultationId: string } | null>(null);
   const [instantSecondsLeft, setInstantSecondsLeft] = useState(300);
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
@@ -461,6 +463,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   // member (accepted, ended, recording ready, summary done, ...), refresh
   // sessions and wallet immediately instead of waiting for a page reload.
   useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
+
+  useEffect(() => {
     onConsultationUpdate((data) => {
       // Mentors can also decline/cancel from the requests list (REST), which
       // arrives here rather than as an instant-connect event — the waiting
@@ -468,18 +474,34 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       if (data.type === 'accepted') {
         clearInstantWaiting(data.consultationId);
       } else if (data.type === 'declined' || data.type === 'cancelled') {
-        if (clearInstantWaiting(data.consultationId)) {
+        const wasWaiting = clearInstantWaiting(data.consultationId);
+        if (wasWaiting) {
           alert(
             data.type === 'cancelled'
               ? 'Your instant request was cancelled.'
               : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
+          );
+        } else if (data.actorId !== user?.id) {
+          // Regular booking (or a confirmed session the mentor cancelled):
+          // tell the member visibly instead of silently flipping the status.
+          const session = sessionsRef.current.find((s) => s.id === data.consultationId);
+          setSessionNotice(
+            data.type === 'cancelled'
+              ? `The mentor cancelled your session${session ? `: ${session.topic}` : ''}.`
+              : `The mentor declined your session request${session ? `: ${session.topic}` : ''}.`,
           );
         }
       }
       void loadSessions({ silent: true });
       void loadWallet({ silent: true });
     });
-  }, [clearInstantWaiting, loadSessions, loadWallet, onConsultationUpdate]);
+  }, [clearInstantWaiting, loadSessions, loadWallet, onConsultationUpdate, user?.id]);
+
+  useEffect(() => {
+    if (!sessionNotice) return;
+    const timer = window.setTimeout(() => setSessionNotice(''), 8000);
+    return () => window.clearTimeout(timer);
+  }, [sessionNotice]);
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;
@@ -1586,6 +1608,23 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300"
                   >
                     {engagementNotice}
+                  </div>
+                )}
+
+                {sessionNotice && (
+                  <div
+                    role="alert"
+                    className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-200"
+                  >
+                    <span>{sessionNotice}</span>
+                    <button
+                      type="button"
+                      aria-label="Dismiss"
+                      onClick={() => setSessionNotice('')}
+                      className="shrink-0 cursor-pointer opacity-70 hover:opacity-100"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
                   </div>
                 )}
 

@@ -422,6 +422,7 @@ export function attachSocketServer(server: HttpServer): Server {
       consultationId: change.consultationId,
       type: change.type,
       status: change.status,
+      actorId: change.actorId,
     };
     notifyUser(change.memberId, 'consultation-updated', payload);
     notifyUser(change.mentorId, 'consultation-updated', payload);

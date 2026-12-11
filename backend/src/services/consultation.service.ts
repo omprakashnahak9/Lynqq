@@ -426,7 +426,7 @@ export async function declineConsultation(
   doc.status = 'declined';
   doc.declinedAt = new Date();
   await doc.save();
-  notifyConsultationChanged(doc, 'declined');
+  notifyConsultationChanged(doc, 'declined', userId);
   return publicOne(doc, userId);
 }
 
@@ -461,7 +461,7 @@ export async function cancelConsultation(
   doc.cancelledAt = new Date();
   doc.cancelReason = reason ?? null;
   await doc.save();
-  notifyConsultationChanged(doc, 'cancelled');
+  notifyConsultationChanged(doc, 'cancelled', userId);
   return publicOne(doc, userId);
 }
 
@@ -556,6 +556,8 @@ export interface ConsultationChange {
   memberId: string;
   mentorId: string;
   status: ConsultationStatus;
+  /** Who performed the change, when known (lets UIs skip self-notifications). */
+  actorId?: string;
 }
 
 type ConsultationChangeListener = (change: ConsultationChange) => void;
@@ -582,6 +584,7 @@ function notifyConsultationChanged(
     status: ConsultationStatus;
   },
   type: ConsultationChangeType,
+  actorId?: string,
 ): void {
   const change: ConsultationChange = {
     type,
@@ -589,6 +592,7 @@ function notifyConsultationChanged(
     memberId: String(doc.memberId),
     mentorId: String(doc.mentorId),
     status: doc.status,
+    actorId,
   };
   for (const listener of consultationChangeListeners) {
     try {
