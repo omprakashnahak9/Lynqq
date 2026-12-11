@@ -13,6 +13,7 @@ import {
   FileText,
   Heart,
   Home,
+  Loader2,
   LogOut,
   MapPin,
   MessageCircle,
@@ -204,6 +205,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editCommentDraft, setEditCommentDraft] = useState('');
   const [engagementNotice, setEngagementNotice] = useState('');
+  const [instantWaiting, setInstantWaiting] = useState<{ mentorName: string; consultationId: string } | null>(null);
+  const [instantSecondsLeft, setInstantSecondsLeft] = useState(300);
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
 
   const [selectedExpert, setSelectedExpert] = useState<Expert | null>(null);
@@ -390,6 +393,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   // Setup instant connect handlers
   useEffect(() => {
     onInstantConnectAccepted(async (data) => {
+      setInstantWaiting(null);
       try {
         // Mentor accepted! Join the consultation. Retry briefly on 409 in
         // case we beat the acceptance write by a moment.
@@ -410,10 +414,37 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       }
     });
 
-    onInstantConnectDeclined(() => {
-      alert('The mentor is currently unavailable. Please try scheduling for later or choose another mentor.');
+    onInstantConnectDeclined((data) => {
+      setInstantWaiting(null);
+      alert(
+        data.reason === 'expired'
+          ? 'The mentor did not respond within 5 minutes, so your instant request expired. Please try again later.'
+          : 'The mentor is currently unavailable. Please try scheduling for later or choose another mentor.',
+      );
     });
   }, [onInstantConnectAccepted, onInstantConnectDeclined]);
+
+  // Instant-connect waiting countdown (server auto-declines at zero).
+  useEffect(() => {
+    if (!instantWaiting) return;
+    setInstantSecondsLeft(300);
+    const timer = window.setInterval(() => {
+      setInstantSecondsLeft((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [instantWaiting]);
+
+  const handleCancelInstantWaiting = async () => {
+    if (!instantWaiting) return;
+    const consultationId = instantWaiting.consultationId;
+    setInstantWaiting(null);
+    try {
+      await cancelConsultation(consultationId);
+      void loadSessions({ silent: true });
+    } catch {
+      // Already resolved by the mentor/expiry — nothing left to cancel.
+    }
+  };
 
   // Live updates: when the backend reports a consultation change for this
   // member (accepted, ended, recording ready, summary done, ...), refresh
@@ -3966,9 +3997,43 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             void loadSessions();
           }}
           onInstantConnect={(consultationId) => {
+            setInstantWaiting({ mentorName: bookingMentor.name, consultationId });
             sendInstantConnectRequest(bookingMentor.id, consultationId);
           }}
         />
+      )}
+
+      {/* Instant Connect waiting loader (mentor has 5 minutes to respond) */}
+      {instantWaiting && (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Waiting for mentor to accept"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-6 text-center shadow-xl">
+            <Loader2 className="mx-auto h-10 w-10 animate-spin text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+            <h2 className="mt-4 font-display text-lg font-bold text-[#0A131A] dark:text-white">
+              Waiting for {instantWaiting.mentorName}…
+            </h2>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+              Your instant request expires in{' '}
+              <span className="font-semibold tabular-nums text-[#0A131A] dark:text-white">
+                {Math.floor(instantSecondsLeft / 60)}:{String(instantSecondsLeft % 60).padStart(2, '0')}
+              </span>
+            </p>
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              If there is no response within 5 minutes, the request is declined automatically.
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleCancelInstantWaiting()}
+              className="mt-5 min-h-[44px] w-full rounded-full border border-rose-500/40 text-rose-600 dark:text-rose-300 text-sm font-semibold hover:bg-rose-500/10 cursor-pointer"
+            >
+              Cancel request
+            </button>
+          </div>
+        </div>
       )}
 
     </div>

@@ -9,6 +9,8 @@ import {
   beginMemberBilling as beginMemberBillingRecord,
   declineConsultation as declineConsultationRecord,
   endConsultationForPresence,
+  expireInstantRequest,
+  INSTANT_REQUEST_TTL_MS,
   onBillingEnded,
   onBillingUpdate,
   onConsultationChanged,
@@ -39,6 +41,13 @@ const ROOMS = new Map<string, Set<string>>();
 // hook + instant-connect notifications + multiple tabs).
 const ONLINE_USERS = new Map<string, Set<string>>();
 const ADMIN_SOCKETS = new Set<string>(); // presence socketIds of online admins
+const INSTANT_EXPIRY_TIMERS = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearInstantExpiry(consultationId: string): void {
+  const timer = INSTANT_EXPIRY_TIMERS.get(consultationId);
+  if (timer) clearTimeout(timer);
+  INSTANT_EXPIRY_TIMERS.delete(consultationId);
+}
 
 function trackOnline(userId: string, socketId: string): void {
   let sockets = ONLINE_USERS.get(userId);
@@ -244,6 +253,34 @@ export function attachSocketServer(server: HttpServer): Server {
 
     // Handle instant connect request
     socket.on('instant-connect-request', async (data: { mentorId: string; consultationId: string }) => {
+      const scheduleExpiry = (consultationId: string): void => {
+        const existing = INSTANT_EXPIRY_TIMERS.get(consultationId);
+        if (existing) clearTimeout(existing);
+        const timer = setTimeout(() => {
+          INSTANT_EXPIRY_TIMERS.delete(consultationId);
+          void (async () => {
+            const expired = await expireInstantRequest(consultationId);
+            if (!expired) return;
+            const memberSocket = primarySocket(expired.memberId);
+            if (memberSocket) {
+              io?.to(memberSocket).emit('instant-connect-declined', {
+                requestId: consultationId,
+                reason: 'expired',
+              });
+            }
+            const mentorSocket = primarySocket(expired.mentorId);
+            if (mentorSocket) {
+              io?.to(mentorSocket).emit('instant-connect-expired', {
+                requestId: consultationId,
+              });
+            }
+          })().catch((error) => {
+            logger.error({ err: error, consultationId }, 'Instant request expiry failed');
+          });
+        }, INSTANT_REQUEST_TTL_MS);
+        timer.unref?.();
+        INSTANT_EXPIRY_TIMERS.set(consultationId, timer);
+      };
       try {
         const mentor = await User.findById(data.mentorId).select('mentorAvailable').lean();
         if (!mentor || mentor.mentorAvailable === false) {
@@ -271,6 +308,7 @@ export function attachSocketServer(server: HttpServer): Server {
 
         logger.info({ userId, mentorId: data.mentorId, requestId, consultationId: data.consultationId }, 'Instant connect request sent');
 
+        scheduleExpiry(data.consultationId);
         socket.emit('instant-connect-sent', { requestId, consultationId: data.consultationId });
       } catch (error) {
         logger.error({ error, userId }, 'Failed to send instant connect request');
@@ -290,6 +328,7 @@ export function attachSocketServer(server: HttpServer): Server {
         // Extract consultation ID from requestId if it was embedded
         // Or lookup the consultation that was just created
         const consultationId = data.requestId.replace('instant-', '');
+        clearInstantExpiry(consultationId);
 
         // Persist the acceptance BEFORE notifying the member, otherwise the
         // member's join races ahead of the DB update and gets a 409
@@ -328,6 +367,7 @@ export function attachSocketServer(server: HttpServer): Server {
       try {
         // Persist the decline (which refunds the member's hold) before notifying.
         const consultationId = data.requestId.replace('instant-', '');
+        clearInstantExpiry(consultationId);
         try {
           await declineConsultationRecord(userId, 'mentor', consultationId);
         } catch (declineError) {

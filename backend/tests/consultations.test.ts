@@ -713,4 +713,41 @@ describe('consultations: lifecycle', () => {
       .set(auth(stranger.token))
       .expect(403);
   });
+
+  it('auto-declines an unanswered instant request exactly once', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Instant expiry probe',
+        scheduledAt: new Date().toISOString(),
+        instant: true,
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id as string;
+
+    const { expireInstantRequest, acceptConsultation } = await import(
+      '../src/services/consultation.service.js'
+    );
+
+    const expired = await expireInstantRequest(id);
+    assert.equal(expired?.memberId, member.userId);
+    assert.equal(expired?.mentorId, mentor.userId);
+
+    // Second expiry is a no-op, and a late accept is rejected.
+    assert.equal(await expireInstantRequest(id), null);
+    await assert.rejects(() => acceptConsultation(mentor.userId, 'mentor', id));
+
+    const fetched = await request(app)
+      .get(`/api/v1/consultations/${id}`)
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(fetched.body.data.consultation.status, 'declined');
+  });
 });

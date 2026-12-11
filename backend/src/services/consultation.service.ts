@@ -465,6 +465,29 @@ export async function cancelConsultation(
   return publicOne(doc, userId);
 }
 
+/** How long an instant-connect request stays open awaiting the mentor. */
+export const INSTANT_REQUEST_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Auto-declines a still-pending instant request once its window passes.
+ * No-op if the mentor already accepted/declined or the member cancelled.
+ * Returns the participant ids when an expiry actually happened.
+ */
+export async function expireInstantRequest(
+  consultationId: string,
+): Promise<{ memberId: string; mentorId: string } | null> {
+  const doc = await Consultation.findById(consultationId);
+  if (!doc || doc.status !== 'pending') return null;
+
+  await refundMember(doc);
+  doc.status = 'declined';
+  doc.declinedAt = new Date();
+  await doc.save();
+  notifyConsultationChanged(doc, 'declined');
+  logger.info({ consultationId }, 'Instant connect request expired (5 min)');
+  return { memberId: String(doc.memberId), mentorId: String(doc.mentorId) };
+}
+
 /* ------------------------------ live billing ------------------------------ */
 
 export interface BillingSnapshot {

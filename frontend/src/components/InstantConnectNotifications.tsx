@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Video, X, Check } from 'lucide-react';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { acceptConsultation, declineConsultation, joinConsultation } from '../lib/consultations';
@@ -14,6 +14,19 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
     declineInstantConnect,
     clearNotification,
   } = usePresenceSocket();
+
+  // 5-minute response window countdown (server auto-declines at zero).
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (instantConnectNotifications.length === 0) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [instantConnectNotifications.length]);
+
+  const remainingFor = (notification: { timestamp: string }): number => {
+    const expiresAt = new Date(notification.timestamp).getTime() + 5 * 60 * 1000;
+    return Math.max(0, Math.floor((expiresAt - now) / 1000));
+  };
 
   const handleAccept = async (notification: any) => {
     try {
@@ -77,10 +90,25 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
               <p className="text-sm text-slate-700 dark:text-slate-300 mt-2 font-medium">
                 Instant consultation request
               </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                {remainingFor(notification) > 0 ? (
+                  <>
+                    Respond within{' '}
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      {Math.floor(remainingFor(notification) / 60)}:
+                      {String(remainingFor(notification) % 60).padStart(2, '0')}
+                    </span>{' '}
+                    or it expires automatically
+                  </>
+                ) : (
+                  'Expired — awaiting cleanup…'
+                )}
+              </p>
               <div className="flex items-center gap-2 mt-3">
                 <button
                   onClick={() => handleAccept(notification)}
-                  className="flex-1 px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium transition-colors flex items-center justify-center gap-1.5"
+                  disabled={remainingFor(notification) === 0}
+                  className="flex-1 px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-medium transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Check className="w-4 h-4" />
                   Accept

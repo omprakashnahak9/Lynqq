@@ -60,7 +60,7 @@ interface UsePresenceSocketReturn {
   instantConnectNotifications: InstantConnectNotification[];
   clearNotification: (requestId: string) => void;
   onInstantConnectAccepted: (callback: (data: { requestId: string; mentorId: string }) => void) => void;
-  onInstantConnectDeclined: (callback: (data: { requestId: string }) => void) => void;
+  onInstantConnectDeclined: (callback: (data: { requestId: string; reason?: string }) => void) => void;
   onConsultationUpdate: (callback: (data: ConsultationUpdateEvent) => void) => void;
   onWithdrawalUpdate: (callback: (data: WithdrawalUpdateEvent) => void) => void;
   onMentorPresenceUpdate: (callback: (data: MentorPresenceEvent) => void) => void;
@@ -74,7 +74,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const [isConnected, setIsConnected] = useState(false);
   const [notifications, setNotifications] = useState<InstantConnectNotification[]>([]);
   const acceptedCallbackRef = useRef<((data: { requestId: string; mentorId: string }) => void) | null>(null);
-  const declinedCallbackRef = useRef<((data: { requestId: string }) => void) | null>(null);
+  const declinedCallbackRef = useRef<((data: { requestId: string; reason?: string }) => void) | null>(null);
   const consultationUpdateCallbackRef = useRef<((data: ConsultationUpdateEvent) => void) | null>(null);
   const withdrawalUpdateCallbackRef = useRef<((data: WithdrawalUpdateEvent) => void) | null>(null);
   const mentorPresenceCallbackRef = useRef<((data: MentorPresenceEvent) => void) | null>(null);
@@ -132,7 +132,16 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     });
 
     socket.on('consultation-updated', (data: ConsultationUpdateEvent) => {
+      // Instant requests resolved elsewhere (REST decline/cancel/expiry) must
+      // also dismiss the mentor's pending card.
+      if (data.type === 'declined' || data.type === 'cancelled') {
+        setNotifications((prev) => prev.filter((n) => n.requestId !== data.consultationId));
+      }
       consultationUpdateCallbackRef.current?.(data);
+    });
+
+    socket.on('instant-connect-expired', (data: { requestId: string }) => {
+      setNotifications((prev) => prev.filter((n) => n.requestId !== data.requestId));
     });
 
     socket.on('withdrawal-updated', (data: WithdrawalUpdateEvent) => {
@@ -166,7 +175,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
       }
     });
 
-    socket.on('instant-connect-declined', (data: { requestId: string }) => {
+    socket.on('instant-connect-declined', (data: { requestId: string; reason?: string }) => {
       console.log('❌ Mentor declined instant connect:', data);
       if (declinedCallbackRef.current) {
         declinedCallbackRef.current(data);
@@ -229,7 +238,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     acceptedCallbackRef.current = callback;
   };
 
-  const onInstantConnectDeclined = (callback: (data: { requestId: string }) => void) => {
+  const onInstantConnectDeclined = (callback: (data: { requestId: string; reason?: string }) => void) => {
     declinedCallbackRef.current = callback;
   };
 
