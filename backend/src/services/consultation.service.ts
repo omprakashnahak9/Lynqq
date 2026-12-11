@@ -250,6 +250,8 @@ async function assertSlotFree(input: {
   mentorId: string;
   scheduledAt: Date;
   durationMinutes: number;
+  /** Consultation to ignore (itself, when rescheduling). */
+  excludeId?: string;
 }) {
   await expireStalePending(input);
 
@@ -257,6 +259,7 @@ async function assertSlotFree(input: {
   const endsAt = new Date(startsAt.getTime() + input.durationMinutes * 60 * 1000);
 
   const overlap = await Consultation.findOne({
+    ...(input.excludeId ? { _id: { $ne: new Types.ObjectId(input.excludeId) } } : {}),
     $or: [{ mentorId: input.mentorId }, { memberId: input.memberId }],
     status: { $in: ['pending', 'accepted', 'in_progress'] },
     scheduledAt: { $lt: endsAt },
@@ -339,6 +342,7 @@ export async function bookConsultation(
     'Per-minute consultation booked',
   );
   notifyConsultationChanged(consultation, 'created');
+  scheduleSessionReminders(consultation);
   return publicOne(consultation, memberId);
 }
 
@@ -403,6 +407,7 @@ export async function acceptConsultation(
   await doc.save();
   logger.info({ consultationId: id, mentorId: userId }, 'Consultation accepted');
   notifyConsultationChanged(doc, 'accepted');
+  scheduleSessionReminders(doc);
   return publicOne(doc, userId);
 }
 
@@ -488,6 +493,150 @@ export async function expireInstantRequest(
   return { memberId: String(doc.memberId), mentorId: String(doc.mentorId) };
 }
 
+/* --------------------------- scheduled reminders --------------------------- */
+
+export type SessionReminderKind = 'starting-soon' | 'join-window-open';
+
+export interface SessionReminder {
+  kind: SessionReminderKind;
+  consultationId: string;
+  memberId: string;
+  mentorId: string;
+  scheduledAt: string;
+  status: ConsultationStatus;
+}
+
+type SessionReminderListener = (reminder: SessionReminder) => void;
+const sessionReminderListeners = new Set<SessionReminderListener>();
+const REMINDER_TIMERS = new Map<string, ReturnType<typeof setTimeout>[]>();
+
+/** Socket layer subscribes to push reminders to both participants. */
+export function onSessionReminder(listener: SessionReminderListener): () => void {
+  sessionReminderListeners.add(listener);
+  return () => sessionReminderListeners.delete(listener);
+}
+
+function emitSessionReminder(reminder: SessionReminder): void {
+  for (const listener of sessionReminderListeners) {
+    try {
+      listener(reminder);
+    } catch (error) {
+      logger.warn({ err: error }, 'Session reminder listener failed');
+    }
+  }
+}
+
+function clearSessionReminders(consultationId: string): void {
+  const timers = REMINDER_TIMERS.get(consultationId);
+  if (timers) timers.forEach((timer) => clearTimeout(timer));
+  REMINDER_TIMERS.delete(consultationId);
+}
+
+interface ReminderDoc {
+  _id: unknown;
+  scheduledAt: Date;
+  status: ConsultationStatus;
+  memberId: unknown;
+  mentorId: unknown;
+}
+
+/**
+ * (Re)schedules the two pre-session reminders for a pending/accepted booking:
+ * "starting soon" 15 minutes before start, and "join window open" when the
+ * room opens. Firing re-reads the document, so stale timers are harmless.
+ */
+export function scheduleSessionReminders(doc: ReminderDoc): void {
+  const consultationId = String(doc._id);
+  clearSessionReminders(consultationId);
+  if (doc.status !== 'pending' && doc.status !== 'accepted') return;
+
+  const startsAt = new Date(doc.scheduledAt).getTime();
+  const opensAt = startsAt - env.MEETING_JOIN_EARLY_MINUTES * 60 * 1000;
+  const soonAt = startsAt - 15 * 60 * 1000;
+  const now = Date.now();
+  const timers: ReturnType<typeof setTimeout>[] = [];
+
+  const fire = async (kind: SessionReminderKind): Promise<void> => {
+    const fresh = await Consultation.findById(consultationId)
+      .select('scheduledAt status memberId mentorId')
+      .lean<ReminderDoc | null>();
+    if (!fresh || (fresh.status !== 'pending' && fresh.status !== 'accepted')) return;
+    emitSessionReminder({
+      kind,
+      consultationId,
+      memberId: String(fresh.memberId),
+      mentorId: String(fresh.mentorId),
+      scheduledAt: new Date(fresh.scheduledAt).toISOString(),
+      status: fresh.status,
+    });
+  };
+
+  const plan: Array<{ kind: SessionReminderKind; at: number }> = [
+    { kind: 'starting-soon', at: soonAt },
+    { kind: 'join-window-open', at: opensAt },
+  ];
+  for (const { kind, at } of plan) {
+    const delay = at - now;
+    if (delay > 0) {
+      const timer = setTimeout(() => void fire(kind), delay);
+      timer.unref?.();
+      timers.push(timer);
+    } else if (kind === 'join-window-open' && now < startsAt) {
+      // Window already open (e.g. server restarted): remind once, now.
+      void fire(kind);
+    }
+  }
+
+  if (timers.length > 0) REMINDER_TIMERS.set(consultationId, timers);
+}
+
+/** Re-arms reminders for all upcoming bookings (called at server start). */
+export async function scheduleAllSessionReminders(): Promise<void> {
+  const docs = await Consultation.find({
+    status: { $in: ['pending', 'accepted'] },
+    scheduledAt: { $gte: new Date(Date.now() - 60 * 60 * 1000) },
+  })
+    .select('scheduledAt status memberId mentorId')
+    .limit(500)
+    .lean<ReminderDoc[]>();
+  for (const doc of docs) scheduleSessionReminders(doc);
+  logger.info({ count: docs.length }, 'Session reminders scheduled');
+}
+
+/** Moves an upcoming (pending/accepted) session to a new start time. */
+export async function rescheduleConsultation(
+  userId: string,
+  role: UserRole,
+  id: string,
+  scheduledAt: Date,
+): Promise<PublicConsultation> {
+  const doc = await Consultation.findById(id);
+  if (!doc) throw AppError.notFound('Session not found.');
+  assertParticipant(doc, userId, role);
+
+  if (doc.status !== 'pending' && doc.status !== 'accepted') {
+    throw AppError.conflict('Only upcoming sessions can be rescheduled.');
+  }
+  if (scheduledAt.getTime() < Date.now() + 5 * 60 * 1000) {
+    throw AppError.validation('Pick a time at least 5 minutes from now.');
+  }
+
+  await assertSlotFree({
+    memberId: String(doc.memberId),
+    mentorId: String(doc.mentorId),
+    scheduledAt,
+    durationMinutes: doc.durationMinutes || DEFAULT_SLOT_MINUTES,
+    excludeId: id,
+  });
+
+  doc.scheduledAt = scheduledAt;
+  await doc.save();
+  notifyConsultationChanged(doc, 'rescheduled', userId);
+  scheduleSessionReminders(doc);
+  logger.info({ consultationId: id, scheduledAt: scheduledAt.toISOString() }, 'Consultation rescheduled');
+  return publicOne(doc, userId);
+}
+
 /* ------------------------------ live billing ------------------------------ */
 
 export interface BillingSnapshot {
@@ -540,6 +689,7 @@ function emitEnded(consultationId: string, reason: string): void {
 
 export type ConsultationChangeType =
   | 'created'
+  | 'rescheduled'
   | 'accepted'
   | 'declined'
   | 'cancelled'

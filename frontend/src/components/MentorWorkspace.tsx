@@ -387,7 +387,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
   // Presence socket - mentors need to connect to show as online and to
   // receive live consultation updates without refreshing.
-  const { onConsultationUpdate, onWithdrawalUpdate, onPostEngagement, onMessageReceived, onMessagesRead } = usePresenceSocket();
+  const { onConsultationUpdate, onWithdrawalUpdate, onPostEngagement, onMessageReceived, onMessagesRead, onSessionReminder } = usePresenceSocket();
 
   // Mirror the signed-in account into the editable profile form. Only re-run on
   // account changes so in-progress edits are never clobbered.
@@ -1449,6 +1449,18 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     const timer = window.setTimeout(() => setEngagementNotice(''), 4000);
     return () => window.clearTimeout(timer);
   }, [engagementNotice]);
+
+  // Scheduled-session reminders (15 min before / join window opens).
+  useEffect(() => {
+    onSessionReminder(({ kind }) => {
+      setEngagementNotice(
+        kind === 'join-window-open'
+          ? 'A session room is now open — join from Booking Requests.'
+          : 'A booked session starts in 15 minutes.',
+      );
+      void loadRequests({ silent: true });
+    });
+  }, [loadRequests, onSessionReminder]);
 
   useEffect(() => {
     if (!messageToast) return;

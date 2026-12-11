@@ -88,6 +88,7 @@ import {
 import {
   bookConsultation,
   cancelConsultation,
+  rescheduleConsultation,
   consultationStatusLabel,
   fetchRecordingBlob,
   formatSessionTime,
@@ -207,6 +208,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [engagementNotice, setEngagementNotice] = useState('');
   const [instantWaiting, setInstantWaiting] = useState<{ mentorName: string; consultationId: string } | null>(null);
   const [sessionNotice, setSessionNotice] = useState('');
+  const [sessionReminder, setSessionReminder] = useState<{
+    consultationId: string;
+    kind: 'starting-soon' | 'join-window-open';
+    status: string;
+  } | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<Consultation | null>(null);
+  const [rescheduleWhen, setRescheduleWhen] = useState('');
+  const [rescheduleError, setRescheduleError] = useState('');
   const sessionsRef = useRef<Consultation[]>([]);
   const instantWaitingRef = useRef<{ mentorName: string; consultationId: string } | null>(null);
   const [instantSecondsLeft, setInstantSecondsLeft] = useState(300);
@@ -244,7 +253,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     onMentorPresenceUpdate,
     onPostEngagement,
     onMessageReceived,
-    onMessagesRead
+    onMessagesRead,
+    onSessionReminder
   } = usePresenceSocket();
 
   // Profile state
@@ -504,6 +514,49 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     const timer = window.setTimeout(() => setSessionNotice(''), 8000);
     return () => window.clearTimeout(timer);
   }, [sessionNotice]);
+
+  // Scheduled-session reminders: 15 min before start, and when the join
+  // window opens. The latter carries a Join action when already accepted.
+  useEffect(() => {
+    onSessionReminder(({ consultationId, kind, status }) => {
+      setSessionReminder({ consultationId, kind, status });
+      void loadSessions({ silent: true });
+    });
+  }, [loadSessions, onSessionReminder]);
+
+  useEffect(() => {
+    if (!sessionReminder) return;
+    const timer = window.setTimeout(() => setSessionReminder(null), 30000);
+    return () => window.clearTimeout(timer);
+  }, [sessionReminder]);
+
+  const handleJoinReminderSession = async (consultationId: string) => {
+    setSessionReminder(null);
+    try {
+      const joinData = await joinConsultation(consultationId);
+      setMeetingConsultation(joinData.consultation);
+    } catch (error: unknown) {
+      setSessionNotice(
+        error instanceof Error ? error.message : 'Could not join the session yet.',
+      );
+      void loadSessions({ silent: true });
+    }
+  };
+
+  const handleConfirmReschedule = async () => {
+    if (!rescheduleTarget || !rescheduleWhen) return;
+    setRescheduleError('');
+    try {
+      const updated = await rescheduleConsultation(rescheduleTarget.id, new Date(rescheduleWhen));
+      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setRescheduleTarget(null);
+      setSessionNotice('Session rescheduled.');
+    } catch (error: unknown) {
+      setRescheduleError(
+        error instanceof Error ? error.message : 'Could not reschedule this session.',
+      );
+    }
+  };
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;
@@ -2668,14 +2721,28 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                               </button>
                             )}
                             {canCancel && (
-                              <button
-                                type="button"
-                                onClick={() => void handleCancelSession(session)}
-                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-500/30 px-4 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
-                              >
-                                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                Cancel
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRescheduleTarget(session);
+                                    setRescheduleWhen('');
+                                    setRescheduleError('');
+                                  }}
+                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#0A131A]/30 dark:border-white/15 px-4 text-xs font-semibold text-[#0A131A] dark:text-white hover:bg-[#0A131A]/5 dark:hover:bg-white/5 cursor-pointer"
+                                >
+                                  <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Reschedule
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCancelSession(session)}
+                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-500/30 px-4 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
+                                >
+                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Cancel
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"
@@ -4042,8 +4109,39 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       )}
 
       {/* Session + message toasts (always mounted, every tab) */}
-      {(sessionNotice || messageToast) && (
+      {(sessionNotice || messageToast || sessionReminder) && (
         <div className="fixed inset-x-4 bottom-24 z-[90] mx-auto flex w-full max-w-md flex-col gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:mx-0 sm:w-80">
+          {sessionReminder && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-[#0070FF]/50 bg-[#0A131A] px-4 py-3 text-xs font-medium text-white shadow-xl"
+            >
+              <span>
+                {sessionReminder.kind === 'join-window-open'
+                  ? sessionReminder.status === 'accepted'
+                    ? 'Your session room is open — join now.'
+                    : 'Your session is starting soon; the mentor has not accepted yet.'
+                  : 'Your session starts in 15 minutes.'}
+              </span>
+              {sessionReminder.kind === 'join-window-open' && sessionReminder.status === 'accepted' && (
+                <button
+                  type="button"
+                  onClick={() => void handleJoinReminderSession(sessionReminder.consultationId)}
+                  className="shrink-0 rounded-full bg-[#0070FF] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                >
+                  Join
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss reminder"
+                onClick={() => setSessionReminder(null)}
+                className="shrink-0 cursor-pointer opacity-70 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           {sessionNotice && (
             <div
               role="alert"
@@ -4074,6 +4172,57 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               <span className="mt-0.5 block truncate text-white/70">{messageToast.text}</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* Reschedule session modal */}
+      {rescheduleTarget && (
+        <div
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reschedule session"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-6 shadow-xl">
+            <h2 className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
+              Reschedule session
+            </h2>
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 line-clamp-2">
+              {rescheduleTarget.topic}
+            </p>
+            <label htmlFor="reschedule-when" className="mt-4 block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
+              New date &amp; time
+            </label>
+            <input
+              id="reschedule-when"
+              type="datetime-local"
+              value={rescheduleWhen}
+              onChange={(e) => setRescheduleWhen(e.target.value)}
+              className="w-full min-h-[44px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF] tabular-nums"
+            />
+            {rescheduleError && (
+              <p role="alert" className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-300">
+                {rescheduleError}
+              </p>
+            )}
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setRescheduleTarget(null)}
+                className="flex-1 min-h-[44px] rounded-full border border-[#0A131A]/30 dark:border-slate-700 text-sm font-semibold text-[#0A131A] dark:text-white cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={!rescheduleWhen}
+                onClick={() => void handleConfirmReschedule()}
+                className="flex-1 min-h-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-sm font-semibold text-[#0A131A] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Confirm new time
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

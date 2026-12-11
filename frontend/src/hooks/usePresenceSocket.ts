@@ -53,6 +53,13 @@ export interface MessagesReadEvent {
   readerId: string;
 }
 
+export interface SessionReminderEvent {
+  consultationId: string;
+  kind: 'starting-soon' | 'join-window-open';
+  scheduledAt: string;
+  status: string;
+}
+
 interface UsePresenceSocketReturn {
   isConnected: boolean;
   sendInstantConnectRequest: (mentorId: string, topic: string) => void;
@@ -68,6 +75,7 @@ interface UsePresenceSocketReturn {
   onPostEngagement: (callback: (data: PostEngagementEvent) => void) => void;
   onMessageReceived: (callback: (data: MessageReceivedEvent) => void) => void;
   onMessagesRead: (callback: (data: MessagesReadEvent) => void) => void;
+  onSessionReminder: (callback: (data: SessionReminderEvent) => void) => void;
 }
 
 export function usePresenceSocket(): UsePresenceSocketReturn {
@@ -82,6 +90,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const postEngagementCallbackRef = useRef<((data: PostEngagementEvent) => void) | null>(null);
   const messageReceivedCallbackRef = useRef<((data: MessageReceivedEvent) => void) | null>(null);
   const messagesReadCallbackRef = useRef<((data: MessagesReadEvent) => void) | null>(null);
+  const sessionReminderCallbackRef = useRef<((data: SessionReminderEvent) => void) | null>(null);
   const pendingInstantRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -164,6 +173,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     socket.on('messages-read', (data: MessagesReadEvent) => {
       messagesReadCallbackRef.current?.(data);
+    });
+
+    socket.on('session-reminder', (data: SessionReminderEvent) => {
+      sessionReminderCallbackRef.current?.(data);
     });
 
     socket.on('instant-connect-sent', (data: { requestId: string }) => {
@@ -272,6 +285,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     messagesReadCallbackRef.current = callback;
   };
 
+  const onSessionReminder = (callback: (data: SessionReminderEvent) => void) => {
+    sessionReminderCallbackRef.current = callback;
+  };
+
   return {
     isConnected,
     sendInstantConnectRequest,
@@ -287,5 +304,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     onPostEngagement,
     onMessageReceived,
     onMessagesRead,
+    onSessionReminder,
   };
 }

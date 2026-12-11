@@ -16,6 +16,7 @@ import {
   getConsultation,
   joinConsultation,
   listConsultations,
+  rescheduleConsultation,
   type PublicConsultation,
 } from '../services/consultation.service.js';
 import { verifyMediaToken } from '../services/meeting.service.js';
@@ -89,6 +90,17 @@ export async function end(req: Request, res: Response): Promise<void> {
     reason,
   );
   endMeetingRoom(consultation.id, consultation.status);
+  sendData(res, { consultation });
+}
+
+export async function reschedule(req: Request, res: Response): Promise<void> {
+  const { scheduledAt } = req.body as { scheduledAt: Date };
+  const consultation = await rescheduleConsultation(
+    req.auth!.userId,
+    req.auth!.role,
+    String(req.params.id ?? ''),
+    scheduledAt,
+  );
   sendData(res, { consultation });
 }
 

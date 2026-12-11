@@ -352,53 +352,26 @@ export function BookConsultationModal({
               </div>
 
               <div>
-                <label className={`block text-sm font-medium mb-2 ${errors.scheduledAt ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-300'}`}>
-                  Choose a time slot{errors.scheduledAt ? ' — pick a time at least 5 minutes from now' : ''}
+                <label htmlFor="scheduled-slot-input" className={`block text-sm font-medium mb-2 ${errors.scheduledAt ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-300'}`}>
+                  Choose a date &amp; time{errors.scheduledAt ? ' — pick a time at least 5 minutes from now' : ''}
                 </label>
-                <div className="space-y-2 max-h-64 overflow-y-auto">
-                  {mentor.availabilitySlots.length === 0 ? (
-                    <p className="text-sm text-slate-500 dark:text-slate-400 p-4 text-center border border-dashed border-slate-300 dark:border-slate-700 rounded-lg">
-                      No availability slots set. Try instant connect instead!
-                    </p>
-                  ) : (
-                    mentor.availabilitySlots.map((slot) => {
-                      const slotDate = new Date(slot);
-                      const isSelected = selectedSlot === slot;
-                      const isPast = slotDate < new Date();
-
-                      return (
-                        <button
-                          key={slot}
-                          onClick={() => setSelectedSlot(slot)}
-                          disabled={isPast || isLoading}
-                          className={`w-full px-4 py-3 rounded-lg border-2 text-left transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${isSelected
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                            : 'border-slate-300 dark:border-slate-600 hover:border-blue-500'
-                            }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <Clock className="w-5 h-5 text-slate-400" />
-                            <div>
-                              <p className="font-medium text-slate-900 dark:text-white">
-                                {slotDate.toLocaleDateString('en-US', {
-                                  weekday: 'short',
-                                  month: 'short',
-                                  day: 'numeric',
-                                })}
-                              </p>
-                              <p className="text-sm text-slate-600 dark:text-slate-400">
-                                {slotDate.toLocaleTimeString('en-US', {
-                                  hour: 'numeric',
-                                  minute: '2-digit',
-                                })}
-                              </p>
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
+                <input
+                  id="scheduled-slot-input"
+                  type="datetime-local"
+                  value={selectedSlot}
+                  onChange={(e) => setSelectedSlot(e.target.value)}
+                  min={new Date(Date.now() + 5 * 60 * 1000 - new Date().getTimezoneOffset() * 60000)
+                    .toISOString()
+                    .slice(0, 16)}
+                  disabled={isLoading}
+                  className={`w-full px-4 py-3 rounded-lg border bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 tabular-nums ${errors.scheduledAt ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
+                />
+                <p className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  {mentor.availabilitySlots.length > 0
+                    ? `${mentor.name} is usually available: ${mentor.availabilitySlots.join(' · ')}. The room opens 10 minutes early.`
+                    : 'The room opens 10 minutes before the scheduled time.'}
+                </p>
               </div>
 
               <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">

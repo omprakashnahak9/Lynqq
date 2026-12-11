@@ -136,6 +136,14 @@ export async function completeConsultation(id: string): Promise<Consultation> {
   return result.consultation;
 }
 
+/** Moves an upcoming (pending/accepted) session to a new start time. */
+export async function rescheduleConsultation(id: string, scheduledAt: Date): Promise<Consultation> {
+  const result = await api.post<{ consultation: Consultation }>(`/consultations/${id}/reschedule`, {
+    scheduledAt: scheduledAt.toISOString(),
+  });
+  return result.consultation;
+}
+
 /** Ends a live session for both participants and settles the metered charge. */
 export async function endConsultation(id: string, reason?: string): Promise<Consultation> {
   const result = await api.post<{ consultation: Consultation }>(`/consultations/${id}/end`, {

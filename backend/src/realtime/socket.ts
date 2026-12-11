@@ -14,6 +14,8 @@ import {
   onBillingEnded,
   onBillingUpdate,
   onConsultationChanged,
+  onSessionReminder,
+  scheduleAllSessionReminders,
 } from '../services/consultation.service.js';
 import { onWithdrawalChanged } from '../services/withdrawal.service.js';
 import { onPostEngagement } from '../services/post.service.js';
@@ -440,6 +442,22 @@ export function attachSocketServer(server: HttpServer): Server {
       io?.of('/').to([...ADMIN_SOCKETS]).emit('withdrawal-updated', payload);
     }
     notifyUser(change.mentorId, 'withdrawal-updated', payload);
+  });
+
+  // Scheduled-session reminders: "starting soon" (15 min before) and
+  // "join window open" go to both participants.
+  onSessionReminder((reminder) => {
+    const payload = {
+      consultationId: reminder.consultationId,
+      kind: reminder.kind,
+      scheduledAt: reminder.scheduledAt,
+      status: reminder.status,
+    };
+    notifyUser(reminder.memberId, 'session-reminder', payload);
+    notifyUser(reminder.mentorId, 'session-reminder', payload);
+  });
+  void scheduleAllSessionReminders().catch((error) => {
+    logger.error({ err: error }, 'Failed to schedule session reminders at startup');
   });
 
   // Post engagement: notify the author when someone likes/comments/shares

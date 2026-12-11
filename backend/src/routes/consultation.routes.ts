@@ -13,6 +13,7 @@ import {
   createConsultationSchema,
   listConsultationsSchema,
   recordingUploadSchema,
+  rescheduleConsultationSchema,
 } from '../validators/consultation.validators.js';
 
 export const consultationRouter = Router();
@@ -83,6 +84,15 @@ consultationRouter.post(
   consultationLimiter,
   validate({ params: consultationIdSchema, body: cancelConsultationSchema }),
   asyncHandler(consultationController.end),
+);
+
+consultationRouter.post(
+  '/:id/reschedule',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema, body: rescheduleConsultationSchema }),
+  asyncHandler(consultationController.reschedule),
 );
 
 consultationRouter.post(

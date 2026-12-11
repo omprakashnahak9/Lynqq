@@ -750,4 +750,54 @@ describe('consultations: lifecycle', () => {
       .expect(200);
     assert.equal(fetched.body.data.consultation.status, 'declined');
   });
+
+  it('reschedules an upcoming session and rejects clashing times', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Reschedule probe',
+        scheduledAt: scheduledAt(60),
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id as string;
+
+    const moved = await request(app)
+      .post(`/api/v1/consultations/${id}/reschedule`)
+      .set(auth(member.token))
+      .send({ scheduledAt: scheduledAt(180) })
+      .expect(200);
+    assert.ok(
+      Math.abs(
+        new Date(moved.body.data.consultation.scheduledAt).getTime() -
+          new Date(scheduledAt(180)).getTime(),
+      ) < 2000,
+    );
+
+    // A second booking at the new time now clashes for the same member.
+    const other = await signup();
+    await fundWallet(other.userId);
+    await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(other.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Clashing probe',
+        scheduledAt: scheduledAt(180),
+      })
+      .expect(409);
+
+    // Rescheduling into the past is invalid.
+    await request(app)
+      .post(`/api/v1/consultations/${id}/reschedule`)
+      .set(auth(member.token))
+      .send({ scheduledAt: new Date(Date.now() + 60 * 1000).toISOString() })
+      .expect(422);
+  });
 });
