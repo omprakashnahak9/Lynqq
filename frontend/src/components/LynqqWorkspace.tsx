@@ -206,6 +206,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [editCommentDraft, setEditCommentDraft] = useState('');
   const [engagementNotice, setEngagementNotice] = useState('');
   const [instantWaiting, setInstantWaiting] = useState<{ mentorName: string; consultationId: string } | null>(null);
+  const instantWaitingRef = useRef<{ mentorName: string; consultationId: string } | null>(null);
   const [instantSecondsLeft, setInstantSecondsLeft] = useState(300);
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(new Set());
 
@@ -390,10 +391,20 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     void loadWallet();
   }, [loadWallet]);
 
+  // Clears the waiting loader exactly once (decline can arrive via both the
+  // instant-connect event and consultation-updated — never alert twice).
+  const clearInstantWaiting = useCallback((consultationId?: string): boolean => {
+    if (consultationId && instantWaitingRef.current?.consultationId !== consultationId) return false;
+    if (!instantWaitingRef.current && !consultationId) return false;
+    instantWaitingRef.current = null;
+    setInstantWaiting(null);
+    return true;
+  }, []);
+
   // Setup instant connect handlers
   useEffect(() => {
     onInstantConnectAccepted(async (data) => {
-      setInstantWaiting(null);
+      clearInstantWaiting(data.requestId);
       try {
         // Mentor accepted! Join the consultation. Retry briefly on 409 in
         // case we beat the acceptance write by a moment.
@@ -415,14 +426,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     });
 
     onInstantConnectDeclined((data) => {
-      setInstantWaiting(null);
+      if (!clearInstantWaiting(data.requestId)) return;
       alert(
         data.reason === 'expired'
           ? 'The mentor did not respond within 5 minutes, so your instant request expired. Please try again later.'
-          : 'The mentor is currently unavailable. Please try scheduling for later or choose another mentor.',
+          : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
       );
     });
-  }, [onInstantConnectAccepted, onInstantConnectDeclined]);
+  }, [clearInstantWaiting, onInstantConnectAccepted, onInstantConnectDeclined]);
 
   // Instant-connect waiting countdown (server auto-declines at zero).
   useEffect(() => {
@@ -437,7 +448,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const handleCancelInstantWaiting = async () => {
     if (!instantWaiting) return;
     const consultationId = instantWaiting.consultationId;
-    setInstantWaiting(null);
+    clearInstantWaiting(consultationId);
     try {
       await cancelConsultation(consultationId);
       void loadSessions({ silent: true });
@@ -450,11 +461,25 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   // member (accepted, ended, recording ready, summary done, ...), refresh
   // sessions and wallet immediately instead of waiting for a page reload.
   useEffect(() => {
-    onConsultationUpdate(() => {
+    onConsultationUpdate((data) => {
+      // Mentors can also decline/cancel from the requests list (REST), which
+      // arrives here rather than as an instant-connect event — the waiting
+      // loader must not stay stuck in that case.
+      if (data.type === 'accepted') {
+        clearInstantWaiting(data.consultationId);
+      } else if (data.type === 'declined' || data.type === 'cancelled') {
+        if (clearInstantWaiting(data.consultationId)) {
+          alert(
+            data.type === 'cancelled'
+              ? 'Your instant request was cancelled.'
+              : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
+          );
+        }
+      }
       void loadSessions({ silent: true });
       void loadWallet({ silent: true });
     });
-  }, [loadSessions, loadWallet, onConsultationUpdate]);
+  }, [clearInstantWaiting, loadSessions, loadWallet, onConsultationUpdate]);
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;
@@ -3997,7 +4022,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             void loadSessions();
           }}
           onInstantConnect={(consultationId) => {
-            setInstantWaiting({ mentorName: bookingMentor.name, consultationId });
+            const waiting = { mentorName: bookingMentor.name, consultationId };
+            instantWaitingRef.current = waiting;
+            setInstantWaiting(waiting);
             sendInstantConnectRequest(bookingMentor.id, consultationId);
           }}
         />
