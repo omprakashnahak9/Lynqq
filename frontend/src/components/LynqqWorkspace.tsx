@@ -423,16 +423,18 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         if (joinData) setMeetingConsultation(joinData.consultation);
       } catch (error) {
         console.error('Failed to join consultation:', error);
-        alert('Failed to join meeting. Please try again.');
+        setSessionNotice('Failed to join meeting. Please try again.');
       }
     });
 
     onInstantConnectDeclined((data) => {
       if (!clearInstantWaiting(data.requestId)) return;
-      alert(
+      setSessionNotice(
         data.reason === 'expired'
           ? 'The mentor did not respond within 5 minutes, so your instant request expired. Please try again later.'
-          : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
+          : data.reason === 'error'
+            ? 'The mentor is not online right now. Please try again later or choose another mentor.'
+            : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
       );
     });
   }, [clearInstantWaiting, onInstantConnectAccepted, onInstantConnectDeclined]);
@@ -476,7 +478,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       } else if (data.type === 'declined' || data.type === 'cancelled') {
         const wasWaiting = clearInstantWaiting(data.consultationId);
         if (wasWaiting) {
-          alert(
+          setSessionNotice(
             data.type === 'cancelled'
               ? 'Your instant request was cancelled.'
               : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
@@ -1611,37 +1613,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   </div>
                 )}
 
-                {sessionNotice && (
-                  <div
-                    role="alert"
-                    className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-200"
-                  >
-                    <span>{sessionNotice}</span>
-                    <button
-                      type="button"
-                      aria-label="Dismiss"
-                      onClick={() => setSessionNotice('')}
-                      className="shrink-0 cursor-pointer opacity-70 hover:opacity-100"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                )}
 
-                {messageToast && (
-                  <button
-                    type="button"
-                    role="status"
-                    onClick={() => {
-                      setMessageToast(null);
-                      openDirectMessage(messageToast.expertId);
-                    }}
-                    className="fixed inset-x-4 bottom-24 z-[90] mx-auto max-w-md rounded-2xl border border-[#0070FF]/40 bg-[#0A131A] px-4 py-3 text-left text-xs font-medium text-white shadow-xl cursor-pointer sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-80"
-                  >
-                    <span className="block font-semibold">New message</span>
-                    <span className="mt-0.5 block truncate text-white/70">{messageToast.text}</span>
-                  </button>
-                )}
 
                 {feedStatus === 'loading' && posts.length === 0 && (
                   <div className="rounded-3xl border border-[#0A131A]/15 dark:border-slate-800 bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
@@ -4057,7 +4029,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
           onClose={() => setBookingMentor(null)}
           onBooked={(consultationId) => {
             setBookingMentor(null);
-            alert('Consultation booked successfully! Check your sessions tab.');
+            setSessionNotice('Consultation booked successfully! Check your sessions tab.');
             void loadSessions();
           }}
           onInstantConnect={(consultationId) => {
@@ -4067,6 +4039,42 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             sendInstantConnectRequest(bookingMentor.id, consultationId);
           }}
         />
+      )}
+
+      {/* Session + message toasts (always mounted, every tab) */}
+      {(sessionNotice || messageToast) && (
+        <div className="fixed inset-x-4 bottom-24 z-[90] mx-auto flex w-full max-w-md flex-col gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:mx-0 sm:w-80">
+          {sessionNotice && (
+            <div
+              role="alert"
+              className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/50 bg-[#0A131A] px-4 py-3 text-xs font-medium text-amber-100 shadow-xl"
+            >
+              <span>{sessionNotice}</span>
+              <button
+                type="button"
+                aria-label="Dismiss"
+                onClick={() => setSessionNotice('')}
+                className="shrink-0 cursor-pointer opacity-70 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          {messageToast && (
+            <button
+              type="button"
+              role="status"
+              onClick={() => {
+                setMessageToast(null);
+                openDirectMessage(messageToast.expertId);
+              }}
+              className="w-full rounded-2xl border border-[#0070FF]/40 bg-[#0A131A] px-4 py-3 text-left text-xs font-medium text-white shadow-xl cursor-pointer"
+            >
+              <span className="block font-semibold">New message</span>
+              <span className="mt-0.5 block truncate text-white/70">{messageToast.text}</span>
+            </button>
+          )}
+        </div>
       )}
 
       {/* Instant Connect waiting loader (mentor has 5 minutes to respond) */}

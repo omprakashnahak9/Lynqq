@@ -82,6 +82,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const postEngagementCallbackRef = useRef<((data: PostEngagementEvent) => void) | null>(null);
   const messageReceivedCallbackRef = useRef<((data: MessageReceivedEvent) => void) | null>(null);
   const messagesReadCallbackRef = useRef<((data: MessagesReadEvent) => void) | null>(null);
+  const pendingInstantRef = useRef<string | null>(null);
 
   useEffect(() => {
     let stopped = false;
@@ -185,7 +186,9 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     socket.on('instant-connect-error', (data: { message: string }) => {
       console.error('❌ Instant connect error:', data.message);
-      alert(data.message);
+      // Resolve any pending instant-connect waiting state in the UI instead
+      // of blocking on a native alert().
+      declinedCallbackRef.current?.({ requestId: pendingInstantRef.current ?? '', reason: 'error' });
     });
 
     };
@@ -208,8 +211,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const sendInstantConnectRequest = (mentorId: string, consultationId: string) => {
     if (!socketRef.current?.connected) {
       console.error('Socket not connected');
+      declinedCallbackRef.current?.({ requestId: consultationId, reason: 'error' });
       return;
     }
+    pendingInstantRef.current = consultationId;
     socketRef.current.emit('instant-connect-request', { mentorId, consultationId });
   };
 

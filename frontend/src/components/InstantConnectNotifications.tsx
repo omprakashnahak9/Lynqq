@@ -28,7 +28,10 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
     return Math.max(0, Math.floor((expiresAt - now) / 1000));
   };
 
+  const [acceptError, setAcceptError] = useState('');
+
   const handleAccept = async (notification: any) => {
+    setAcceptError('');
     try {
       const consultationId = notification.consultationId;
 
@@ -47,7 +50,7 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
       clearNotification(notification.requestId);
     } catch (error) {
       console.error('Failed to accept instant connect:', error);
-      alert('Failed to start meeting. Please try again.');
+      setAcceptError('Failed to start meeting. Please try again.');
     }
   };
 
@@ -104,6 +107,11 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
                   'Expired — awaiting cleanup…'
                 )}
               </p>
+              {acceptError && (
+                <p role="alert" className="mt-2 text-xs font-medium text-rose-500">
+                  {acceptError}
+                </p>
+              )}
               <div className="flex items-center gap-2 mt-3">
                 <button
                   onClick={() => handleAccept(notification)}
