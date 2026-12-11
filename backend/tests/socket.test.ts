@@ -301,4 +301,49 @@ describe('meeting sockets', () => {
 
     mentorPresence.disconnect();
   });
+
+  it('delivers chat messages and read receipts over presence sockets', async () => {
+    const identities = await seedConsultation();
+    const { getOrCreateConversation, sendMessage, markConversationRead } = await import(
+      '../src/services/messaging.service.js'
+    );
+
+    const memberPresence = io(baseUrl, {
+      auth: { token: identities.memberToken },
+      transports: ['websocket'],
+      reconnection: false,
+    });
+    const mentorPresence = io(baseUrl, {
+      auth: { token: identities.mentorToken },
+      transports: ['websocket'],
+      reconnection: false,
+    });
+    await Promise.all([waitForConnect(memberPresence), waitForConnect(mentorPresence)]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const conversation = await getOrCreateConversation(identities.memberId, identities.mentorId);
+    const conversationId = String(conversation._id);
+
+    const mentorReceived = waitForEvent<{ conversationId: string; message: { body: string } }>(
+      mentorPresence,
+      'message-received',
+      (payload) => payload.conversationId === conversationId,
+    );
+    const sent = await sendMessage(conversationId, identities.memberId, 'Realtime hello');
+    const delivered = await mentorReceived;
+    assert.equal(delivered.message.body, 'Realtime hello');
+    assert.equal(delivered.message.id, sent.id);
+
+    const memberRead = waitForEvent<{ conversationId: string; readerId: string }>(
+      memberPresence,
+      'messages-read',
+      (payload) => payload.conversationId === conversationId,
+    );
+    await markConversationRead(conversationId, identities.mentorId);
+    const receipt = await memberRead;
+    assert.equal(receipt.readerId, identities.mentorId);
+
+    memberPresence.disconnect();
+    mentorPresence.disconnect();
+  });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { getAccessToken, socketBaseUrl } from '../lib/api';
+import { getAccessToken, onSessionRefreshed, socketBaseUrl } from '../lib/api';
 
 interface InstantConnectNotification {
   requestId: string;
@@ -83,24 +83,25 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const messagesReadCallbackRef = useRef<((data: MessagesReadEvent) => void) | null>(null);
 
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) {
-      console.log('❌ No access token - cannot connect presence socket');
-      return;
-    }
+    let stopped = false;
 
-    console.log('🔌 Connecting to presence socket...');
+    // The access token lives in memory only: after a page reload it does not
+    // exist until the boot-time refresh completes. Never give up permanently
+    // for a missing token (that silently killed all realtime after reloads) —
+    // retry until one appears, and again on every session refresh. The auth
+    // callback also re-reads the current token on every reconnect attempt.
+    const connect = () => {
+      if (stopped || socketRef.current) return;
+      const token = getAccessToken();
+      if (!token) return;
 
-    // Connect to main namespace for presence. The auth callback re-reads the
-    // current access token on every (re)connect, so a refreshed token keeps
-    // live updates flowing without a page reload.
-    const socket = io(socketBaseUrl(), {
-      auth: (callback) => callback({ token: getAccessToken() ?? token }),
-      withCredentials: true,
-      transports: ['websocket', 'polling'],
-    });
+      const socket = io(socketBaseUrl(), {
+        auth: (callback) => callback({ token: getAccessToken() ?? token }),
+        withCredentials: true,
+        transports: ['websocket', 'polling'],
+      });
 
-    socketRef.current = socket;
+      socketRef.current = socket;
 
     socket.on('connect', () => {
       console.log('✅ Presence socket connected! Socket ID:', socket.id);
@@ -177,8 +178,20 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
       alert(data.message);
     });
 
+    };
+
+    connect();
+    const retryTimer = window.setInterval(() => {
+      if (!socketRef.current?.connected) connect();
+    }, 1500);
+    const unsubscribe = onSessionRefreshed(() => connect());
+
     return () => {
-      socket.disconnect();
+      stopped = true;
+      window.clearInterval(retryTimer);
+      unsubscribe();
+      socketRef.current?.disconnect();
+      socketRef.current = null;
     };
   }, []);
 
