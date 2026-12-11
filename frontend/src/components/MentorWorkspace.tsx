@@ -1082,7 +1082,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             ? prev.map((t) => (t.clientId === clientId ? { ...t, messages: mapped } : t))
             : prev;
         });
-        void markConversationRead(conversation.id).catch(() => undefined);
+        void markConversationRead(conversation.id)
+          .then(() => loadConversations())
+          .catch(() => undefined);
         return conversation.id;
       } catch {
         return conversationIdsRef.current[clientId] ?? null;
@@ -1110,7 +1112,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         const inActiveChat =
           activeClientIdRef.current === clientId && document.visibilityState === 'visible';
         if (!isOwnMessage && inActiveChat) {
-          void markConversationRead(conversationId).catch(() => undefined);
+          void markConversationRead(conversationId)
+            .then(() => loadConversations())
+            .catch(() => undefined);
         } else if (!isOwnMessage) {
           setUnreadMessageCount((prev) => prev + 1);
           setMessageToast((prev) => {

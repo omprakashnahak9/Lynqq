@@ -1169,7 +1169,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             ? prev.map((t) => (t.expertId === expertId ? { ...t, messages: mapped } : t))
             : [...prev, { expertId, messages: mapped }];
         });
-        void markConversationRead(conversation.id).catch(() => undefined);
+        void markConversationRead(conversation.id)
+          .then(() => loadConversations())
+          .catch(() => undefined);
         return conversation.id;
       } catch {
         return conversationIdsRef.current[expertId] ?? null;
@@ -1202,7 +1204,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         const inActiveChat =
           activeThreadExpertIdRef.current === expertId && document.visibilityState === 'visible';
         if (!isOwnMessage && inActiveChat) {
-          void markConversationRead(conversationId).catch(() => undefined);
+          void markConversationRead(conversationId)
+            .then(() => loadConversations())
+            .catch(() => undefined);
         } else if (!isOwnMessage) {
           setUnreadMessageCount((prev) => prev + 1);
           setMessageToast({ expertId, text: message.body });
