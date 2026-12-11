@@ -14,6 +14,7 @@ import {
   updateApplicationRateSchema,
 } from '../validators/application.validators.js';
 import { broadcastMentorPresence } from '../realtime/socket.js';
+import { notifyMentorFree } from '../services/notify.service.js';
 import { sendData, sendNoContent } from '../utils/http.js';
 
 function uploadedFiles(req: Request): ApplicationFiles {
@@ -54,6 +55,9 @@ export async function updateAvailability(req: Request, res: Response): Promise<v
   const { online } = mentorAvailabilitySchema.parse(req.body);
   const result = await setMentorAvailability(req.auth!.userId, online);
   broadcastMentorPresence(req.auth!.userId, result.isOnline);
+  if (online) {
+    void notifyMentorFree(req.auth!.userId).catch(() => undefined);
+  }
   sendData(res, result);
 }
 

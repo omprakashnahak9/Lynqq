@@ -27,7 +27,12 @@ export interface WithdrawalUpdateEvent {
 
 export interface MentorPresenceEvent {
   mentorId: string;
-  isOnline: boolean;
+  isOnline?: boolean;
+  isInMeeting?: boolean;
+}
+
+export interface MentorAvailableEvent {
+  mentorId: string;
 }
 
 export interface PostEngagementEvent {
@@ -76,6 +81,7 @@ interface UsePresenceSocketReturn {
   onMessageReceived: (callback: (data: MessageReceivedEvent) => void) => void;
   onMessagesRead: (callback: (data: MessagesReadEvent) => void) => void;
   onSessionReminder: (callback: (data: SessionReminderEvent) => void) => void;
+  onMentorAvailable: (callback: (data: MentorAvailableEvent) => void) => void;
 }
 
 export function usePresenceSocket(): UsePresenceSocketReturn {
@@ -91,6 +97,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
   const messageReceivedCallbackRef = useRef<((data: MessageReceivedEvent) => void) | null>(null);
   const messagesReadCallbackRef = useRef<((data: MessagesReadEvent) => void) | null>(null);
   const sessionReminderCallbackRef = useRef<((data: SessionReminderEvent) => void) | null>(null);
+  const mentorAvailableCallbackRef = useRef<((data: MentorAvailableEvent) => void) | null>(null);
   const pendingInstantRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -177,6 +184,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     socket.on('session-reminder', (data: SessionReminderEvent) => {
       sessionReminderCallbackRef.current?.(data);
+    });
+
+    socket.on('mentor-available', (data: MentorAvailableEvent) => {
+      mentorAvailableCallbackRef.current?.(data);
     });
 
     socket.on('instant-connect-sent', (data: { requestId: string }) => {
@@ -289,6 +300,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     sessionReminderCallbackRef.current = callback;
   };
 
+  const onMentorAvailable = (callback: (data: MentorAvailableEvent) => void) => {
+    mentorAvailableCallbackRef.current = callback;
+  };
+
   return {
     isConnected,
     sendInstantConnectRequest,
@@ -305,5 +320,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     onMessageReceived,
     onMessagesRead,
     onSessionReminder,
+    onMentorAvailable,
   };
 }

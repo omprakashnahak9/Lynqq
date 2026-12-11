@@ -551,6 +551,9 @@ export function scheduleSessionReminders(doc: ReminderDoc): void {
   if (doc.status !== 'pending' && doc.status !== 'accepted') return;
 
   const startsAt = new Date(doc.scheduledAt).getTime();
+  // Instant bookings start immediately; pre-session reminders don't apply
+  // (scheduled bookings always lead by at least 5 minutes).
+  if (startsAt - Date.now() < 5 * 60 * 1000) return;
   const opensAt = startsAt - env.MEETING_JOIN_EARLY_MINUTES * 60 * 1000;
   const soonAt = startsAt - 15 * 60 * 1000;
   const now = Date.now();

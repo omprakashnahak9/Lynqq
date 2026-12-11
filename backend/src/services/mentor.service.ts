@@ -4,6 +4,7 @@ import {
   type ApplicationSector,
 } from '../models/ProfessionalApplication.js';
 import { User } from '../models/User.js';
+import { Consultation } from '../models/Consultation.js';
 import { effectivePerMinutePaise, paiseToRupees } from '../utils/pricing.js';
 
 const SECTORS: ApplicationSector[] = ['Product & AI', 'Venture', 'Design', 'Growth'];
@@ -54,6 +55,8 @@ export interface PublicMentor {
   postCount: number;
   joinedAt: Date | null;
   isOnline: boolean;
+  /** True while the mentor has a live (in_progress) meeting. */
+  isInMeeting: boolean;
 }
 
 function resolveSector(user: MentorUserSource, application: MentorApplicationSource | undefined) {
@@ -88,6 +91,14 @@ export async function listMentors(): Promise<PublicMentor[]> {
   const applicationsByUser = new Map(
     applications.map((application) => [String(application.userId), application]),
   );
+
+  const busyRows = await Consultation.find({
+    mentorId: { $in: userIds },
+    status: 'in_progress',
+  })
+    .select('mentorId')
+    .lean<{ mentorId: unknown }[]>();
+  const busyMentorIds = new Set(busyRows.map((row) => String(row.mentorId)));
 
   const postCounts = await Post.aggregate<{ _id: unknown; count: number }>([
     { $match: { author: { $in: userIds }, videoPlacement: { $ne: 'profile' } } },
@@ -124,6 +135,7 @@ export async function listMentors(): Promise<PublicMentor[]> {
         postCount: postCountByUser.get(String(user._id)) ?? 0,
         joinedAt: user.createdAt ?? null,
         isOnline: (user.isOnline ?? false) && user.mentorAvailable !== false,
+        isInMeeting: busyMentorIds.has(String(user._id)),
       };
     })
     .sort((a, b) => b.postCount - a.postCount || a.name.localeCompare(b.name));

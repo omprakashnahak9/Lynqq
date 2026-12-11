@@ -30,6 +30,8 @@ export interface Expert {
   expertise: string[];
   availableSlots: string[];
   isOnline?: boolean;
+  /** True while this mentor has a live meeting in progress. */
+  isInMeeting?: boolean;
   photoUrl?: string | null;
 }
 

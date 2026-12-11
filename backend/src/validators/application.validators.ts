@@ -8,7 +8,6 @@ const expertiseSelection = z
 
 const availabilitySelection = z
   .array(z.enum(['Weekday Mornings', 'Weekday Evenings', 'Weekends', 'Flexible Slots']))
-  .min(1, 'Select at least one availability window.')
   .max(4)
   .transform((values) => Array.from(new Set(values)));
 
@@ -59,7 +58,7 @@ export const mentorAvailabilitySchema = z
 export const updateApplicationRateSchema = z
   .object({
     perMinuteRatePaise: z.number().int().min(100).max(100_000),
-    availabilitySlots: z.array(z.enum(['Weekday Mornings', 'Weekday Evenings', 'Weekends', 'Flexible Slots'])).min(1).max(4).optional(),
+    availabilitySlots: z.array(z.enum(['Weekday Mornings', 'Weekday Evenings', 'Weekends', 'Flexible Slots'])).max(4).optional(),
   })
   .strict();
 

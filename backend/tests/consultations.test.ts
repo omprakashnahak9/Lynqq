@@ -800,4 +800,64 @@ describe('consultations: lifecycle', () => {
       .send({ scheduledAt: new Date(Date.now() + 60 * 1000).toISOString() })
       .expect(422);
   });
+
+  it('shows mentors as in-meeting live and notifies waiters when free', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Busy probe',
+        scheduledAt: new Date().toISOString(),
+        instant: true,
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id as string;
+
+    await request(app)
+      .post(`/api/v1/consultations/${id}/accept`)
+      .set(auth(mentor.token))
+      .expect(200);
+    await request(app)
+      .post(`/api/v1/consultations/${id}/join`)
+      .set(auth(member.token))
+      .expect(200);
+
+    const { listMentors } = await import('../src/services/mentor.service.js');
+    const busy = (await listMentors()).find((m) => m.id === mentor.userId);
+    assert.equal(busy?.isInMeeting, true);
+
+    const { notifyMentorFree, onMentorFree, listMyInterests } = await import(
+      '../src/services/notify.service.js'
+    );
+    const watcher = await signup();
+    await request(app)
+      .post(`/api/v1/mentors/${mentor.userId}/notify`)
+      .set(auth(watcher.token))
+      .send({})
+      .expect(201);
+    assert.deepEqual(await listMyInterests(watcher.userId), [mentor.userId]);
+
+    const events: string[] = [];
+    const unsubscribe = onMentorFree(({ mentorId, userIds }) => {
+      if (mentorId === mentor.userId) events.push(...userIds);
+    });
+    await notifyMentorFree(mentor.userId);
+    unsubscribe();
+    assert.deepEqual(events, [watcher.userId]);
+    assert.deepEqual(await listMyInterests(watcher.userId), []);
+
+    // Ending the live session clears the busy flag.
+    await request(app)
+      .post(`/api/v1/consultations/${id}/complete`)
+      .set(auth(mentor.token))
+      .expect(200);
+    const free = (await listMentors()).find((m) => m.id === mentor.userId);
+    assert.equal(free?.isInMeeting, false);
+  });
 });

@@ -205,14 +205,6 @@ function consultationToRequest(consultation: Consultation): ClientRequest {
   };
 }
 
-const ALL_SLOTS = [
-  'Tomorrow · 10:00 AM',
-  'Thu · 2:30 PM',
-  'Fri · 11:00 AM',
-  'Mon · 1:30 PM',
-  'Tue · 4:00 PM',
-];
-
 const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
   { id: 'ach', kind: 'bank', label: 'Bank Account (ACH ·••• 4821)', eta: '1–2 business days · Rs 0 fee' },
   { id: 'debit', kind: 'card', label: 'Instant Debit (Visa •••• 9014)', eta: 'Instant transfer · Rs 0 fee' },
@@ -374,7 +366,6 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [rateError, setRateError] = useState('');
   const [availableNow, setAvailableNow] = useState<boolean>(() => user?.mentorAvailable !== false);
   const [availabilityError, setAvailabilityError] = useState('');
-  const [activeSlots, setActiveSlots] = useState<string[]>([]);
 
   const [profileContentFilter, setProfileContentFilter] = useState<MentorContentFilter>('posts');
   const [contentDropdownOpen, setContentDropdownOpen] = useState(false);
@@ -474,7 +465,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
           ? mentorApplication.perMinuteRatePaise / 100
           : Number((mentorApplication.hourlyRate / 60).toFixed(2))),
     );
-    setActiveSlots(mentorApplication.availabilitySlots);
+
     setMentorTitle((current) => current || mentorApplication.roleTitle);
     setMentorCompany((current) => current || mentorApplication.company);
     setMentorBio((current) => current || mentorApplication.pitch);
@@ -830,10 +821,6 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       setRateError('Set a per-minute charge of at least Rs 1.');
       return;
     }
-    if (activeSlots.length === 0) {
-      setRateError('Select at least one booking window.');
-      return;
-    }
     setRateSaving(true);
     setRateError('');
     try {
@@ -841,7 +828,6 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         '/applications/me',
         {
           perMinuteRatePaise: Math.round(perMinuteRate * 100),
-          availabilitySlots: activeSlots,
         },
       );
       setMentorApplication(application);
@@ -1579,12 +1565,6 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     } finally {
       setIsPublishing(false);
     }
-  };
-
-  const toggleSlot = (slot: string) => {
-    setActiveSlots((prev) =>
-      prev.includes(slot) ? prev.filter((s) => s !== slot) : [...prev, slot],
-    );
   };
 
   const handleSaveMentorProfile = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -2927,10 +2907,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 </div>
               )}
 
-              {mentorApplication && mentorApplication.availabilitySlots.length > 0 && (
+              {mentorApplication && (
                 <p className="inline-flex items-start gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>Available: {mentorApplication.availabilitySlots.join(' · ')}</span>
+                  <span>Instant sessions only — toggle Online to accept calls.</span>
                 </p>
               )}
 
@@ -3929,30 +3909,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               </p>
             </div>
 
-            <div>
-              <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
-                Open Booking Slots
-              </span>
-              <div className="space-y-2">
-                {ALL_SLOTS.map((slot) => {
-                  const enabled = activeSlots.includes(slot);
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => toggleSlot(slot)}
-                      className={`w-full min-h-[42px] px-4 rounded-2xl border text-left text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${enabled
-                        ? 'border-[#0070FF] bg-[#0070FF]/12 text-[#0070FF] dark:text-[#66B2FF]'
-                        : 'border-[#0A131A]/20 dark:border-slate-700 text-[#0A131A] dark:text-slate-300'
-                        }`}
-                    >
-                      <span>{slot}</span>
-                      {enabled && <Check className="w-4 h-4" aria-hidden="true" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              LYNQQ is instant-only: when you are online, members can connect with you right
+              away. Use the Online toggle to pause or resume.
+            </p>
 
             {rateError && (
               <p role="alert" className="text-xs font-medium text-red-600 dark:text-red-400">
@@ -3966,7 +3926,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               disabled={rateSaving}
               className="w-full min-h-[46px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {rateSaving ? 'Saving…' : 'Save Rate & Availability'}
+              {rateSaving ? 'Saving…' : 'Save Rate'}
             </button>
           </div>
         </div>

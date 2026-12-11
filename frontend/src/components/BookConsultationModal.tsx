@@ -42,7 +42,7 @@ interface BookConsultationModalProps {
   onInstantConnect: (consultationId: string) => void;
 }
 
-type BookingMode = 'choose' | 'instant' | 'scheduled';
+type BookingMode = 'choose' | 'instant';
 
 export function BookConsultationModal({
   mentor,
@@ -52,7 +52,6 @@ export function BookConsultationModal({
   onInstantConnect,
 }: BookConsultationModalProps) {
   const [mode, setMode] = useState<BookingMode>('choose');
-  const [selectedSlot, setSelectedSlot] = useState<string>('');
   const [topic, setTopic] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
@@ -74,7 +73,6 @@ export function BookConsultationModal({
         availabilitySlots: mentor.availabilitySlots.length,
       });
       setMode('choose');
-      setSelectedSlot('');
       setTopic('');
       setError('');
       setErrors({});
@@ -108,39 +106,6 @@ export function BookConsultationModal({
     } catch (err) {
       setErrors(fieldErrors(err));
       setError(errorText(err, 'Failed to send instant connect request'));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleScheduledBooking = async () => {
-    if (!topic.trim()) {
-      setError('Please enter a topic for the consultation');
-      return;
-    }
-
-    if (!selectedSlot) {
-      setError('Please select a time slot');
-      return;
-    }
-
-    setIsLoading(true);
-    setError('');
-    setErrors({});
-
-    try {
-      const scheduledAt = new Date(selectedSlot);
-      const consultation = await bookConsultation({
-        mentorId: mentor.id,
-        topic: topic.trim(),
-        scheduledAt,
-      });
-
-      onBooked(consultation.id);
-      onClose();
-    } catch (err) {
-      setErrors(fieldErrors(err));
-      setError(errorText(err, 'Failed to book consultation'));
     } finally {
       setIsLoading(false);
     }
@@ -227,29 +192,6 @@ export function BookConsultationModal({
                 </button>
               )}
 
-              {/* Scheduled Booking Option */}
-              <button
-                onClick={() => setMode('scheduled')}
-                className="w-full p-6 rounded-xl border-2 border-blue-500 bg-blue-50 dark:bg-blue-900/20 hover:bg-blue-100 dark:hover:bg-blue-900/30 transition-colors text-left group"
-              >
-                <div className="flex items-start gap-4">
-                  <div className="w-12 h-12 rounded-full bg-blue-500 flex items-center justify-center flex-shrink-0">
-                    <Calendar className="w-6 h-6 text-white" />
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                      Schedule for Later
-                    </h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                      Choose from available time slots and book in advance. Great for planned
-                      sessions and busy schedules.
-                    </p>
-                    <p className="text-xs text-blue-700 dark:text-blue-400 mt-2 font-medium">
-                      📅 {mentor.availabilitySlots.length} slots available
-                    </p>
-                  </div>
-                </div>
-              </button>
             </div>
           )}
 
@@ -327,92 +269,6 @@ export function BookConsultationModal({
             </div>
           )}
 
-          {/* Scheduled Booking Form */}
-          {mode === 'scheduled' && (
-            <div className="space-y-4">
-              <button
-                onClick={() => setMode('choose')}
-                className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                ← Back to options
-              </button>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  What would you like to discuss?
-                </label>
-                <textarea
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                  placeholder="E.g., Need advice on product strategy for my startup..."
-                  rows={3}
-                  className="w-full px-4 py-3 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  disabled={isLoading}
-                />
-              </div>
-
-              <div>
-                <label htmlFor="scheduled-slot-input" className={`block text-sm font-medium mb-2 ${errors.scheduledAt ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-300'}`}>
-                  Choose a date &amp; time{errors.scheduledAt ? ' — pick a time at least 5 minutes from now' : ''}
-                </label>
-                <input
-                  id="scheduled-slot-input"
-                  type="datetime-local"
-                  value={selectedSlot}
-                  onChange={(e) => setSelectedSlot(e.target.value)}
-                  min={new Date(Date.now() + 5 * 60 * 1000 - new Date().getTimezoneOffset() * 60000)
-                    .toISOString()
-                    .slice(0, 16)}
-                  disabled={isLoading}
-                  className={`w-full px-4 py-3 rounded-lg border bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 tabular-nums ${errors.scheduledAt ? 'border-red-500' : 'border-slate-300 dark:border-slate-600'}`}
-                />
-                <p className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                  {mentor.availabilitySlots.length > 0
-                    ? `${mentor.name} is usually available: ${mentor.availabilitySlots.join(' · ')}. The room opens 10 minutes early.`
-                    : 'The room opens 10 minutes before the scheduled time.'}
-                </p>
-              </div>
-
-              <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-sm font-medium text-blue-800 dark:text-blue-300">
-                    Pay as you talk
-                  </span>
-                  <span className="text-base font-bold text-blue-900 dark:text-blue-200 tabular-nums">
-                    Rs {perMinuteRate}/min
-                  </span>
-                </div>
-                <p className="text-xs text-blue-700 dark:text-blue-400 mt-1">
-                  No fixed slot is charged. Billing stops the moment you leave the call.
-                </p>
-              </div>
-
-              {error && (
-                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-400 whitespace-pre-line">
-                  {error}
-                </div>
-              )}
-
-              <button
-                onClick={handleScheduledBooking}
-                disabled={isLoading || !topic.trim() || !selectedSlot}
-                className="w-full px-6 py-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    Booking...
-                  </>
-                ) : (
-                  <>
-                    <Calendar className="w-5 h-5" />
-                    Book Consultation
-                  </>
-                )}
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </div>

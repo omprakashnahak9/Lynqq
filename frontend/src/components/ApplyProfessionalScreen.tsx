@@ -76,13 +76,6 @@ const EXPERIENCE_OPTIONS = ['3–5 years', '5–8 years', '8–12 years', '12+ y
 
 const RATE_PRESETS = [2, 3, 5, 8];
 
-const AVAILABILITY_OPTIONS = [
-  'Weekday Mornings',
-  'Weekday Evenings',
-  'Weekends',
-  'Flexible Slots',
-];
-
 const DOCUMENT_REQUIREMENTS: DocumentRequirement[] = [
   {
     id: 'gov_id',
@@ -212,9 +205,6 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
     existingApplication?.expertise || [],
   );
   const [customTopic, setCustomTopic] = useState<string>('');
-  const [availabilitySlots, setAvailabilitySlots] = useState<string[]>(
-    existingApplication?.availabilitySlots || ['Weekday Evenings'],
-  );
   const [portfolioUrl, setPortfolioUrl] = useState<string>(
     existingApplication?.portfolioUrl || '',
   );
@@ -252,7 +242,6 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
         ),
       );
       setExpertise(existingApplication.expertise);
-      setAvailabilitySlots(existingApplication.availabilitySlots);
       setPortfolioUrl(existingApplication.portfolioUrl);
       setPitch(existingApplication.pitch);
       const nextDocs: Partial<Record<DocumentSlotId, UploadedApplicationDocument>> = {};
@@ -331,13 +320,6 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
     setErrorMsg('');
   };
 
-  const toggleAvailability = (slot: string) => {
-    setErrorMsg('');
-    setAvailabilitySlots((prev) =>
-      prev.includes(slot) ? prev.filter((item) => item !== slot) : [...prev, slot],
-    );
-  };
-
   const handleDocumentSelected = (
     req: DocumentRequirement,
     event: React.ChangeEvent<HTMLInputElement>,
@@ -406,10 +388,6 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
         setErrorMsg('Enter a per-minute charge of at least Rs 1.');
         return;
       }
-      if (availabilitySlots.length === 0) {
-        setErrorMsg('Select at least one preferred availability window.');
-        return;
-      }
       setStep(4);
       return;
     }
@@ -458,7 +436,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       perMinuteRatePaise,
       perMinuteRate: Number((perMinuteRatePaise / 100).toFixed(2)),
       expertise,
-      availabilitySlots,
+      availabilitySlots: [] as string[],
       portfolioUrl: portfolioUrl.trim(),
       pitch: pitch.trim(),
       documents: attachedDocuments,
@@ -1020,41 +998,10 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                   </p>
                 </div>
 
-                <div>
-                  <span
-                    className={`block text-xs font-semibold mb-2 ${
-                      isDark ? 'text-white/80' : 'text-[#0A131A]'
-                    }`}
-                  >
-                    Preferred Consultation Windows
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    {AVAILABILITY_OPTIONS.map((slot) => {
-                      const selected = availabilitySlots.includes(slot);
-                      return (
-                        <button
-                          key={slot}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => toggleAvailability(slot)}
-                          className={`min-h-[44px] px-3 rounded-2xl inline-flex items-center justify-between text-xs font-medium transition-all cursor-pointer ${getOptionButtonClass(
-                            selected,
-                          )}`}
-                        >
-                          <span className="truncate">{slot}</span>
-                          {selected && (
-                            <Check
-                              className={`w-3.5 h-3.5 shrink-0 ${
-                                isDark ? 'text-[#73EBFF]' : 'text-[#0070FF]'
-                              }`}
-                              aria-hidden="true"
-                            />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                <p className={`text-[11px] leading-relaxed ${isDark ? 'text-white/50' : 'text-[#0A131A]/55'}`}>
+                  LYNQQ is instant-only: no schedules or slots. When you toggle Online in your
+                  dashboard, members can connect with you right away.
+                </p>
               </div>
             </div>
           )}
@@ -1382,7 +1329,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                       {expertise.join(' · ')}
                     </p>
                     <p className={`mt-1 text-xs ${isDark ? 'text-white/55' : 'text-[#0A131A]/55'}`}>
-                      Availability: {availabilitySlots.join(' · ')}
+                      Instant sessions only — available when you toggle Online.
                     </p>
                   </div>
                   <button

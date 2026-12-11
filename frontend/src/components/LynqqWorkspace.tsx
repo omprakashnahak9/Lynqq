@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   BadgeCheck,
+  Bell,
+  BellRing,
   Briefcase,
   Calendar,
   Bookmark,
@@ -69,7 +71,13 @@ import {
   togglePostLike,
   type Post,
 } from '../lib/posts';
-import { fetchMentors, mentorToExpert } from '../lib/mentors';
+import {
+  fetchMentors,
+  fetchMyNotifyMentors,
+  mentorToExpert,
+  subscribeMentorNotify,
+  unsubscribeMentorNotify,
+} from '../lib/mentors';
 import {
   fetchConversations,
   fetchMessages,
@@ -88,7 +96,6 @@ import {
 import {
   bookConsultation,
   cancelConsultation,
-  rescheduleConsultation,
   consultationStatusLabel,
   fetchRecordingBlob,
   formatSessionTime,
@@ -117,16 +124,6 @@ const mapWalletSnapshot = (snapshot: WalletSnapshot): WalletState => ({
   balance: snapshot.balance,
   transactions: snapshot.transactions,
 });
-
-/** Next full hour, formatted for a `datetime-local` input (local time). */
-function defaultBookingWhen(): string {
-  const date = new Date(Date.now() + 60 * 60 * 1000);
-  date.setMinutes(0, 0, 0);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}
 
 type ProfileContentFilter = 'posts' | 'demos';
 
@@ -208,14 +205,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [engagementNotice, setEngagementNotice] = useState('');
   const [instantWaiting, setInstantWaiting] = useState<{ mentorName: string; consultationId: string } | null>(null);
   const [sessionNotice, setSessionNotice] = useState('');
+  const [notifyMentorIds, setNotifyMentorIds] = useState<Set<string>>(new Set());
+  const [mentorFreeToastId, setMentorFreeToastId] = useState<string | null>(null);
   const [sessionReminder, setSessionReminder] = useState<{
     consultationId: string;
     kind: 'starting-soon' | 'join-window-open';
     status: string;
   } | null>(null);
-  const [rescheduleTarget, setRescheduleTarget] = useState<Consultation | null>(null);
-  const [rescheduleWhen, setRescheduleWhen] = useState('');
-  const [rescheduleError, setRescheduleError] = useState('');
+
   const sessionsRef = useRef<Consultation[]>([]);
   const instantWaitingRef = useRef<{ mentorName: string; consultationId: string } | null>(null);
   const [instantSecondsLeft, setInstantSecondsLeft] = useState(300);
@@ -224,7 +221,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [selectedExpert, setSelectedExpert] = useState<Expert | null>(null);
 
   const [bookingExpert, setBookingExpert] = useState<Expert | null>(null);
-  const [bookingWhen, setBookingWhen] = useState<string>('');
+
   const [bookingTopic, setBookingTopic] = useState('');
 
   const [messageDraft, setMessageDraft] = useState('');
@@ -254,7 +251,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     onPostEngagement,
     onMessageReceived,
     onMessagesRead,
-    onSessionReminder
+    onSessionReminder,
+    onMentorAvailable
   } = usePresenceSocket();
 
   // Profile state
@@ -312,17 +310,77 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     }
   }, []);
 
-  // Live: a mentor toggling online/offline updates their card instantly.
+  // Live: a mentor toggling online/offline or entering/leaving a meeting
+  // updates their card instantly.
   useEffect(() => {
-    onMentorPresenceUpdate(({ mentorId, isOnline }) => {
-      setExperts((prev) =>
-        prev.map((expert) =>
-          expert.id === mentorId ? { ...expert, isOnline, availableNow: isOnline } : expert,
-        ),
-      );
+    onMentorPresenceUpdate(({ mentorId, isOnline, isInMeeting }) => {
+      const merge = (expert: Expert): Expert => {
+        const nextOnline = isOnline ?? expert.isOnline ?? false;
+        const nextInMeeting = isInMeeting ?? expert.isInMeeting ?? false;
+        return {
+          ...expert,
+          isOnline: nextOnline,
+          isInMeeting: nextInMeeting,
+          availableNow: nextOnline && !nextInMeeting,
+        };
+      };
+      setExperts((prev) => prev.map((expert) => (expert.id === mentorId ? merge(expert) : expert)));
+      setSelectedExpert((prev) => (prev && prev.id === mentorId ? merge(prev) : prev));
+    });
+    onMentorAvailable(({ mentorId }) => {
+      setNotifyMentorIds((prev) => {
+        const next = new Set(prev);
+        next.delete(mentorId);
+        return next;
+      });
+      setMentorFreeToastId(mentorId);
       void loadMentors({ silent: true });
     });
-  }, [loadMentors, onMentorPresenceUpdate]);
+  }, [loadMentors, onMentorPresenceUpdate, onMentorAvailable]);
+
+  // "Notify me when free" subscriptions for busy mentors.
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    fetchMyNotifyMentors()
+      .then(({ mentorIds }) => {
+        if (active) setNotifyMentorIds(new Set(mentorIds));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!mentorFreeToastId) return;
+    const timer = window.setTimeout(() => setMentorFreeToastId(null), 10000);
+    return () => window.clearTimeout(timer);
+  }, [mentorFreeToastId]);
+
+  const handleToggleNotifyMentor = async (expert: Expert) => {
+    const subscribed = notifyMentorIds.has(expert.id);
+    setNotifyMentorIds((prev) => {
+      const next = new Set(prev);
+      if (subscribed) next.delete(expert.id);
+      else next.add(expert.id);
+      return next;
+    });
+    try {
+      if (subscribed) await unsubscribeMentorNotify(expert.id);
+      else await subscribeMentorNotify(expert.id);
+    } catch (error: unknown) {
+      setNotifyMentorIds((prev) => {
+        const next = new Set(prev);
+        if (subscribed) next.add(expert.id);
+        else next.delete(expert.id);
+        return next;
+      });
+      setSessionNotice(
+        error instanceof Error ? error.message : 'Could not update your notification preference.',
+      );
+    }
+  };
 
   useEffect(() => {
     if (!user?.id) return;
@@ -540,21 +598,6 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         error instanceof Error ? error.message : 'Could not join the session yet.',
       );
       void loadSessions({ silent: true });
-    }
-  };
-
-  const handleConfirmReschedule = async () => {
-    if (!rescheduleTarget || !rescheduleWhen) return;
-    setRescheduleError('');
-    try {
-      const updated = await rescheduleConsultation(rescheduleTarget.id, new Date(rescheduleWhen));
-      setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      setRescheduleTarget(null);
-      setSessionNotice('Session rescheduled.');
-    } catch (error: unknown) {
-      setRescheduleError(
-        error instanceof Error ? error.message : 'Could not reschedule this session.',
-      );
     }
   };
 
@@ -1076,28 +1119,23 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   }, [posts]);
 
   const openBooking = (expert: Expert) => {
+    if (expert.isInMeeting) {
+      setSessionNotice(`${expert.name} is in a meeting right now. Tap Notify me to get told when they're free.`);
+      return;
+    }
     setSelectedExpert(null);
     setBookingExpert(expert);
-    setBookingWhen(defaultBookingWhen());
     setBookingTopic('');
     setBookingError('');
   };
 
+  // Instant-only booking: create the session now and send the request; the
+  // mentor has 5 minutes to accept (waiting loader handles the rest).
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingExpert || !bookingWhen || bookingSubmitting) return;
+    if (!bookingExpert || bookingSubmitting) return;
 
     const ratePerMinute = perMinuteRate(bookingExpert);
-    const scheduledAt = new Date(bookingWhen);
-
-    if (Number.isNaN(scheduledAt.getTime())) {
-      setBookingError('Pick a valid date and time for your session.');
-      return;
-    }
-    if (scheduledAt.getTime() < Date.now() + 5 * 60 * 1000) {
-      setBookingError('Pick a time at least 5 minutes from now.');
-      return;
-    }
     if (ratePerMinute <= 0) {
       setBookingError('This mentor has not published a rate yet.');
       return;
@@ -1109,20 +1147,23 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       return;
     }
 
+    const expert = bookingExpert;
     setBookingSubmitting(true);
     setBookingError('');
     try {
       const created = await bookConsultation({
-        mentorId: bookingExpert.id,
+        mentorId: expert.id,
         topic: bookingTopic.trim() || '1-on-1 Advisory & Idea Validation',
-        scheduledAt,
+        scheduledAt: new Date(),
+        instant: true,
       });
       setSessions((prev) => [created, ...prev]);
-      setBookingExpert(null);
-      setProfileSection('sessions');
-      setActiveTab('profile');
-      void loadWallet();
       setSessionsStatus('ready');
+      setBookingExpert(null);
+      const waiting = { mentorName: expert.name, consultationId: created.id };
+      instantWaitingRef.current = waiting;
+      setInstantWaiting(waiting);
+      sendInstantConnectRequest(expert.id, created.id);
     } catch (error: unknown) {
       if (error instanceof ApiError) {
         const shortfall = error.details?.shortfall;
@@ -2219,13 +2260,29 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     </div>
 
                     <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setBookingMentor(expert)}
-                        className="flex-1 min-h-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 transition-all cursor-pointer"
-                      >
-                        Book 1-on-1
-                      </button>
+                      {expert.isInMeeting ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleNotifyMentor(expert)}
+                          aria-pressed={notifyMentorIds.has(expert.id)}
+                          className="flex-1 min-h-[44px] rounded-full border border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-amber-500/20 transition-all cursor-pointer"
+                        >
+                          {notifyMentorIds.has(expert.id) ? (
+                            <BellRing className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <Bell className="h-4 w-4" aria-hidden="true" />
+                          )}
+                          {notifyMentorIds.has(expert.id) ? 'Notify on · In a meeting now' : 'Notify me when free'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setBookingMentor(expert)}
+                          className="flex-1 min-h-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-xs font-semibold hover:brightness-105 transition-all cursor-pointer"
+                        >
+                          Book 1-on-1
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openDirectMessage(expert.id)}
@@ -2721,28 +2778,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                               </button>
                             )}
                             {canCancel && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRescheduleTarget(session);
-                                    setRescheduleWhen('');
-                                    setRescheduleError('');
-                                  }}
-                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#0A131A]/30 dark:border-white/15 px-4 text-xs font-semibold text-[#0A131A] dark:text-white hover:bg-[#0A131A]/5 dark:hover:bg-white/5 cursor-pointer"
-                                >
-                                  <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Reschedule
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void handleCancelSession(session)}
-                                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-500/30 px-4 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
-                                >
-                                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Cancel
-                                </button>
-                              </>
+                              <button
+                                type="button"
+                                onClick={() => void handleCancelSession(session)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-500/30 px-4 text-xs font-semibold text-rose-600 dark:text-rose-300 hover:bg-rose-500/10 cursor-pointer"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                                Cancel
+                              </button>
                             )}
                             <button
                               type="button"
@@ -2887,13 +2930,29 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                             </p>
                           </div>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setBookingMentor(expert)}
-                          className="min-h-[38px] px-3.5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold shrink-0 cursor-pointer"
-                        >
-                          Book 1:1
-                        </button>
+                        {expert.isInMeeting ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleNotifyMentor(expert)}
+                            aria-pressed={notifyMentorIds.has(expert.id)}
+                            className="min-h-[38px] px-3.5 rounded-full border border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {notifyMentorIds.has(expert.id) ? (
+                              <BellRing className="h-4 w-4" aria-hidden="true" />
+                            ) : (
+                              <Bell className="h-4 w-4" aria-hidden="true" />
+                            )}
+                            {notifyMentorIds.has(expert.id) ? 'Notify on' : 'Notify me'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setBookingMentor(expert)}
+                            className="min-h-[38px] px-3.5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold shrink-0 cursor-pointer"
+                          >
+                            Book 1:1
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -3097,16 +3156,38 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
                 {/* Centered Floating Book 1-on-1 Option Pill */}
                 <div className="absolute left-1/2 -translate-x-1/2 bottom-0 z-10">
-                  <button
-                    type="button"
-                    onClick={() => setBookingMentor(selectedExpert)}
-                    className="min-h-[44px] pl-1.5 pr-5 py-1.5 rounded-full bg-white dark:bg-[#0E162B] border border-[#0A131A]/20 dark:border-white/18 shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center gap-2.5 text-xs font-semibold text-[#0A131A] dark:text-white hover:scale-[1.02] active:scale-[0.98] transition-transform whitespace-nowrap cursor-pointer"
-                  >
-                    <span className="w-8 h-8 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
-                      <Calendar className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
-                    </span>
-                    <span>Book 1-on-1</span>
-                  </button>
+                  {selectedExpert.isInMeeting ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleNotifyMentor(selectedExpert)}
+                      aria-pressed={notifyMentorIds.has(selectedExpert.id)}
+                      className="min-h-[44px] pl-1.5 pr-5 py-1.5 rounded-full bg-white dark:bg-[#0E162B] border border-amber-500/60 shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center gap-2.5 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:scale-[1.02] active:scale-[0.98] transition-transform whitespace-nowrap cursor-pointer"
+                    >
+                      <span className="w-8 h-8 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                        {notifyMentorIds.has(selectedExpert.id) ? (
+                          <BellRing className="w-4 h-4" aria-hidden="true" />
+                        ) : (
+                          <Bell className="w-4 h-4" aria-hidden="true" />
+                        )}
+                      </span>
+                      <span>
+                        {notifyMentorIds.has(selectedExpert.id)
+                          ? 'In a meeting · Notify on'
+                          : 'In a meeting · Notify me when free'}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setBookingMentor(selectedExpert)}
+                      className="min-h-[44px] pl-1.5 pr-5 py-1.5 rounded-full bg-white dark:bg-[#0E162B] border border-[#0A131A]/20 dark:border-white/18 shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center gap-2.5 text-xs font-semibold text-[#0A131A] dark:text-white hover:scale-[1.02] active:scale-[0.98] transition-transform whitespace-nowrap cursor-pointer"
+                    >
+                      <span className="w-8 h-8 rounded-full bg-lynqq-cta-gradient text-[#0A131A] flex items-center justify-center shrink-0">
+                        <Calendar className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                      </span>
+                      <span>Book 1-on-1</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -3344,20 +3425,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               </p>
             </div>
 
-            <div>
-              <label htmlFor="booking-when" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
-                Session date & time
-              </label>
-              <input
-                id="booking-when"
-                type="datetime-local"
-                value={bookingWhen}
-                onChange={(e) => setBookingWhen(e.target.value)}
-                min={defaultBookingWhen()}
-                className="w-full min-h-[44px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF] tabular-nums"
-              />
-              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                The room opens 10 minutes early. The mentor confirms before the meeting.
+            <div className="rounded-2xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/70 dark:bg-white/[0.04] px-4 py-3">
+              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                Instant session — {bookingExpert.name} has 5 minutes to accept. Billing starts
+                only when you are both in the meeting.
               </p>
             </div>
 
@@ -3424,7 +3495,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 disabled={bookingSubmitting}
                 className="flex-1 min-h-[48px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
               >
-                {bookingSubmitting ? 'Processing…' : 'Confirm Consultation'}
+                {bookingSubmitting ? 'Connecting…' : 'Connect now'}
               </button>
             </div>
           </form>
@@ -3483,7 +3554,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                         )}
                       </div>
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {expert.role} · {expert.availableSlots[0]}
+                        {expert.role}
+                        {expert.isInMeeting ? ' · In a meeting now' : ''}
                       </p>
                     </div>
                   </div>
@@ -4109,8 +4181,39 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       )}
 
       {/* Session + message toasts (always mounted, every tab) */}
-      {(sessionNotice || messageToast || sessionReminder) && (
+      {(sessionNotice || messageToast || sessionReminder || mentorFreeToastId) && (
         <div className="fixed inset-x-4 bottom-24 z-[90] mx-auto flex w-full max-w-md flex-col gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:mx-0 sm:w-80">
+          {mentorFreeToastId && (
+            <div
+              role="status"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/50 bg-[#0A131A] px-4 py-3 text-xs font-medium text-white shadow-xl"
+            >
+              <span>
+                {experts.find((e) => e.id === mentorFreeToastId)?.name ?? 'A mentor you follow'} is
+                free now.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const expert = experts.find((e) => e.id === mentorFreeToastId);
+                  setMentorFreeToastId(null);
+                  if (expert) setBookingMentor(expert);
+                  else setActiveTab('experts');
+                }}
+                className="shrink-0 rounded-full bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+              >
+                Connect
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss"
+                onClick={() => setMentorFreeToastId(null)}
+                className="shrink-0 cursor-pointer opacity-70 hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           {sessionReminder && (
             <div
               role="status"
@@ -4175,56 +4278,6 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Reschedule session modal */}
-      {rescheduleTarget && (
-        <div
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/60 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Reschedule session"
-        >
-          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-6 shadow-xl">
-            <h2 className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
-              Reschedule session
-            </h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 line-clamp-2">
-              {rescheduleTarget.topic}
-            </p>
-            <label htmlFor="reschedule-when" className="mt-4 block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">
-              New date &amp; time
-            </label>
-            <input
-              id="reschedule-when"
-              type="datetime-local"
-              value={rescheduleWhen}
-              onChange={(e) => setRescheduleWhen(e.target.value)}
-              className="w-full min-h-[44px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF] tabular-nums"
-            />
-            {rescheduleError && (
-              <p role="alert" className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-300">
-                {rescheduleError}
-              </p>
-            )}
-            <div className="mt-5 flex gap-2.5">
-              <button
-                type="button"
-                onClick={() => setRescheduleTarget(null)}
-                className="flex-1 min-h-[44px] rounded-full border border-[#0A131A]/30 dark:border-slate-700 text-sm font-semibold text-[#0A131A] dark:text-white cursor-pointer"
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                disabled={!rescheduleWhen}
-                onClick={() => void handleConfirmReschedule()}
-                className="flex-1 min-h-[44px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-sm font-semibold text-[#0A131A] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                Confirm new time
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Instant Connect waiting loader (mentor has 5 minutes to respond) */}
       {instantWaiting && (

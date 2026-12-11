@@ -22,6 +22,20 @@ export interface Mentor {
   postCount: number;
   joinedAt: string | null;
   isOnline: boolean;
+  isInMeeting: boolean;
+}
+
+/** Registers interest in being notified when a busy mentor is free again. */
+export function subscribeMentorNotify(mentorId: string): Promise<{ subscribed: boolean }> {
+  return api.post<{ subscribed: boolean }>(`/mentors/${mentorId}/notify`, {});
+}
+
+export function unsubscribeMentorNotify(mentorId: string): Promise<void> {
+  return api.delete<void>(`/mentors/${mentorId}/notify`);
+}
+
+export function fetchMyNotifyMentors(): Promise<{ mentorIds: string[] }> {
+  return api.get<{ mentorIds: string[] }>('/mentors/notify-me');
 }
 
 export async function fetchMentors(): Promise<Mentor[]> {
@@ -47,7 +61,8 @@ export function mentorToExpert(mentor: Mentor): Expert {
     company,
     sector: mentor.sector,
     verified: mentor.verified,
-    availableNow: mentor.isOnline,
+    availableNow: mentor.isOnline && !mentor.isInMeeting,
+    isInMeeting: mentor.isInMeeting,
     ratePerHour: mentor.hourlyRate,
     ratePerMinute: mentor.perMinuteRate || (mentor.hourlyRate > 0 ? Number((mentor.hourlyRate / 60).toFixed(2)) : 0),
     sessionsCompleted: 0,

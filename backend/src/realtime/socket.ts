@@ -19,6 +19,7 @@ import {
 } from '../services/consultation.service.js';
 import { onWithdrawalChanged } from '../services/withdrawal.service.js';
 import { onPostEngagement } from '../services/post.service.js';
+import { notifyMentorFree, onMentorFree } from '../services/notify.service.js';
 import { onMessageChanged } from '../services/messaging.service.js';
 import { verifyRecorderToken } from '../services/meeting.service.js';
 import { iceServers } from '../services/meeting.service.js';
@@ -295,6 +296,17 @@ export function attachSocketServer(server: HttpServer): Server {
           return;
         }
 
+        const busy = await Consultation.exists({
+          mentorId: data.mentorId,
+          status: 'in_progress',
+        });
+        if (busy) {
+          socket.emit('instant-connect-error', {
+            message: 'Mentor is currently in a meeting',
+          });
+          return;
+        }
+
         const requestId = data.consultationId; // Use consultation ID as request ID
 
         // Send notification to mentor
@@ -428,6 +440,22 @@ export function attachSocketServer(server: HttpServer): Server {
     };
     notifyUser(change.memberId, 'consultation-updated', payload);
     notifyUser(change.mentorId, 'consultation-updated', payload);
+    // Mentor busy/free transitions drive directory state and notify-me users.
+    if (change.type === 'in_progress') {
+      broadcastMentorPresence(change.mentorId, true, true);
+    } else if (change.type === 'completed') {
+      broadcastMentorPresence(change.mentorId, undefined, false);
+      void notifyMentorFree(change.mentorId).catch((error) => {
+        logger.warn({ err: error, mentorId: change.mentorId }, 'Mentor-free notification failed');
+      });
+    }
+  });
+
+  // Members waiting on a busy mentor get told the moment they are free.
+  onMentorFree(({ mentorId, userIds }) => {
+    for (const userId of userIds) {
+      notifyUser(userId, 'mentor-available', { mentorId });
+    }
   });
 
   // Withdrawal flow: new requests go to every online admin; decisions go to
@@ -641,9 +669,13 @@ export function attachSocketServer(server: HttpServer): Server {
   return io;
 }
 
-/** Broadcasts a mentor's effective online status to every dashboard. */
-export function broadcastMentorPresence(mentorId: string, isOnline: boolean): void {
-  io?.of('/').emit('mentor-presence-updated', { mentorId, isOnline });
+/** Broadcasts a mentor's effective online/in-meeting status to every dashboard. */
+export function broadcastMentorPresence(
+  mentorId: string,
+  isOnline?: boolean,
+  isInMeeting?: boolean,
+): void {
+  io?.of('/').emit('mentor-presence-updated', { mentorId, isOnline, isInMeeting });
 }
 
 /** Sends a control event into a consultation room if anyone is connected. */
