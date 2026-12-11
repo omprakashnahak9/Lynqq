@@ -184,6 +184,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [savedStatus, setSavedStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [threads, setThreads] = useState<ConversationThread[]>([]);
   const [conversationIds, setConversationIds] = useState<Record<string, string>>({});
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+  const [messageToast, setMessageToast] = useState<{ expertId: string; text: string } | null>(null);
   const conversationIdsRef = useRef<Record<string, string>>({});
   const activeThreadExpertIdRef = useRef<string>('');
   const [activeThreadExpertId, setActiveThreadExpertId] = useState<string>('exp-1');
@@ -422,18 +424,6 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       void loadWallet({ silent: true });
     });
   }, [loadSessions, loadWallet, onConsultationUpdate]);
-
-  // Safety net: silently re-sync while the tab is visible in case a socket
-  // event is ever missed.
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      void loadSessions({ silent: true });
-      void loadWallet({ silent: true });
-      void loadMentors({ silent: true });
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [loadSessions, loadWallet, loadMentors]);
 
   const mergePosts = useCallback((incoming: Post[]) => {
     if (incoming.length === 0) return;
@@ -932,6 +922,12 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     return () => window.clearTimeout(timer);
   }, [engagementNotice]);
 
+  useEffect(() => {
+    if (!messageToast) return;
+    const timer = window.setTimeout(() => setMessageToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [messageToast]);
+
   // Deep link from a shared post (?post=<id>): once the feed has loaded,
   // scroll that post into view and open its comments.
   const deepLinkScrolledRef = useRef(false);
@@ -1116,6 +1112,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     if (!user?.id) return;
     try {
       const { conversations } = await fetchConversations();
+      setUnreadMessageCount(conversations.reduce((sum, c) => sum + c.unreadCount, 0));
       for (const c of conversations) rememberConversation(c.other.id, c.id);
       setThreads((prev) =>
         conversations.map((c) => {
@@ -1201,8 +1198,21 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             : [...prev, { expertId, messages: [incoming] }];
           return thread;
         });
-        if (activeThreadExpertIdRef.current === expertId && message.senderId !== user?.id) {
+        const isOwnMessage = message.senderId === user?.id;
+        const inActiveChat =
+          activeThreadExpertIdRef.current === expertId && document.visibilityState === 'visible';
+        if (!isOwnMessage && inActiveChat) {
           void markConversationRead(conversationId).catch(() => undefined);
+        } else if (!isOwnMessage) {
+          setUnreadMessageCount((prev) => prev + 1);
+          setMessageToast({ expertId, text: message.body });
+          if (
+            document.visibilityState === 'hidden' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            new Notification('New message on LYNQQ', { body: message.body, tag: conversationId });
+          }
         }
       } else {
         void loadConversations();
@@ -1225,6 +1235,22 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       );
     });
   }, [loadConversations, mapChatMessage, onMessageReceived, onMessagesRead, user?.id]);
+
+  // Safety net: silently re-sync while the tab is visible in case a socket
+  // event is ever missed (sessions, wallet, mentors, conversations, chat).
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void loadSessions({ silent: true });
+      void loadWallet({ silent: true });
+      void loadMentors({ silent: true });
+      void loadConversations();
+      if (showChatOverlay && activeThreadExpertId) {
+        void ensureThreadLoaded(activeThreadExpertId);
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [loadSessions, loadWallet, loadMentors, loadConversations, ensureThreadLoaded, showChatOverlay, activeThreadExpertId]);
 
   const openDirectMessage = (expertId: string) => {
     setSelectedExpert(null);
@@ -1501,6 +1527,21 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   >
                     {engagementNotice}
                   </div>
+                )}
+
+                {messageToast && (
+                  <button
+                    type="button"
+                    role="status"
+                    onClick={() => {
+                      setMessageToast(null);
+                      openDirectMessage(messageToast.expertId);
+                    }}
+                    className="fixed inset-x-4 bottom-24 z-[90] mx-auto max-w-md rounded-2xl border border-[#0070FF]/40 bg-[#0A131A] px-4 py-3 text-left text-xs font-medium text-white shadow-xl cursor-pointer sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-80"
+                  >
+                    <span className="block font-semibold">New message</span>
+                    <span className="mt-0.5 block truncate text-white/70">{messageToast.text}</span>
+                  </button>
                 )}
 
                 {feedStatus === 'loading' && posts.length === 0 && (
@@ -2771,12 +2812,17 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               type="button"
               onClick={() => setActiveTab('messages')}
               aria-label="Messages"
-              className={`flex items-center justify-center min-h-[44px] rounded-2xl transition-all cursor-pointer ${activeTab === 'messages'
+              className={`relative flex items-center justify-center min-h-[44px] rounded-2xl transition-all cursor-pointer ${activeTab === 'messages'
                 ? 'bg-[#0A131A]/[0.07] dark:bg-white/[0.12] text-[#0A131A] dark:text-white'
                 : 'text-[#0A131A]/45 dark:text-white/45 hover:text-[#0A131A]/75 dark:hover:text-white/75'
                 }`}
             >
               <MessageCircle className={`w-5 h-5 ${activeTab === 'messages' ? 'stroke-[2.3]' : ''}`} aria-hidden="true" />
+              {unreadMessageCount > 0 && activeTab !== 'messages' && (
+                <span className="absolute right-1.5 top-1.5 inline-flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white tabular-nums">
+                  {unreadMessageCount > 9 ? '9+' : unreadMessageCount}
+                </span>
+              )}
             </button>
 
             <button

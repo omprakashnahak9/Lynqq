@@ -273,6 +273,8 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [meetingClock, setMeetingClock] = useState(() => Date.now());
   const [threads, setThreads] = useState<ClientThread[]>([]);
   const [activeClientId, setActiveClientId] = useState<string>('');
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+  const [messageToast, setMessageToast] = useState<{ clientId: string; name: string; text: string } | null>(null);
   const conversationIdsRef = useRef<Record<string, string>>({});
   const activeClientIdRef = useRef<string>('');
   const [showChatOverlay, setShowChatOverlay] = useState(false);
@@ -666,17 +668,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     });
   }, [loadRequests, loadWallet, onConsultationUpdate, onWithdrawalUpdate]);
 
-  // Keeps the mentor's join buttons in sync with the room window, and silently
-  // re-syncs requests while the tab is visible as a socket safety net.
+  // Keeps the mentor's join buttons in sync with the room window.
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setMeetingClock(Date.now());
-      if (document.visibilityState === 'visible') {
-        void loadRequests({ silent: true });
-      }
-    }, 30_000);
+    const timer = window.setInterval(() => setMeetingClock(Date.now()), 30_000);
     return () => window.clearInterval(timer);
-  }, [loadRequests]);
+  }, []);
 
   // Demo consultations are profile-only videos. Feed videos stay in the feed,
   // so the profile gallery never shows posts that were published to everyone.
@@ -1026,6 +1022,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     if (!user?.id) return;
     try {
       const { conversations } = await fetchConversations();
+      setUnreadMessageCount(conversations.reduce((sum, c) => sum + c.unreadCount, 0));
       for (const c of conversations) rememberConversation(c.other.id, c.id);
       setThreads((prev) =>
         conversations.map((c) => {
@@ -1109,8 +1106,24 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               : t,
           ),
         );
-        if (activeClientIdRef.current === clientId && message.senderId !== user?.id) {
+        const isOwnMessage = message.senderId === user?.id;
+        const inActiveChat =
+          activeClientIdRef.current === clientId && document.visibilityState === 'visible';
+        if (!isOwnMessage && inActiveChat) {
           void markConversationRead(conversationId).catch(() => undefined);
+        } else if (!isOwnMessage) {
+          setUnreadMessageCount((prev) => prev + 1);
+          setMessageToast((prev) => {
+            const thread = threads.find((t) => t.clientId === clientId);
+            return { clientId, name: thread?.clientName ?? 'New message', text: message.body };
+          });
+          if (
+            document.visibilityState === 'hidden' &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            new Notification('New message on LYNQQ', { body: message.body, tag: conversationId });
+          }
         }
       } else {
         void loadConversations();
@@ -1132,7 +1145,21 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         ),
       );
     });
-  }, [loadConversations, mapChatMessage, onMessageReceived, onMessagesRead, user?.id]);
+  }, [loadConversations, mapChatMessage, onMessageReceived, onMessagesRead, user?.id, threads]);
+
+  // Safety net: silently re-sync requests/conversations (and the open chat)
+  // while the tab is visible, in case a socket event is ever missed.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void loadRequests({ silent: true });
+      void loadConversations();
+      if (showChatOverlay && activeClientId) {
+        void ensureThreadLoaded(activeClientId);
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [loadRequests, loadConversations, ensureThreadLoaded, showChatOverlay, activeClientId]);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1401,6 +1428,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     const timer = window.setTimeout(() => setEngagementNotice(''), 4000);
     return () => window.clearTimeout(timer);
   }, [engagementNotice]);
+
+  useEffect(() => {
+    if (!messageToast) return;
+    const timer = window.setTimeout(() => setMessageToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [messageToast]);
 
   const handleDeletePost = async (postId: string) => {
     if (!window.confirm('Delete this post permanently? This cannot be undone.')) return;
@@ -1807,6 +1840,24 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   >
                     {engagementNotice}
                   </div>
+                )}
+
+                {messageToast && (
+                  <button
+                    type="button"
+                    role="status"
+                    onClick={() => {
+                      setMessageToast(null);
+                      setActiveClientId(messageToast.clientId);
+                      setRequestsSubTab('messages');
+                      setActiveTab('requests');
+                      setShowChatOverlay(true);
+                    }}
+                    className="fixed inset-x-4 bottom-24 z-[90] mx-auto max-w-md rounded-2xl border border-[#0070FF]/40 bg-[#0A131A] px-4 py-3 text-left text-xs font-medium text-white shadow-xl cursor-pointer sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-80"
+                  >
+                    <span className="block font-semibold">New message from {messageToast.name}</span>
+                    <span className="mt-0.5 block truncate text-white/70">{messageToast.text}</span>
+                  </button>
                 )}
 
                 {feedStatus === 'loading' && posts.length === 0 && (
@@ -2249,6 +2300,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     }`}
                 >
                   Messages ({threads.length})
+                  {unreadMessageCount > 0 && (
+                    <span className="ml-1 inline-flex min-h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white tabular-nums align-middle">
+                      {unreadMessageCount > 9 ? '9+' : unreadMessageCount}
+                    </span>
+                  )}
                 </button>
               </div>
 
