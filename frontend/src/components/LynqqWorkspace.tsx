@@ -913,10 +913,23 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
   const toggleFollow = (expertId: string) => {
     const isFollowing = followedIds.includes(expertId);
-    // Optimistic update; roll back if the API call fails.
+    const delta = isFollowing ? -1 : 1;
+    // Optimistic updates (button state + followers count move instantly);
+    // both roll back if the API call fails, and a directory refetch after
+    // success reconciles with the server truth.
+    const applyDelta = (change: number) => {
+      setExperts((prev) =>
+        prev.map((expert) =>
+          expert.id === expertId
+            ? { ...expert, followersCount: Math.max(0, (expert.followersCount ?? 0) + change) }
+            : expert,
+        ),
+      );
+    };
     setFollowedIds((prev) =>
       prev.includes(expertId) ? prev.filter((id) => id !== expertId) : [...prev, expertId],
     );
+    applyDelta(delta);
     const request = isFollowing ? apiUnfollowMentor(expertId) : apiFollowMentor(expertId);
     void request
       .then(async () => {
@@ -925,13 +938,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
           const mentors = await fetchMentors();
           setExperts(mentors.map(mentorToExpert));
         } catch {
-          // Counts will refresh on the next directory load.
+          // Optimistic counts stand until the next directory load.
         }
       })
       .catch(() => {
         setFollowedIds((prev) =>
           prev.includes(expertId) ? prev.filter((id) => id !== expertId) : [...prev, expertId],
         );
+        applyDelta(-delta);
       });
   };
 
