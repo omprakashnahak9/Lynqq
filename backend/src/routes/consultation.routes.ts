@@ -126,10 +126,3 @@ consultationRouter.post(
   cleanupRecordingUpload,
   asyncHandler(consultationController.uploadRecording),
 );
-
-// Playback of a local recording using a short-lived media token in the query.
-consultationRouter.get(
-  '/:id/recording',
-  validate({ params: consultationIdSchema }),
-  asyncHandler(consultationController.streamRecording),
-);

@@ -8,7 +8,7 @@ import { User, type UserRole } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { creditWallet, debitWallet, getWallet } from './wallet.service.js';
 import { effectivePerMinutePaise, MIN_BILLING_MINUTES, paiseToRupees } from '../utils/pricing.js';
-import { iceServers, signMediaToken } from './meeting.service.js';
+import { iceServers } from './meeting.service.js';
 import { signedRecordingUrl } from './recording.service.js';
 
 export interface PublicParticipant {
@@ -133,18 +133,12 @@ async function toPublicConsultation(
     doc.billedMinutes || (legacyPrice > 0 ? legacyDuration : 0);
 
   let recordingUrl: string | null = null;
-  if (doc.recording.status === 'ready') {
-    if (doc.recording.storage === 'local') {
-      const token = await signMediaToken(String(doc._id), viewerId);
-      recordingUrl = `/consultations/${String(doc._id)}/recording?t=${encodeURIComponent(token)}`;
-    } else if (doc.recording.publicId) {
-      // Private Cloudinary assets need a freshly signed download URL.
-      recordingUrl =
-        signedRecordingUrl(doc.recording.publicId, doc.recording.mimeType ?? 'video/webm') ??
-        doc.recording.url;
-    } else if (doc.recording.url) {
-      recordingUrl = doc.recording.url;
-    }
+  if (doc.recording.status === 'ready' && doc.recording.publicId) {
+    // Recordings live only in Cloudinary; private assets need a freshly
+    // signed download URL on every read.
+    recordingUrl =
+      signedRecordingUrl(doc.recording.publicId, doc.recording.mimeType ?? 'video/webm') ??
+      doc.recording.url;
   }
 
   return {
@@ -1215,7 +1209,7 @@ export async function attachRecording(
   input: {
     url: string | null;
     publicId: string | null;
-    storage: 'cloudinary' | 'local';
+    storage: 'cloudinary';
     mimeType: string;
     sizeBytes: number;
     durationSeconds: number;

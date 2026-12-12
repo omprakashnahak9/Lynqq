@@ -18,7 +18,6 @@ process.env.CLOUDINARY_API_KEY = '';
 process.env.CLOUDINARY_API_SECRET = '';
 // Never launch a browser in tests.
 process.env.RECORDER_ENABLED = 'false';
-process.env.RECORDING_STORAGE = 'local';
 process.env.MEETING_JOIN_EARLY_MINUTES = '10';
 process.env.MEETING_JOIN_LATE_MINUTES = '20';
 
@@ -523,7 +522,7 @@ describe('consultations: lifecycle', () => {
     assert.equal(stale.body.data.consultation.summary.status, 'unavailable');
   });
 
-  it('accepts a recorder upload typed with codecs and marks it ready', async () => {
+  it('rejects recorder uploads when Cloudinary is unconfigured (no local fallback)', async () => {
     const member = await signup();
     const mentor = await createMentor();
     await publishRate(mentor.userId);
@@ -565,7 +564,10 @@ describe('consultations: lifecycle', () => {
         .attach('recording', tempRecording)
         .field('durationSeconds', '12')
         .field('mimeType', 'video/webm;codecs=vp9,opus');
-      assert.equal(uploadResponse.status, 201, JSON.stringify(uploadResponse.body));
+      // Test env blanks the Cloudinary credentials: with no local-storage
+      // fallback the upload must fail cleanly (503) rather than persist a
+      // recording to disk.
+      assert.equal(uploadResponse.status, 503, JSON.stringify(uploadResponse.body));
     } finally {
       await rm(tempRecording, { force: true });
     }
@@ -574,7 +576,7 @@ describe('consultations: lifecycle', () => {
       .get(`/api/v1/consultations/${id}`)
       .set(auth(member.token))
       .expect(200);
-    assert.equal(fetched.body.data.consultation.recording.status, 'ready');
+    assert.equal(fetched.body.data.consultation.recording.status, 'failed');
   });
 
   it('holds mentor withdrawal funds, then refunds on admin rejection', async () => {

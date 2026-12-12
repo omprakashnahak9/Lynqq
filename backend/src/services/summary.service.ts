@@ -6,7 +6,7 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
 import { saveSummary } from './consultation.service.js';
-import { recordingFilePath, signedRecordingUrl } from './recording.service.js';
+import { signedRecordingUrl } from './recording.service.js';
 import { User } from '../models/User.js';
 import { sendSessionSummaryEmail } from './mail.service.js';
 
@@ -111,23 +111,19 @@ export async function generateSummary(consultationId: string): Promise<void> {
       return;
     }
 
-    let filePath: string;
-    if (recording.storage === 'local') {
-      filePath = recordingFilePath(consultationId);
-    } else {
-      const downloaded = recording.publicId
-        ? await downloadCloudinary(recording.publicId, recording.mimeType ?? 'video/webm')
-        : null;
-      if (!downloaded) {
-        await saveSummary(consultationId, {
-          status: 'failed',
-          error: 'Could not access the stored recording.',
-        });
-        return;
-      }
-      tempFile = downloaded;
-      filePath = downloaded;
+    // Recordings exist only in Cloudinary — download the private asset.
+    const downloaded = recording.publicId
+      ? await downloadCloudinary(recording.publicId, recording.mimeType ?? 'video/webm')
+      : null;
+    if (!downloaded) {
+      await saveSummary(consultationId, {
+        status: 'failed',
+        error: 'Could not access the stored recording.',
+      });
+      return;
     }
+    tempFile = downloaded;
+    const filePath = downloaded;
 
     const mimeType = recording.mimeType ?? 'video/webm';
     const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY! });

@@ -89,9 +89,9 @@ const envSchema = z
     // Where the agent should open the recorder page. Falls back to FRONTEND_URL.
     RECORDER_URL_BASE: z.string().url().optional(),
 
-    // Session recordings. Local storage works for development; point the
-    // deployment at Cloudinary (or mount a durable volume) for production.
-    RECORDING_STORAGE: z.enum(['local', 'cloudinary']).default('local'),
+    // Session recordings live ONLY in Cloudinary (lynqq/sessions-recording).
+    // RECORDING_DIR is just the transient upload staging dir (files are
+    // deleted right after upload); nothing is persisted locally.
     RECORDING_DIR: z.string().trim().default('storage/recordings'),
     RECORDING_MAX_BYTES: z.coerce.number().int().min(1).default(500 * 1024 * 1024),
 

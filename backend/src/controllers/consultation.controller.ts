@@ -1,9 +1,6 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
 import type { Request, Response } from 'express';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
-import { Consultation } from '../models/Consultation.js';
 import {
   acceptConsultation,
   attachRecording,
@@ -19,8 +16,7 @@ import {
   rescheduleConsultation,
   type PublicConsultation,
 } from '../services/consultation.service.js';
-import { verifyMediaToken } from '../services/meeting.service.js';
-import { recordingFilePath, storeRecording } from '../services/recording.service.js';
+import { storeRecording } from '../services/recording.service.js';
 import { queueSummary } from '../services/summary.service.js';
 import { endMeetingRoom } from '../realtime/socket.js';
 import { startRecordingAgent } from '../agents/recording.agent.js';
@@ -165,70 +161,6 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
   void queueSummary(consultationId);
 
   sendData(res, { recorded: true, storage: stored.storage, sizeBytes: stored.sizeBytes }, 201);
-}
-
-/** Streams a locally stored recording to an authorised participant. */
-export async function streamRecording(req: Request, res: Response): Promise<void> {
-  const rawToken = typeof req.query.t === 'string' ? req.query.t : '';
-  if (!rawToken) throw AppError.unauthorized('Missing recording token.');
-
-  const claims = await verifyMediaToken(rawToken);
-  if (claims.consultationId !== String(req.params.id ?? '')) {
-    throw AppError.forbidden('This recording token is not valid for that session.');
-  }
-
-  const consultation = await Consultation.findById(String(req.params.id ?? '')).select(
-    'memberId mentorId recording.storage recording.mimeType',
-  );
-  if (!consultation) throw AppError.notFound('Session not found.');
-
-  const isParticipant =
-    String(consultation.memberId) === claims.userId ||
-    String(consultation.mentorId) === claims.userId;
-  if (!isParticipant) {
-    throw AppError.forbidden('You are not part of this session.');
-  }
-  if (consultation.recording.storage !== 'local') {
-    throw AppError.notFound('This recording is not stored locally.');
-  }
-
-  const filePath = recordingFilePath(String(req.params.id ?? ''));
-  let info;
-  try {
-    info = await stat(filePath);
-  } catch {
-    throw AppError.notFound('Recording not found.');
-  }
-
-  const mimeType = consultation.recording.mimeType ?? 'video/webm';
-  const range = req.headers.range;
-  res.setHeader('Content-Type', mimeType);
-  res.setHeader('Accept-Ranges', 'bytes');
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('Content-Disposition', 'inline');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-
-  if (range) {
-    const match = /bytes=(\d*)-(\d*)/.exec(range);
-    if (!match) {
-      throw AppError.validation('Invalid range request.');
-    }
-    const start = match[1] ? Number(match[1]) : 0;
-    const end = match[2] ? Number(match[2]) : info.size - 1;
-    if (start >= info.size || end >= info.size || start > end) {
-      res.status(416).setHeader('Content-Range', `bytes */${info.size}`);
-      res.end();
-      return;
-    }
-    res.status(206);
-    res.setHeader('Content-Range', `bytes ${start}-${end}/${info.size}`);
-    res.setHeader('Content-Length', String(end - start + 1));
-    createReadStream(filePath, { start, end }).pipe(res);
-    return;
-  }
-
-  res.setHeader('Content-Length', String(info.size));
-  createReadStream(filePath).pipe(res);
 }
 
 /** Enables recording on demand (admin only) for a live or upcoming session. */
