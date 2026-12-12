@@ -931,22 +931,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     );
     applyDelta(delta);
     const request = isFollowing ? apiUnfollowMentor(expertId) : apiFollowMentor(expertId);
-    void request
-      .then(async () => {
-        // Refresh directory counts (followers) after the toggle settles.
-        try {
-          const mentors = await fetchMentors();
-          setExperts(mentors.map(mentorToExpert));
-        } catch {
-          // Optimistic counts stand until the next directory load.
-        }
-      })
-      .catch(() => {
-        setFollowedIds((prev) =>
-          prev.includes(expertId) ? prev.filter((id) => id !== expertId) : [...prev, expertId],
-        );
-        applyDelta(-delta);
-      });
+    // No refetch on success: the optimistic ±1 is already the correct count.
+    // Full directory counts reconcile on the next normal load/poll.
+    void request.catch(() => {
+      setFollowedIds((prev) =>
+        prev.includes(expertId) ? prev.filter((id) => id !== expertId) : [...prev, expertId],
+      );
+      applyDelta(-delta);
+    });
   };
 
   const toggleLike = async (postId: string) => {
