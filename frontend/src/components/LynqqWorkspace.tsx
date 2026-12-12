@@ -3194,16 +3194,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   {selectedExpert.sector}
                 </span>
 
-                <button
-                  type="button"
-                  onClick={() => toggleFollow(selectedExpert.id)}
-                  className={`min-h-[40px] px-4 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 ${isFollowingMentor
-                    ? 'bg-[#0070FF]/15 border border-[#0070FF]/35 text-[#0070FF] dark:text-[#73EBFF]'
-                    : 'bg-white/90 dark:bg-[#0D1426]/90 border border-[#0A131A]/20 dark:border-white/15 text-[#0A131A] dark:text-white hover:border-[#0070FF]'
-                    }`}
-                >
-                  {isFollowingMentor ? 'Following' : 'Follow'}
-                </button>
+                {/* Spacer keeps the sector label centered (Follow moved beside Book below) */}
+                <span className="w-11 shrink-0" aria-hidden="true" />
               </header>
 
               {/* Hero Portrait Card + Overlapping Book 1-on-1 Pill */}
@@ -3221,15 +3213,32 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     <span>Rs {perMinuteRate(selectedExpert)}/min</span>
                   </span>
 
-                  <button
-                    type="button"
-                    onClick={() => openDirectMessage(selectedExpert.id)}
-                    aria-label={`Message ${selectedExpert.name}`}
-                    title={`Message ${selectedExpert.name}`}
-                    className="absolute top-3.5 right-3.5 w-10 h-10 rounded-full bg-white/85 dark:bg-[#0A1020]/75 backdrop-blur-md border border-[#0A131A]/20 dark:border-white/20 text-[#0A131A] dark:text-white flex items-center justify-center hover:scale-105 transition-transform cursor-pointer shadow-xs"
+                  {/* Online/offline indicator (Message button now sits beside Book below) */}
+                  <span
+                    className="absolute top-3.5 right-3.5 inline-flex items-center gap-1.5 rounded-full bg-[#0A131A]/65 backdrop-blur-md border border-white/15 px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs"
+                    aria-label={
+                      selectedExpert.isInMeeting
+                        ? `${selectedExpert.name} is in a meeting`
+                        : selectedExpert.availableNow || selectedExpert.isOnline
+                          ? `${selectedExpert.name} is online`
+                          : `${selectedExpert.name} is offline`
+                    }
                   >
-                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                  </button>
+                    <span
+                      className={`h-2 w-2 rounded-full shrink-0 ${
+                        selectedExpert.isInMeeting
+                          ? 'bg-amber-400'
+                          : selectedExpert.availableNow || selectedExpert.isOnline
+                            ? 'bg-emerald-400 animate-pulse'
+                            : 'bg-white/40'
+                      }`}
+                    />
+                    {selectedExpert.isInMeeting
+                      ? 'In a meeting'
+                      : selectedExpert.availableNow || selectedExpert.isOnline
+                        ? 'Online'
+                        : 'Offline'}
+                  </span>
 
                   {/* Centered Translucent Name Pill near bottom of hero photo */}
                   <div className="absolute inset-x-4 bottom-8 flex flex-col items-center gap-1 pointer-events-none">
@@ -3244,8 +3253,20 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   </div>
                 </div>
 
-                {/* Centered Floating Book 1-on-1 Option Pill */}
-                <div className="absolute left-1/2 -translate-x-1/2 bottom-0 z-10">
+                {/* Floating action row: Follow (left) · Book 1-on-1 (center) · Message (right) */}
+                <div className="absolute left-1/2 -translate-x-1/2 bottom-0 z-10 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleFollow(selectedExpert.id)}
+                    aria-pressed={isFollowingMentor}
+                    className={`min-h-[44px] px-4 rounded-full text-xs font-semibold shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] inline-flex items-center transition-all hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer border ${
+                      isFollowingMentor
+                        ? 'bg-[#0070FF]/15 border-[#0070FF]/35 text-[#0070FF] dark:text-[#73EBFF] backdrop-blur-md'
+                        : 'bg-white dark:bg-[#0E162B] border-[#0A131A]/20 dark:border-white/18 text-[#0A131A] dark:text-white hover:border-[#0070FF]'
+                    }`}
+                  >
+                    {isFollowingMentor ? 'Following' : 'Follow'}
+                  </button>
                   {selectedExpert.isInMeeting ? (
                     <button
                       type="button"
@@ -3278,6 +3299,15 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                       <span>Book 1-on-1</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => openDirectMessage(selectedExpert.id)}
+                    aria-label={`Message ${selectedExpert.name}`}
+                    title={`Message ${selectedExpert.name}`}
+                    className="w-11 h-11 shrink-0 rounded-full bg-white dark:bg-[#0E162B] border border-[#0A131A]/20 dark:border-white/18 text-[#0A131A] dark:text-white flex items-center justify-center hover:scale-105 active:scale-[0.98] transition-transform cursor-pointer shadow-[0_8px_24px_rgba(10,19,26,0.14)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+                  >
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
 
