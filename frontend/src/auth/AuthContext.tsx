@@ -44,8 +44,15 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const HAD_SESSION_KEY = 'lynqq-had-session';
+
 function applySession(session: SessionPayload): AuthUser {
   setAccessToken(session.accessToken);
+  try {
+    window.localStorage.setItem(HAD_SESSION_KEY, '1');
+  } catch {
+    // Storage unavailable (private mode): session still works in-memory.
+  }
   return session.user;
 }
 
@@ -88,7 +95,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if (legacyVerificationLink) cleanAuthParams(['verifyEmail']);
 
-      const session = await refreshSession();
+      // Only probe the refresh endpoint when this browser has held a session
+      // before — otherwise every logged-out page load logs a noisy 401.
+      let hadSession = false;
+      try {
+        hadSession = window.localStorage.getItem(HAD_SESSION_KEY) === '1';
+      } catch {
+        hadSession = false;
+      }
+      const session = hadSession ? await refreshSession() : null;
+      if (session) applySession(session);
       if (cancelled) return;
 
       if (session) {
@@ -156,6 +172,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!(error instanceof ApiError)) throw error;
     } finally {
       setAccessToken(null);
+      try {
+        window.localStorage.removeItem(HAD_SESSION_KEY);
+      } catch {
+        // Ignore storage errors during logout.
+      }
       setUser(null);
       setStatus('anonymous');
     }

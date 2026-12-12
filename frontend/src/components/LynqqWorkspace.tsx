@@ -777,7 +777,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     }
 
     api
-      .get<{ application: ProfessionalApplication }>('/applications/me')
+      .get<{ application: ProfessionalApplication | null }>('/applications/me')
       .then(({ application }) => {
         if (active) {
           setProfessionalApplication(application);

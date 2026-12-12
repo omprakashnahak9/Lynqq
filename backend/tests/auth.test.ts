@@ -494,10 +494,11 @@ describe('professional applications', () => {
 
     assert.equal(response.body.error.code, 'VALIDATION_ERROR');
     assert.match(response.body.error.message, /government ID and proof of role/i);
-    await agent
+    const none = await agent
       .get('/api/v1/applications/me')
       .set('Authorization', `Bearer ${token}`)
-      .expect(404);
+      .expect(200);
+    assert.equal(none.body.data.application, null);
   });
 
   it('reads the signed-in user’s persisted application and retains it if storage cleanup fails', async () => {

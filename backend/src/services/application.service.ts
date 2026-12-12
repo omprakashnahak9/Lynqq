@@ -116,11 +116,13 @@ export async function submitApplication(
   return toPublicProfessionalApplication(application);
 }
 
-export async function getOwnApplication(userId: string): Promise<PublicProfessionalApplication> {
+export async function getOwnApplication(
+  userId: string,
+): Promise<PublicProfessionalApplication | null> {
   const application = await ProfessionalApplication.findOne({ userId });
-  if (!application) {
-    throw AppError.notFound('You have not submitted a professional application.');
-  }
+  // "No application yet" is a normal state for most accounts — return null
+  // with 200 instead of a 404 the browser logs as a failed request.
+  if (!application) return null;
   return toPublicProfessionalApplication(application);
 }
 
