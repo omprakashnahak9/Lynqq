@@ -345,6 +345,29 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     });
   }, [loadMentors, onMentorPresenceUpdate, onMentorAvailable]);
 
+  // Keep an open mentor profile in sync with the directory: following (or
+  // any mentor-side change) refreshes `experts`, but the profile renders a
+  // snapshot object — without this the followers count only updated after
+  // a full page refresh.
+  useEffect(() => {
+    setSelectedExpert((prev) => {
+      if (!prev) return prev;
+      const live = experts.find((expert) => expert.id === prev.id);
+      if (!live || live === prev) return prev;
+      if (
+        live.followersCount === prev.followersCount &&
+        live.sessionsCompleted === prev.sessionsCompleted &&
+        live.postCount === prev.postCount &&
+        live.isOnline === prev.isOnline &&
+        live.isInMeeting === prev.isInMeeting &&
+        live.availableNow === prev.availableNow
+      ) {
+        return prev;
+      }
+      return live;
+    });
+  }, [experts]);
+
   // "Notify me when free" subscriptions for busy mentors.
   useEffect(() => {
     if (!user?.id) return;
