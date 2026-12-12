@@ -145,9 +145,22 @@ export function startClientCapture(options: ClientCaptureOptions): ClientCapture
     options.onLiveNote(encodeWav(samples, LIVE_SAMPLE_RATE));
   };
 
+  // An AudioContext created without a user gesture starts suspended, which
+  // silently starves both the recorder mix and the live-notes processor.
+  // Resume on the first interactions and keep retrying until it runs.
+  const resumeAudio = (): void => {
+    if (audioContext.state !== 'running') {
+      void audioContext.resume().catch(() => undefined);
+    }
+  };
+  const resumeTimer = window.setInterval(resumeAudio, 2000);
+  const resumeOnGesture = (): void => resumeAudio();
+  window.addEventListener('pointerdown', resumeOnGesture);
+  window.addEventListener('keydown', resumeOnGesture);
+
   const startLiveNotes = (): void => {
     try {
-      void audioContext.resume().catch(() => undefined);
+      resumeAudio();
       liveSource = audioContext.createMediaStreamSource(audioDestination.stream);
       liveProcessor = audioContext.createScriptProcessor(4096, 1, 1);
       liveGain = audioContext.createGain();
@@ -263,6 +276,9 @@ export function startClientCapture(options: ClientCaptureOptions): ClientCapture
         }
         stopped = true;
         stopResolve = resolve;
+        window.clearInterval(resumeTimer);
+        window.removeEventListener('pointerdown', resumeOnGesture);
+        window.removeEventListener('keydown', resumeOnGesture);
         window.clearInterval(discoverTimer);
         flushLiveNotes(true);
         if (liveProcessor) {

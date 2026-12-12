@@ -217,6 +217,7 @@ export async function uploadClientChunk(req: Request, res: Response): Promise<vo
     .catch(() => false);
   await appendFile(filePath, chunk);
   if (!existed) {
+    logger.info({ consultationId, bytes: chunk.length }, 'Client recording chunk received (first)');
     await markRecordingStarted(consultationId);
     broadcastConsultation(consultationId, 'recording-state', { status: 'recording' });
   }
@@ -283,7 +284,18 @@ export async function uploadLiveNote(req: Request, res: Response): Promise<void>
   }
 
   const wav = extractWavPcm(audio);
+  // Diagnostic: makes a silent/broken capture obvious in server logs instead
+  // of leaving the overlay on "Listening…" forever.
   if (wav) {
+    let peak = 0;
+    for (let i = 0; i + 1 < wav.pcm.length; i += 2) {
+      const sample = Math.abs(wav.pcm.readInt16LE(i));
+      if (sample > peak) peak = sample;
+    }
+    logger.info(
+      { consultationId, bytes: audio.length, peak, sampleRate: wav.sampleRate },
+      peak === 0 ? 'Live-note chunk received SILENT' : 'Live-note chunk received',
+    );
     // Streaming only accepts 16-bit mono PCM at 16 kHz. Anything else is still
     // transcribed, just through the non-streaming fallback.
     if (
