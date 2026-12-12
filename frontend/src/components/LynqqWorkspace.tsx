@@ -204,6 +204,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [editCommentDraft, setEditCommentDraft] = useState('');
   const [engagementNotice, setEngagementNotice] = useState('');
   const [instantWaiting, setInstantWaiting] = useState<{ mentorName: string; consultationId: string } | null>(null);
+  // Post-decision overlays: accepted shows while we auto-join the meeting;
+  // declined stays until the member taps Close.
+  const [instantAccepted, setInstantAccepted] = useState<{ mentorName: string; error?: string } | null>(null);
+  const [instantDeclined, setInstantDeclined] = useState<{ message: string } | null>(null);
   const [sessionNotice, setSessionNotice] = useState('');
   const [notifyMentorIds, setNotifyMentorIds] = useState<Set<string>>(new Set());
   const [mentorFreeToastId, setMentorFreeToastId] = useState<string | null>(null);
@@ -471,41 +475,54 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     return true;
   }, []);
 
+  // Mentor accepted: show the "adding you to the meeting" overlay, then
+  // auto-join. Retry briefly on 409 in case we beat the acceptance write.
+  const joinAfterAccept = useCallback(async (consultationId: string, mentorName: string) => {
+    setInstantAccepted({ mentorName });
+    try {
+      let joinData;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          joinData = await joinConsultation(consultationId);
+          break;
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 409 || attempt === 3) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 700));
+        }
+      }
+      if (joinData) {
+        setMeetingConsultation(joinData.consultation);
+        setInstantAccepted(null);
+      }
+    } catch (error) {
+      console.error('Failed to join consultation:', (error instanceof Error ? error.message : String(error)));
+      setInstantAccepted({
+        mentorName,
+        error: 'The mentor accepted, but joining the meeting failed. Please try joining again from your sessions.',
+      });
+    }
+  }, []);
+
   // Setup instant connect handlers
   useEffect(() => {
-    onInstantConnectAccepted(async (data) => {
+    onInstantConnectAccepted((data) => {
+      const mentorName = instantWaitingRef.current?.mentorName ?? 'The mentor';
       clearInstantWaiting(data.requestId);
-      try {
-        // Mentor accepted! Join the consultation. Retry briefly on 409 in
-        // case we beat the acceptance write by a moment.
-        let joinData;
-        for (let attempt = 0; attempt < 4; attempt += 1) {
-          try {
-            joinData = await joinConsultation(data.requestId);
-            break;
-          } catch (error) {
-            if (!(error instanceof ApiError) || error.status !== 409 || attempt === 3) throw error;
-            await new Promise((resolve) => setTimeout(resolve, 700));
-          }
-        }
-        if (joinData) setMeetingConsultation(joinData.consultation);
-      } catch (error) {
-        console.error('Failed to join consultation:', (error instanceof Error ? error.message : String(error)));
-        setSessionNotice('Failed to join meeting. Please try again.');
-      }
+      void joinAfterAccept(data.requestId, mentorName);
     });
 
     onInstantConnectDeclined((data) => {
       if (!clearInstantWaiting(data.requestId)) return;
-      setSessionNotice(
-        data.reason === 'expired'
-          ? 'The mentor did not respond within 5 minutes, so your instant request expired. Please try again later.'
-          : data.reason === 'error'
-            ? 'The mentor is not online right now. Please try again later or choose another mentor.'
-            : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
-      );
+      setInstantDeclined({
+        message:
+          data.reason === 'expired'
+            ? 'The mentor did not respond within 5 minutes, so your instant request expired. Please try again later.'
+            : data.reason === 'error'
+              ? 'The mentor is not online right now. Please try again later or choose another mentor.'
+              : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
+      });
     });
-  }, [clearInstantWaiting, onInstantConnectAccepted, onInstantConnectDeclined]);
+  }, [clearInstantWaiting, joinAfterAccept, onInstantConnectAccepted, onInstantConnectDeclined]);
 
   // Instant-connect waiting countdown (server auto-declines at zero).
   useEffect(() => {
@@ -542,15 +559,21 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       // arrives here rather than as an instant-connect event — the waiting
       // loader must not stay stuck in that case.
       if (data.type === 'accepted') {
-        clearInstantWaiting(data.consultationId);
+        // Instant request accepted via the requests list (REST) rather than
+        // the instant-connect socket event: same overlay + auto-join flow.
+        const mentorName = instantWaitingRef.current?.mentorName ?? 'The mentor';
+        if (clearInstantWaiting(data.consultationId)) {
+          void joinAfterAccept(data.consultationId, mentorName);
+        }
       } else if (data.type === 'declined' || data.type === 'cancelled') {
         const wasWaiting = clearInstantWaiting(data.consultationId);
         if (wasWaiting) {
-          setSessionNotice(
-            data.type === 'cancelled'
-              ? 'Your instant request was cancelled.'
-              : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
-          );
+          setInstantDeclined({
+            message:
+              data.type === 'cancelled'
+                ? 'Your instant request was cancelled.'
+                : 'The mentor declined your instant request. Please try scheduling for later or choose another mentor.',
+          });
         } else if (data.actorId !== user?.id) {
           // Regular booking (or a confirmed session the mentor cancelled):
           // tell the member visibly instead of silently flipping the status.
@@ -565,7 +588,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       void loadSessions({ silent: true });
       void loadWallet({ silent: true });
     });
-  }, [clearInstantWaiting, loadSessions, loadWallet, onConsultationUpdate, user?.id]);
+  }, [clearInstantWaiting, joinAfterAccept, loadSessions, loadWallet, onConsultationUpdate, user?.id]);
 
   useEffect(() => {
     if (!sessionNotice) return;
@@ -4307,6 +4330,82 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               className="mt-5 min-h-[44px] w-full rounded-full border border-rose-500/40 text-rose-600 dark:text-rose-300 text-sm font-semibold hover:bg-rose-500/10 cursor-pointer"
             >
               Cancel request
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Instant Connect: mentor accepted — we are adding you to the meeting */}
+      {instantAccepted && (
+        <div
+          className="fixed inset-0 z-[86] flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mentor accepted your request"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-6 text-center shadow-xl">
+            {instantAccepted.error ? (
+              <>
+                <h2 className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                  Could not join the meeting
+                </h2>
+                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                  {instantAccepted.error}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setInstantAccepted(null)}
+                  className="mt-5 min-h-[44px] w-full rounded-full bg-[#0070FF] text-white text-sm font-semibold hover:bg-[#005fd6] cursor-pointer"
+                >
+                  Close
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15">
+                  <Check className="h-6 w-6 text-emerald-500" aria-hidden="true" />
+                </span>
+                <h2 className="mt-4 font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                  {instantAccepted.mentorName} accepted your request
+                </h2>
+                <p className="mt-2 flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+                  We are adding you to the meeting…
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Instant Connect: mentor declined/expired — stays until dismissed */}
+      {instantDeclined && (
+        <div
+          className="fixed inset-0 z-[86] flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Request declined"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-6 text-center shadow-xl">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/15">
+              <X className="h-6 w-6 text-rose-500" aria-hidden="true" />
+            </span>
+            <h2 className="mt-4 font-display text-lg font-bold text-[#0A131A] dark:text-white">
+              {instantDeclined.message.includes('expired')
+                ? 'Request expired'
+                : instantDeclined.message.includes('cancelled')
+                  ? 'Request cancelled'
+                  : 'Request declined'}
+            </h2>
+            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              {instantDeclined.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => setInstantDeclined(null)}
+              className="mt-5 min-h-[44px] w-full rounded-full bg-[#0070FF] text-white text-sm font-semibold hover:bg-[#005fd6] cursor-pointer"
+            >
+              Close
             </button>
           </div>
         </div>

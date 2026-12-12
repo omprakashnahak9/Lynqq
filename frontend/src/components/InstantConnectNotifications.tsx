@@ -70,11 +70,11 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
   }
 
   return (
-    <div className="fixed top-20 right-6 z-50 space-y-3 max-w-sm">
+    <div className="fixed inset-x-3 top-4 z-[70] space-y-3 sm:inset-x-auto sm:right-6 sm:top-20 sm:w-full sm:max-w-sm">
       {instantConnectNotifications.map((notification) => (
         <div
           key={notification.requestId}
-          className="bg-white dark:bg-slate-800 rounded-xl shadow-2xl border-2 border-green-500 p-4 animate-in slide-in-from-right"
+          className="w-full bg-white dark:bg-slate-800 rounded-xl shadow-2xl border-2 border-green-500 p-4 animate-in slide-in-from-right"
         >
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
