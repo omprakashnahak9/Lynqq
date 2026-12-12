@@ -99,9 +99,9 @@ const envSchema = z
     // recording is still stored, and the summary is marked unavailable.
     GEMINI_API_KEY: z.string().trim().optional(),
     GEMINI_MODEL: z.string().trim().default('gemini-flash-latest'),
-    // Live note excerpts need low latency, so they default to a flash-lite
-    // alias while the final summary uses the stronger model.
-    GEMINI_LIVE_MODEL: z.string().trim().default('gemini-flash-lite-latest'),
+    // Live in-meeting notes stream through the dedicated Live transcription
+    // model; the final summary uses the generateContent model above.
+    GEMINI_LIVE_MODEL: z.string().trim().default('gemini-transcribe-live-1'),
 
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   })

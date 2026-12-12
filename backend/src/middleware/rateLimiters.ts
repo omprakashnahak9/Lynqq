@@ -112,10 +112,12 @@ export const recordingLimiter = limiter({
 });
 
 /**
- * Live transcription chunks: the agent sends one ~15s excerpt at a time, so a
- * long session needs a few hundred calls. Bounded per IP.
+ * Live transcription chunks: the agent streams ~2s audio windows, so a long
+ * session sends a few thousand calls. Keyed per recorder session rather than
+ * IP because every recorder agent shares the server's egress address.
  */
 export const liveNotesLimiter = limiter({
   windowMs: 60 * 60 * 1000,
-  limit: dev(5000, 20000),
+  limit: dev(4000, 8000),
+  keyGenerator: (req: Request) => req.recorder?.consultationId ?? req.ip ?? 'unknown',
 });

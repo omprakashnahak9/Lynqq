@@ -149,10 +149,10 @@ export function RecorderPage() {
     let stopTimer: number | null = null;
     let drawHandle = 0;
 
-    // Live notes: the mixed call audio is captured in ~12s windows, encoded as
-    // WAV and sent to the backend, which transcribes it with Gemini and pushes
-    // the text to both participants' in-room agent overlay.
-    const LIVE_CHUNK_SECONDS = 12;
+    // Live notes: the mixed call audio is captured in ~2s windows, encoded as
+    // WAV and streamed to the backend's Gemini Live transcription session,
+    // which pushes finalized text to both participants' in-room agent overlay.
+    const LIVE_CHUNK_SECONDS = 2;
     const LIVE_SAMPLE_RATE = 16_000;
     let liveSource: MediaStreamAudioSourceNode | null = null;
     let liveProcessor: ScriptProcessorNode | null = null;
@@ -191,6 +191,8 @@ export function RecorderPage() {
             'Content-Type': 'audio/wav',
           },
           body: encodeWav(samples, LIVE_SAMPLE_RATE),
+          // Never let one stalled upload grow the local audio buffer.
+          signal: AbortSignal.timeout(10_000),
         });
       } catch {
         // Best-effort: a dropped excerpt must not affect the recording.

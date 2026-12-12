@@ -116,13 +116,17 @@ consultationRouter.post(
   asyncHandler(consultationController.startRecording),
 );
 
-// Recording agent live notes (short WAV excerpts, recorder token only).
+// Recording agent live notes: short WAV excerpts are streamed into the
+// session's Gemini Live transcription session (recorder token only).
 consultationRouter.post(
   '/:id/live-notes',
   authenticateRecorder,
   liveNotesLimiter,
   validate({ params: consultationIdSchema }),
-  express.raw({ type: ['audio/wav', 'audio/x-wav'], limit: '4mb' }),
+  express.raw({
+    type: ['audio/wav', 'audio/x-wav', 'audio/pcm', 'application/octet-stream'],
+    limit: '4mb',
+  }),
   asyncHandler(consultationController.uploadLiveNote),
 );
 

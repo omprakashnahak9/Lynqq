@@ -616,6 +616,18 @@ describe('consultations: lifecycle', () => {
       .send(wav)
       .expect(202);
 
+    // WAV extraction feeds raw PCM to the Live stream and keeps the original
+    // container for the non-streaming fallback.
+    const { extractWavPcm, pcmToWav } = await import(
+      '../src/services/liveNotes.service.js'
+    );
+    const pcm = Buffer.alloc(3200, 7);
+    const parsed = extractWavPcm(pcmToWav(pcm));
+    assert.equal(parsed?.sampleRate, 16_000);
+    assert.equal(parsed?.channels, 1);
+    assert.equal(parsed?.bitsPerSample, 16);
+    assert.deepEqual(parsed?.pcm, pcm);
+
     // A user token must not be able to inject notes into a session.
     await request(app)
       .post(`/api/v1/consultations/${id}/live-notes`)

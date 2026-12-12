@@ -18,7 +18,14 @@ import {
 } from '../services/consultation.service.js';
 import { storeRecording } from '../services/recording.service.js';
 import { queueSummary } from '../services/summary.service.js';
-import { queueLiveAudio } from '../services/liveNotes.service.js';
+import {
+  closeLiveSession,
+  extractWavPcm,
+  feedLiveAudio,
+  LIVE_SAMPLE_RATE,
+  pcmToWav,
+  queueLiveAudio,
+} from '../services/liveNotes.service.js';
 import { endMeetingRoom } from '../realtime/socket.js';
 import { startRecordingAgent } from '../agents/recording.agent.js';
 import { AppError } from '../utils/AppError.js';
@@ -162,6 +169,10 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
     durationSeconds,
   });
 
+  // The meeting is over and the video is stored: stop the live-note stream
+  // before the summary reads the collected notes.
+  closeLiveSession(consultationId);
+
   // Fire-and-forget: the summary can take a while and must not block the upload.
   void queueSummary(consultationId);
 
@@ -169,9 +180,10 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
 }
 
 /**
- * Recording agent live-note upload. The agent posts a short WAV excerpt; the
- * server transcribes it in the background and broadcasts the text to the room
- * so both participants see the agent's notes as the call runs.
+ * Recording agent live-note upload. The agent posts a short WAV excerpt that is
+ * fed straight into the consultation's Gemini Live transcription stream; the
+ * finalized transcript is broadcast to the room so both participants see the
+ * agent's notes as the call runs.
  */
 export async function uploadLiveNote(req: Request, res: Response): Promise<void> {
   const consultationId = req.recorder!.consultationId;
@@ -180,7 +192,24 @@ export async function uploadLiveNote(req: Request, res: Response): Promise<void>
     throw AppError.validation('No audio excerpt was received.');
   }
 
-  queueLiveAudio(consultationId, audio, 'audio/wav');
+  const wav = extractWavPcm(audio);
+  if (wav) {
+    // Streaming only accepts 16-bit mono PCM at 16 kHz. Anything else is still
+    // transcribed, just through the non-streaming fallback.
+    if (
+      wav.sampleRate === LIVE_SAMPLE_RATE &&
+      wav.channels === 1 &&
+      wav.bitsPerSample === 16
+    ) {
+      feedLiveAudio(consultationId, wav.pcm, audio);
+    } else {
+      queueLiveAudio(consultationId, audio, 'audio/wav');
+    }
+  } else {
+    // Raw PCM body (audio/pcm): assume the documented 16 kHz mono layout.
+    feedLiveAudio(consultationId, audio, pcmToWav(audio));
+  }
+
   sendData(res, { accepted: true }, 202);
 }
 

@@ -4,9 +4,14 @@ import { env } from '../config/env.js';
 /**
  * Google retires model IDs regularly (gemini-2.0-flash already 404s). Treat
  * GEMINI_MODEL as an override and fall back to the rolling "latest" alias so
- * summaries and live notes keep working after a retirement without a redeploy.
+ * summaries keep working after a retirement without a redeploy.
  */
 export const FALLBACK_GEMINI_MODELS = ['gemini-flash-latest'] as const;
+/**
+ * Non-streaming fallback for live-note excerpts when the Live API session is
+ * unavailable. These must be generateContent-capable models (the streaming
+ * `gemini-transcribe-live-1` cannot be used here).
+ */
 export const FALLBACK_LIVE_MODELS = [
   'gemini-flash-lite-latest',
   'gemini-flash-latest',
@@ -24,9 +29,9 @@ export function geminiModels(): string[] {
   return Array.from(new Set([env.GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS]));
 }
 
-/** Low-latency models for live excerpts, in preference order. */
+/** Low-latency models for the non-streaming excerpt fallback, in order. */
 export function liveNoteModels(): string[] {
-  return Array.from(new Set([env.GEMINI_LIVE_MODEL, ...FALLBACK_LIVE_MODELS]));
+  return [...FALLBACK_LIVE_MODELS];
 }
 
 /** True when the API rejected the model itself, so trying another ID can help. */

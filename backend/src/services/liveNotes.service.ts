@@ -1,3 +1,4 @@
+import { Modality, type Session } from '@google/genai';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
@@ -10,6 +11,16 @@ import {
 
 /** How many live notes are kept per session (older ones roll off). */
 export const MAX_LIVE_NOTES = 400;
+
+/** Live transcription streams raw 16-bit PCM mono at this rate. */
+export const LIVE_SAMPLE_RATE = 16_000;
+
+/** The Live API caps one streaming session at 10 minutes; rotate just before. */
+const LIVE_SESSION_MAX_MS = 8 * 60 * 1000;
+/** Close sessions that have not received audio for a while (crashed recorder). */
+const LIVE_SESSION_IDLE_MS = 3 * 60 * 1000;
+/** After a failed connect, wait before retrying so one bad model cannot spam. */
+const LIVE_CONNECT_RETRY_MS = 60 * 1000;
 
 const TRANSCRIBE_PROMPT = `You are LYNQQ's live meeting-note assistant.
 Transcribe the speech in this short audio excerpt from a private mentoring call.
@@ -58,8 +69,9 @@ export async function appendLiveNote(
 
 /**
  * Transcribes a short (10–15s) audio excerpt with a low-latency Gemini model
- * and posts the result to the room. Called by the recorder agent while the
- * meeting is live; a failure here must never interrupt the call or recording.
+ * and posts the result to the room. This is the fallback used when the Live
+ * streaming session is unavailable; a failure here must never interrupt the
+ * call or recording.
  */
 export async function transcribeLiveAudio(
   consultationId: string,
@@ -120,6 +132,209 @@ export async function transcribeLiveAudio(
   }
 }
 
+interface LiveStreamState {
+  id: number;
+  session: Session;
+  createdAt: number;
+  lastAudioAt: number;
+  lastText: string | null;
+  closing: boolean;
+  closed: boolean;
+}
+
+const LIVE_STREAMS = new Map<string, LiveStreamState>();
+const LIVE_CONNECTING = new Map<string, Promise<LiveStreamState | null>>();
+let liveStreamCounter = 0;
+let liveUnavailableUntil = 0;
+
+async function openLiveStream(
+  consultationId: string,
+): Promise<LiveStreamState | null> {
+  if (!env.geminiConfigured) return null;
+  const existing = LIVE_STREAMS.get(consultationId);
+  if (existing && !existing.closing && !existing.closed) return existing;
+  if (Date.now() < liveUnavailableUntil) return null;
+
+  const inFlight = LIVE_CONNECTING.get(consultationId);
+  if (inFlight) return inFlight;
+
+  const pending = (async (): Promise<LiveStreamState | null> => {
+    const id = (liveStreamCounter += 1);
+    let state: LiveStreamState | null = null;
+    try {
+      const session: Session = await geminiClient().live.connect({
+        model: env.GEMINI_LIVE_MODEL,
+        config: {
+          responseModalities: [Modality.TEXT],
+          // Automatic language detection; VERBATIM emits one finalized
+          // transcript per spoken turn, which is exactly what the overlay
+          // appends (SMART mode would replace the whole buffer every turn).
+          inputAudioTranscription: {},
+        },
+        callbacks: {
+          onopen: () => {
+            logger.info(
+              { consultationId, model: env.GEMINI_LIVE_MODEL },
+              'Live transcription stream connected',
+            );
+          },
+          onmessage: (message) => {
+            if (!state || state.closed) return;
+            if (message.goAway) {
+              // The server is about to close the socket; rotate early so the
+              // next audio chunk opens a fresh session.
+              closeLiveStream(consultationId, 'server-go-away');
+              return;
+            }
+            const text = normalizeTranscript(
+              message.serverContent?.inputTranscription?.text ?? '',
+            );
+            if (!text || text === state.lastText) return;
+            state.lastText = text;
+            void appendLiveNote(consultationId, text).catch((error: unknown) => {
+              logger.warn(
+                { err: error, consultationId },
+                'Could not persist a live meeting note',
+              );
+            });
+          },
+          onerror: (error) => {
+            logger.warn(
+              { err: error, consultationId },
+              'Live transcription stream errored',
+            );
+            closeLiveStream(consultationId, 'error');
+          },
+          onclose: (event) => {
+            if (state) state.closed = true;
+            if (LIVE_STREAMS.get(consultationId)?.id === id) {
+              LIVE_STREAMS.delete(consultationId);
+            }
+            logger.info(
+              { consultationId, reason: event.reason },
+              'Live transcription stream closed',
+            );
+          },
+        },
+      });
+
+      state = {
+        id,
+        session,
+        createdAt: Date.now(),
+        lastAudioAt: Date.now(),
+        lastText: null,
+        closing: false,
+        closed: false,
+      };
+      LIVE_STREAMS.set(consultationId, state);
+      return state;
+    } catch (error) {
+      // Streaming is unavailable (bad model id, quota, network). Fall back to
+      // per-excerpt transcription and retry the stream later.
+      liveUnavailableUntil = Date.now() + LIVE_CONNECT_RETRY_MS;
+      logger.warn(
+        { err: error, consultationId, model: env.GEMINI_LIVE_MODEL },
+        'Live transcription stream unavailable; falling back to excerpt transcription',
+      );
+      return null;
+    } finally {
+      LIVE_CONNECTING.delete(consultationId);
+    }
+  })();
+
+  LIVE_CONNECTING.set(consultationId, pending);
+  return pending;
+}
+
+/**
+ * Drains and closes a consultation's streaming session. Final transcripts for
+ * audio already sent may still arrive for a moment, so the socket is closed on
+ * a short delay.
+ */
+export function closeLiveStream(consultationId: string, reason = 'closed'): void {
+  const state = LIVE_STREAMS.get(consultationId);
+  if (!state) return;
+  LIVE_STREAMS.delete(consultationId);
+  state.closing = true;
+  try {
+    state.session.sendRealtimeInput({ audioStreamEnd: true });
+  } catch {
+    // The socket may already be gone.
+  }
+  windowlessSetTimeout(() => {
+    state.closed = true;
+    try {
+      state.session.close();
+    } catch {
+      // Already closed.
+    }
+    logger.info({ consultationId, reason }, 'Live transcription session ended');
+  }, 1500);
+}
+
+function windowlessSetTimeout(fn: () => void, ms: number): void {
+  const timer = setTimeout(fn, ms);
+  // Never keep the process (or a test runner) alive for a drain timer.
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
+/**
+ * Feeds one chunk of 16 kHz mono 16-bit PCM into the consultation's live
+ * transcription stream. `wavFallback` is the same chunk as a WAV container, so
+ * a failed stream can still be transcribed by the non-streaming fallback.
+ */
+export function feedLiveAudio(
+  consultationId: string,
+  pcm: Buffer,
+  wavFallback: Buffer | null,
+): void {
+  if (!env.geminiConfigured || pcm.length === 0) return;
+  void feedLiveAudioAsync(consultationId, pcm, wavFallback);
+}
+
+async function feedLiveAudioAsync(
+  consultationId: string,
+  pcm: Buffer,
+  wavFallback: Buffer | null,
+): Promise<void> {
+  try {
+    let state: LiveStreamState | null | undefined = LIVE_STREAMS.get(consultationId);
+    if (!state || state.closing || state.closed) {
+      state = await openLiveStream(consultationId);
+    }
+    // A stream near the server's 10-minute limit is rotated rather than cut
+    // off mid-sentence.
+    if (state && Date.now() - state.createdAt > LIVE_SESSION_MAX_MS) {
+      closeLiveStream(consultationId, 'rotated');
+      state = await openLiveStream(consultationId);
+    }
+    if (!state) {
+      if (wavFallback) queueLiveAudio(consultationId, wavFallback, 'audio/wav');
+      return;
+    }
+    if (state.closing || state.closed) {
+      if (wavFallback) queueLiveAudio(consultationId, wavFallback, 'audio/wav');
+      return;
+    }
+
+    state.lastAudioAt = Date.now();
+    state.session.sendRealtimeInput({
+      audio: {
+        data: pcm.toString('base64'),
+        mimeType: `audio/pcm;rate=${LIVE_SAMPLE_RATE}`,
+      },
+    });
+  } catch (error) {
+    logger.warn(
+      { err: error, consultationId, bytes: pcm.length },
+      'Could not stream live audio to Gemini',
+    );
+    closeLiveStream(consultationId, 'send-failed');
+    if (wavFallback) queueLiveAudio(consultationId, wavFallback, 'audio/wav');
+  }
+}
+
 interface LiveQueueState {
   tail: Promise<void>;
   pending: number;
@@ -129,9 +344,9 @@ const LIVE_QUEUES = new Map<string, LiveQueueState>();
 const MAX_QUEUED_CHUNKS = 4;
 
 /**
- * Queues one audio excerpt for transcription. Chunks are processed in order so
- * the overlay reads chronologically; if Gemini falls behind, extra chunks are
- * dropped rather than buffering unbounded audio in memory.
+ * Queues one audio excerpt for the non-streaming fallback. Chunks are
+ * processed in order so the overlay reads chronologically; if Gemini falls
+ * behind, extra chunks are dropped rather than buffering unbounded audio.
  */
 export function queueLiveAudio(
   consultationId: string,
@@ -145,7 +360,10 @@ export function queueLiveAudio(
     pending: 0,
   };
   if (state.pending >= MAX_QUEUED_CHUNKS) {
-    logger.warn({ consultationId }, 'Dropping live note chunk: transcription is behind');
+    logger.warn(
+      { consultationId },
+      'Dropping live note chunk: transcription is behind',
+    );
     return;
   }
 
@@ -160,3 +378,96 @@ export function queueLiveAudio(
   state.tail = run;
   LIVE_QUEUES.set(consultationId, state);
 }
+
+/**
+ * Ends all live-note work for a consultation (called when the recording has
+ * been stored or the session failed). Idle sessions are also swept, so a
+ * crashed recorder cannot leak a Gemini stream.
+ */
+export function closeLiveSession(consultationId: string): void {
+  closeLiveStream(consultationId, 'session-finished');
+}
+
+export interface WavPcm {
+  pcm: Buffer;
+  sampleRate: number;
+  channels: number;
+  bitsPerSample: number;
+}
+
+/**
+ * Extracts the raw PCM payload from a RIFF/WAVE buffer. Returns null when the
+ * buffer is not a WAV file, so callers can treat it as raw PCM instead.
+ */
+export function extractWavPcm(wav: Buffer): WavPcm | null {
+  if (
+    wav.length < 44 ||
+    wav.toString('ascii', 0, 4) !== 'RIFF' ||
+    wav.toString('ascii', 8, 12) !== 'WAVE'
+  ) {
+    return null;
+  }
+
+  let offset = 12;
+  let sampleRate = LIVE_SAMPLE_RATE;
+  let channels = 1;
+  let bitsPerSample = 16;
+
+  while (offset + 8 <= wav.length) {
+    const id = wav.toString('ascii', offset, offset + 4);
+    const size = wav.readUInt32LE(offset + 4);
+    const start = offset + 8;
+    if (id === 'fmt ' && size >= 16 && start + 16 <= wav.length) {
+      channels = wav.readUInt16LE(start + 2) || 1;
+      sampleRate = wav.readUInt32LE(start + 4) || LIVE_SAMPLE_RATE;
+      bitsPerSample = wav.readUInt16LE(start + 14) || 16;
+    } else if (id === 'data') {
+      const end = Math.min(start + size, wav.length);
+      return {
+        pcm: wav.subarray(start, end),
+        sampleRate,
+        channels,
+        bitsPerSample,
+      };
+    }
+    // Chunks are word-aligned: odd payloads carry one padding byte.
+    offset = start + size + (size % 2);
+  }
+  return null;
+}
+
+/** Wraps raw 16 kHz mono PCM in a WAV header for the fallback transcriber. */
+export function pcmToWav(
+  pcm: Buffer,
+  sampleRate = LIVE_SAMPLE_RATE,
+  channels = 1,
+  bitsPerSample = 16,
+): Buffer {
+  const header = Buffer.alloc(44);
+  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
+  const blockAlign = (channels * bitsPerSample) / 8;
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+const idleSweeper = setInterval(() => {
+  const now = Date.now();
+  for (const [consultationId, state] of LIVE_STREAMS) {
+    if (now - state.lastAudioAt > LIVE_SESSION_IDLE_MS) {
+      closeLiveStream(consultationId, 'idle');
+    }
+  }
+}, 60_000);
+if (typeof idleSweeper.unref === 'function') idleSweeper.unref();
