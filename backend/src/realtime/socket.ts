@@ -112,6 +112,17 @@ function notifyUser(userId: string, event: string, payload: unknown): void {
   if (sockets.length > 0) io?.of('/').to(sockets).emit(event, payload);
 }
 
+/**
+ * Instant-connect events go to EVERY live socket of the user (phone PWA +
+ * desktop tab + ...). Emitting to only the primary socket meant the mentor
+ * card appeared on whichever device connected first — often a background
+ * tab — while the device in hand showed nothing.
+ */
+function emitToUserSockets(userId: string, event: string, payload: unknown): void {
+  const sockets = allSockets(userId);
+  if (sockets.length > 0) io?.of('/').to(sockets).emit(event, payload);
+}
+
 function stopRecordingFor(consultationId: string): void {
   broadcast(consultationId, 'stop-recording', { reason: 'ended' });
 }
@@ -261,19 +272,13 @@ export function attachSocketServer(server: HttpServer): Server {
           void (async () => {
             const expired = await expireInstantRequest(consultationId);
             if (!expired) return;
-            const memberSocket = primarySocket(expired.memberId);
-            if (memberSocket) {
-              io?.to(memberSocket).emit('instant-connect-declined', {
-                requestId: consultationId,
-                reason: 'expired',
-              });
-            }
-            const mentorSocket = primarySocket(expired.mentorId);
-            if (mentorSocket) {
-              io?.to(mentorSocket).emit('instant-connect-expired', {
-                requestId: consultationId,
-              });
-            }
+            emitToUserSockets(expired.memberId, 'instant-connect-declined', {
+              requestId: consultationId,
+              reason: 'expired',
+            });
+            emitToUserSockets(expired.mentorId, 'instant-connect-expired', {
+              requestId: consultationId,
+            });
           })().catch((error) => {
             logger.error({ err: error, consultationId }, 'Instant request expiry failed');
           });
@@ -306,8 +311,8 @@ export function attachSocketServer(server: HttpServer): Server {
 
         const requestId = data.consultationId; // Use consultation ID as request ID
 
-        // Send notification to mentor
-        io?.to(mentorSocketId).emit('instant-connect-notification', {
+        // Send notification to mentor (all live sockets/devices)
+        emitToUserSockets(data.mentorId, 'instant-connect-notification', {
           requestId,
           consultationId: data.consultationId,
           from: {
@@ -353,7 +358,7 @@ export function attachSocketServer(server: HttpServer): Server {
         }
 
         // Notify user that mentor accepted with the consultation ID
-        io?.to(userSocketId).emit('instant-connect-accepted', {
+        emitToUserSockets(data.userId, 'instant-connect-accepted', {
           requestId: data.requestId,
           mentorId: userId,
           consultationId,
@@ -385,12 +390,9 @@ export function attachSocketServer(server: HttpServer): Server {
           logger.error({ error: declineError, userId, consultationId }, 'Failed to persist instant-connect decline');
         }
 
-        const userSocketId = primarySocket(data.userId);
-        if (userSocketId) {
-          io?.to(userSocketId).emit('instant-connect-declined', {
-            requestId: data.requestId,
-          });
-        }
+        emitToUserSockets(data.userId, 'instant-connect-declined', {
+          requestId: data.requestId,
+        });
 
         logger.info({ mentorId: userId, userId: data.userId, requestId: data.requestId }, 'Instant connect declined');
       } catch (error) {
