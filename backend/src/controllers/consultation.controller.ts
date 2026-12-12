@@ -312,7 +312,7 @@ export async function uploadLiveNote(req: Request, res: Response): Promise<void>
     // sentences ("Hello, can you hear me?") out of room tone. Drop the chunk.
     // Kept low (soft/distant speech often sits at 0.006–0.02 RMS); the buffered
     // fallback + anti-hallucination prompt handle the rest.
-    if (rms < 0.005) {
+    if (rms < 0.003) {
       sendData(res, { accepted: true, skipped: 'silence' }, 202);
       return;
     }

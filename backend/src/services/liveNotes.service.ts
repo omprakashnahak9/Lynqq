@@ -368,7 +368,10 @@ function flushFallbackBuffer(consultationId: string): void {
   if (!buffer || buffer.parts.length === 0) return;
   FALLBACK_BUFFERS.delete(consultationId);
   if (buffer.timer) clearTimeout(buffer.timer);
-  const audio = Buffer.concat(buffer.parts);
+  // Parts are raw PCM (headers stripped in queueLiveAudio): concatenating
+  // whole WAV files would embed a header mid-stream and corrupt the audio.
+  // Wrap the merged PCM in a single WAV for the excerpt model.
+  const audio = pcmToWav(Buffer.concat(buffer.parts));
   const state = LIVE_QUEUES.get(consultationId) ?? {
     tail: Promise.resolve(),
     pending: 0,
@@ -406,8 +409,10 @@ export function queueLiveAudio(
     buffer.timer = setTimeout(() => flushFallbackBuffer(consultationId), 12_000);
     buffer.timer.unref?.();
   }
-  buffer.parts.push(audio);
-  buffer.bytes += audio.length;
+  const wav = extractWavPcm(audio);
+  const pcm = wav && wav.sampleRate === LIVE_SAMPLE_RATE ? wav.pcm : audio;
+  buffer.parts.push(pcm);
+  buffer.bytes += pcm.length;
   if (buffer.bytes >= FALLBACK_FLUSH_BYTES) {
     flushFallbackBuffer(consultationId);
   }
