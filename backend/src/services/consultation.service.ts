@@ -10,7 +10,6 @@ import { creditWallet, debitWallet, getWallet } from './wallet.service.js';
 import { effectivePerMinutePaise, MIN_BILLING_MINUTES, paiseToRupees } from '../utils/pricing.js';
 import { iceServers } from './meeting.service.js';
 import { signedRecordingUrl, storeRecording } from './recording.service.js';
-import { sendLiveNotesFallback } from './sessionNotesMail.service.js';
 
 export interface PublicParticipant {
   id: string;
@@ -1262,7 +1261,6 @@ export async function failRecording(id: string, error: string): Promise<void> {
       };
     } | null>();
   if (!existing) return;
-  const wasAlreadyFailed = existing.recording.status === 'failed';
 
   await Consultation.updateOne(
     { _id: id },
@@ -1278,14 +1276,7 @@ export async function failRecording(id: string, error: string): Promise<void> {
   );
   await notifyConsultationChangedById(id, 'recording-failed');
 
-  // The video may be gone, but the agent's live notes are still valuable:
-  // email them once instead of leaving both participants with nothing.
-  if (!wasAlreadyFailed && (existing.recording.notes?.length ?? 0) > 0) {
-    void sendLiveNotesFallback(
-      existing,
-      'The recording could not be saved, so here are the live notes the LYNQQ agent captured during your session.',
-    ).catch(() => undefined);
-  }
+  // Live notes remain visible in-app on the session card (no email anymore).
 }
 
 export async function attachRecording(

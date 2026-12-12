@@ -6,9 +6,7 @@ import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
 import { saveSummary } from './consultation.service.js';
 import { signedRecordingUrl } from './recording.service.js';
-import { User } from '../models/User.js';
-import { sendSessionSummaryEmail } from './mail.service.js';
-import { sendLiveNotesFallback, notesToTranscript } from './sessionNotesMail.service.js';
+import { notesToTranscript } from './sessionNotesMail.service.js';
 import {
   geminiClient,
   geminiModels,
@@ -106,10 +104,6 @@ export async function generateSummary(consultationId: string): Promise<void> {
         status: 'unavailable',
         error: 'No recording is available for this session.',
       });
-      await sendLiveNotesFallback(
-        consultation,
-        'The recording could not be processed, so here are the live notes the LYNQQ agent captured during your session.',
-      );
       return;
     }
 
@@ -118,10 +112,6 @@ export async function generateSummary(consultationId: string): Promise<void> {
         status: 'unavailable',
         error: 'Summary generation is not configured on this server.',
       });
-      await sendLiveNotesFallback(
-        consultation,
-        'Summary generation is unavailable, so here are the live notes the LYNQQ agent captured during your session.',
-      );
       return;
     }
 
@@ -134,10 +124,6 @@ export async function generateSummary(consultationId: string): Promise<void> {
         status: 'failed',
         error: 'Could not access the stored recording.',
       });
-      await sendLiveNotesFallback(
-        consultation,
-        'The recording could not be accessed, so here are the live notes the LYNQQ agent captured during your session.',
-      );
       return;
     }
     tempFile = downloaded;
@@ -218,50 +204,7 @@ export async function generateSummary(consultationId: string): Promise<void> {
       );
     }
 
-    // Email the summary + transcript (subtitles) to BOTH participants.
-    // Best-effort: a mail failure must never fail the summary itself.
-    try {
-      const participants = await User.find({
-        _id: { $in: [consultation.memberId, consultation.mentorId] },
-      })
-        .select('email')
-        .lean<{ email: string }[]>();
-      const scheduledAt = new Date(consultation.scheduledAt).toLocaleString('en-US', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      });
-      const results = await Promise.allSettled(
-        participants.map((participant) =>
-          sendSessionSummaryEmail(participant.email, {
-            topic: consultation.topic,
-            scheduledAt,
-            summary: payload.summary,
-            highlights: payload.highlights,
-            actionItems: payload.actionItems,
-            transcript,
-          }),
-        ),
-      );
-      results.forEach((result, index) => {
-        if (result.status === 'rejected') {
-          logger.error(
-            { err: result.reason, consultationId, to: participants[index]?.email },
-            'Session summary email failed',
-          );
-        }
-      });
-      logger.info(
-        {
-          consultationId,
-          delivered: results.filter((r) => r.status === 'fulfilled').length,
-          total: results.length,
-        },
-        'Session summary emails sent',
-      );
-    } catch (error) {
-      logger.warn({ err: error, consultationId }, 'Session summary emails failed');
-    }
-
+    // Summary + transcript are shown in-app only (no email delivery).
     await ai.files.delete({ name: file.name! }).catch(() => undefined);
     logger.info({ consultationId }, 'Session summary generated');
   } catch (error) {
@@ -271,18 +214,7 @@ export async function generateSummary(consultationId: string): Promise<void> {
       error: error instanceof Error ? error.message : 'Summary generation failed.',
       model: env.GEMINI_MODEL,
     }).catch(() => undefined);
-    // Keep the session useful even when Gemini fails after recording.
-    await Consultation.findById(consultationId)
-      .select('memberId mentorId topic scheduledAt recording.notes')
-      .lean()
-      .then((doc) => {
-        if (!doc) return;
-        return sendLiveNotesFallback(
-          doc,
-          'The full summary could not be generated, so here are the live notes the LYNQQ agent captured during your session.',
-        );
-      })
-      .catch(() => undefined);
+    // Live notes captured during the call remain visible in-app as fallback.
   } finally {
     RUNNING.delete(consultationId);
     if (tempFile) {

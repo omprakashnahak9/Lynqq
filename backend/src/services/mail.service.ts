@@ -58,7 +58,9 @@ async function deliver(payload: MailPayload): Promise<void> {
 
   try {
     await client.sendMail({
-      from: env.MAIL_FROM,
+      from:
+        env.MAIL_FROM ??
+        (env.SMTP_USER ? `LYNQQ <${env.SMTP_USER}>` : 'LYNQQ <auth@lynqq.space>'),
       to: payload.to,
       subject: payload.subject,
       text: payload.text,
@@ -153,14 +155,6 @@ export function buildSessionSummaryEmail(input: SessionSummaryEmailInput): {
   ].join('\n');
 
   return { subject, text, html };
-}
-
-export async function sendSessionSummaryEmail(
-  to: string,
-  input: SessionSummaryEmailInput,
-): Promise<void> {
-  const { subject, text, html } = buildSessionSummaryEmail(input);
-  await deliver({ to, subject, text, html });
 }
 
 export async function sendVerificationCodeEmail(to: string, code: string): Promise<void> {

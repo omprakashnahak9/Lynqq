@@ -57,7 +57,10 @@ const envSchema = z
     SMTP_SECURE: booleanString(false),
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
-    MAIL_FROM: z.string().default('LYNQQ <auth@lynqq.space>'),
+    // Optional: when unset, mail.service falls back to SMTP_USER (providers
+    // like Gmail reject a From that does not match the authenticated account,
+    // which silently breaks summary/auth delivery).
+    MAIL_FROM: z.string().optional(),
 
     // Cloudinary stores profile photos. Without these three values the avatar
     // endpoint responds 503 and the rest of the app keeps working.

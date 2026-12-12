@@ -567,8 +567,8 @@ export function MeetingRoom({
             {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
           </p>
           <p className="max-w-sm text-xs text-white/45">
-            The agent left the room. Its notes and the full transcript will be emailed to both
-            participants once processing finishes.
+            The agent left the room. Its notes and the full transcript will be available on your
+            session card once processing finishes.
           </p>
           <button
             type="button"
@@ -713,7 +713,7 @@ export function MeetingRoom({
                     {agentEffective
                       ? 'In the room · taking notes live'
                       : status === 'ended'
-                        ? 'Left the room · notes emailed after processing'
+                        ? 'Left the room · notes saved to your session'
                         : recordingState === 'failed'
                           ? 'Agent unavailable · recording could not start'
                           : status === 'live'
@@ -767,8 +767,8 @@ export function MeetingRoom({
             </div>
 
             <p className="border-t border-white/10 px-4 py-2.5 text-[10px] leading-relaxed text-white/40">
-              Notes are shared with both participants and emailed with the full transcript after
-              the call.
+              Notes are shared with both participants and saved with the full transcript on
+              your session card after the call.
             </p>
           </aside>
         )}
