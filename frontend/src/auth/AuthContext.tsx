@@ -82,15 +82,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Single-device sessions: when the server revokes this device's session
   // (new login elsewhere), drop back to the signed-out UI immediately.
+  // Functional updates only — a stale `status` closure here previously left
+  // the workspace mounted, looping 401s from its polling intervals forever.
   useEffect(
     () =>
       onSessionExpired(() => {
-        if (status !== 'loading') {
-          setUser(null);
-          setStatus('anonymous');
-        }
+        setUser(null);
+        setStatus((current) => (current === 'authenticated' ? 'anonymous' : current));
       }),
-    [status],
+    [],
   );
 
   useEffect(() => {
