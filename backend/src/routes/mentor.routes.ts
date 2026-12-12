@@ -15,6 +15,10 @@ mentorRouter.get('/notify-me', asyncHandler(mentorController.myInterests));
 
 // Follow state (registered before /:id routes).
 mentorRouter.get('/following', asyncHandler(mentorController.following));
+mentorRouter.get(
+  '/:id/reviews',
+  asyncHandler(mentorController.reviews),
+);
 mentorRouter.post(
   '/:id/follow',
   verifyOrigin,

@@ -50,6 +50,36 @@ export function fetchFollowingMentors(): Promise<{ mentorIds: string[] }> {
   return api.get<{ mentorIds: string[] }>('/mentors/following');
 }
 
+export interface MentorReview {
+  id: string;
+  memberName: string;
+  rating: number;
+  comment: string | null;
+  createdAt: string;
+}
+
+export interface MentorReviewsResult {
+  averageRating: number;
+  ratingsCount: number;
+  reviews: MentorReview[];
+}
+
+/** Public reviews + average star rating for a mentor profile. */
+export async function fetchMentorReviews(mentorId: string): Promise<MentorReviewsResult> {
+  const result = await api.get<MentorReviewsResult>(`/mentors/${mentorId}/reviews`);
+  return {
+    averageRating: result.averageRating,
+    ratingsCount: result.ratingsCount,
+    reviews: result.reviews.map((review) => ({
+      id: review.id,
+      memberName: review.memberName,
+      rating: review.rating,
+      comment: review.comment,
+      createdAt: review.createdAt,
+    })),
+  };
+}
+
 export function fetchMyNotifyMentors(): Promise<{ mentorIds: string[] }> {
   return api.get<{ mentorIds: string[] }>('/mentors/notify-me');
 }

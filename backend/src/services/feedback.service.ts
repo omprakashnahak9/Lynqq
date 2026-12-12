@@ -160,6 +160,29 @@ export async function listFeedbackForAdmin(limit = 100): Promise<SessionFeedback
   return docs.map((doc) => toDTO(doc, names));
 }
 
+/** Public mentor reviews (latest first) with the average-rating summary. */
+export async function listMentorReviews(
+  mentorId: string,
+  limit = 50,
+): Promise<{
+  averageRating: number;
+  ratingsCount: number;
+  reviews: SessionFeedbackDTO[];
+}> {
+  const stats = await mentorRatingStats([mentorId]);
+  const summary = stats.get(mentorId) ?? { averageRating: 0, ratingsCount: 0 };
+  const docs = await SessionFeedback.find({ mentorId })
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .lean();
+  const names = await nameMap(docs.map((d) => String(d.memberId)));
+  return {
+    averageRating: summary.averageRating,
+    ratingsCount: summary.ratingsCount,
+    reviews: docs.map((doc) => toDTO(doc, names)),
+  };
+}
+
 export async function markFeedbackReviewed(id: string, reviewed: boolean): Promise<void> {
   await SessionFeedback.updateOne({ _id: id }, { $set: { reviewed } });
 }

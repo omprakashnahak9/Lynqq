@@ -73,6 +73,7 @@ import {
 } from '../lib/posts';
 import {
   fetchFollowingMentors,
+  fetchMentorReviews,
   fetchMentors,
   fetchMyNotifyMentors,
   followMentor as apiFollowMentor,
@@ -80,6 +81,7 @@ import {
   subscribeMentorNotify,
   unfollowMentor as apiUnfollowMentor,
   unsubscribeMentorNotify,
+  type MentorReviewsResult,
 } from '../lib/mentors';
 import {
   fetchConversations,
@@ -129,7 +131,7 @@ const mapWalletSnapshot = (snapshot: WalletSnapshot): WalletState => ({
   transactions: snapshot.transactions,
 });
 
-type ProfileContentFilter = 'posts' | 'demos';
+type ProfileContentFilter = 'posts' | 'demos' | 'reviews';
 
 /** The published per-minute rate, converting legacy hourly pricing if needed. */
 function perMinuteRate(expert: Expert): number {
@@ -299,6 +301,28 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   );
   const [profileSection, setProfileSection] = useState<'sessions' | 'saved' | 'following'>('sessions');
   const [profileContentFilter, setProfileContentFilter] = useState<ProfileContentFilter>('posts');
+  const [mentorReviews, setMentorReviews] = useState<MentorReviewsResult | null>(null);
+  const [mentorReviewsLoading, setMentorReviewsLoading] = useState(false);
+
+  // Load public reviews whenever the profile's Reviews tab is opened.
+  useEffect(() => {
+    if (!selectedExpert || profileContentFilter !== 'reviews') return;
+    let cancelled = false;
+    setMentorReviewsLoading(true);
+    void fetchMentorReviews(selectedExpert.id)
+      .then((result) => {
+        if (!cancelled) setMentorReviews(result);
+      })
+      .catch(() => {
+        if (!cancelled) setMentorReviews(null);
+      })
+      .finally(() => {
+        if (!cancelled) setMentorReviewsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedExpert, profileContentFilter]);
   const [contentDropdownOpen, setContentDropdownOpen] = useState(false);
   const [showBookPicker, setShowBookPicker] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -3184,6 +3208,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         const mentorPosts = mentorPostList.filter((p) => p.videoPlacement !== 'profile');
         const showVideos = profileContentFilter === 'demos';
         const showInsights = profileContentFilter === 'posts';
+        const showReviews = profileContentFilter === 'reviews';
         const hasVisibleContent =
           (showVideos && mentorVideos.length > 0) || (showInsights && mentorPosts.length > 0);
         const formatCount = (value: number): string =>
@@ -3382,6 +3407,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   <h2 className="font-display text-lg text-[#0A131A] dark:text-white">
                     {profileContentFilter === 'posts' ? (
                       <span className="font-bold">Posts</span>
+                    ) : profileContentFilter === 'reviews' ? (
+                      <span className="font-bold">Reviews</span>
                     ) : (
                       <span className="font-bold">Demo Consulting Videos</span>
                     )}
@@ -3403,7 +3430,11 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                       className="relative z-30 min-h-[38px] px-3.5 rounded-full bg-white/90 dark:bg-[#0D1426]/90 backdrop-blur-md border border-[#0A131A]/25 dark:border-white/15 text-xs font-semibold text-[#0A131A] dark:text-white inline-flex items-center gap-1.5 hover:border-[#0070FF] dark:hover:border-[#73EBFF]/60 shadow-xs transition-colors cursor-pointer"
                     >
                       <span>
-                        {profileContentFilter === 'posts' ? 'Posts' : 'Demo Consulting Videos'}
+                        {profileContentFilter === 'posts'
+                          ? 'Posts'
+                          : profileContentFilter === 'reviews'
+                            ? 'Reviews'
+                            : 'Demo Consulting Videos'}
                       </span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 transition-transform duration-150 ${contentDropdownOpen ? 'rotate-180' : ''
@@ -3422,6 +3453,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                           [
                             { key: 'posts', label: 'Posts' },
                             { key: 'demos', label: 'Demo Consulting Videos' },
+                            { key: 'reviews', label: 'Reviews' },
                           ] as const
                         ).map((option) => {
                           const isSelected = profileContentFilter === option.key;
@@ -3450,7 +3482,76 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   </div>
                 </div>
 
-                {!hasVisibleContent ? (
+                {showReviews ? (
+                  mentorReviewsLoading ? (
+                    <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                      Loading reviews…
+                    </div>
+                  ) : mentorReviews && mentorReviews.ratingsCount > 0 ? (
+                    <div className="space-y-4">
+                      <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-5 text-center">
+                        <p className="font-display text-3xl font-bold tabular-nums text-[#0A131A] dark:text-white">
+                          {mentorReviews.averageRating.toFixed(1)}
+                        </p>
+                        <p className="mt-1 flex items-center justify-center gap-0.5" aria-label={`${mentorReviews.averageRating} out of 5 stars`}>
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              className={`h-5 w-5 ${
+                                star <= Math.round(mentorReviews.averageRating)
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-slate-300 dark:text-white/25'
+                              }`}
+                              aria-hidden="true"
+                            />
+                          ))}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          {mentorReviews.ratingsCount}{' '}
+                          {mentorReviews.ratingsCount === 1 ? 'rating' : 'ratings'} from completed sessions
+                        </p>
+                      </div>
+                      {mentorReviews.reviews.map((review) => (
+                        <article
+                          key={review.id}
+                          className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-4"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-[#0A131A] dark:text-white">
+                              {review.memberName}
+                            </p>
+                            <span className="flex items-center gap-0.5" aria-label={`${review.rating} of 5 stars`}>
+                              {[1, 2, 3, 4, 5].map((star) => (
+                                <Star
+                                  key={star}
+                                  className={`h-3.5 w-3.5 ${
+                                    star <= review.rating
+                                      ? 'fill-amber-400 text-amber-400'
+                                      : 'text-slate-300 dark:text-white/25'
+                                  }`}
+                                  aria-hidden="true"
+                                />
+                              ))}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+                            {formatSessionTime(review.createdAt)}
+                          </p>
+                          {review.comment && (
+                            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                              {review.comment}
+                            </p>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                      No reviews yet. Ratings appear here after members complete a session with{' '}
+                      {selectedExpert.firstName}.
+                    </div>
+                  )
+                ) : !hasVisibleContent ? (
                   <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
                     No content published in this category yet.
                   </div>

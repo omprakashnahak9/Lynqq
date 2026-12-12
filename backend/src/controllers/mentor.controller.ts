@@ -53,6 +53,13 @@ export async function unfollow(req: Request, res: Response): Promise<void> {
   sendNoContent(res);
 }
 
+/** Public reviews + average rating for a mentor profile. */
+export async function reviews(req: Request, res: Response): Promise<void> {
+  const { listMentorReviews } = await import('../services/feedback.service.js');
+  const result = await listMentorReviews(mentorIdParam(req));
+  sendData(res, result);
+}
+
 /** Mentor ids the signed-in user follows (restores Follow button state). */
 export async function following(req: Request, res: Response): Promise<void> {
   const mentorIds = await listFollowingIds(req.auth!.userId);
