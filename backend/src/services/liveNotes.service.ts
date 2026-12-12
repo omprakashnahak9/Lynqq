@@ -25,6 +25,7 @@ const LIVE_CONNECT_RETRY_MS = 60 * 1000;
 const TRANSCRIBE_PROMPT = `You are LYNQQ's live meeting-note assistant.
 Transcribe the speech in this short audio excerpt from a private mentoring call.
 Rules:
+- ALWAYS output in English. Never output Hindi or any other language, and never use Devanagari or other non-Latin scripts. If a speaker speaks Hindi or Hinglish, translate the meaning into natural English words (keep names of people/places unchanged).
 - Output ONLY the spoken words as plain text. No commentary, no headings, no timestamps.
 - If two speakers are clearly distinguishable, prefix turns with "Speaker 1:" or "Speaker 2:".
 - Add light punctuation and fix obvious filler words, but never invent or summarise content.
@@ -166,10 +167,12 @@ async function openLiveStream(
         model: env.GEMINI_LIVE_MODEL,
         config: {
           responseModalities: [Modality.TEXT],
-          // Automatic language detection; VERBATIM emits one finalized
-          // transcript per spoken turn, which is exactly what the overlay
-          // appends (SMART mode would replace the whole buffer every turn).
-          inputAudioTranscription: {},
+          // Force English transcription (Indian English first): without a
+          // hint the model mirrors a Hindi/Hinglish speaker's language.
+          // VERBATIM emits one finalized transcript per spoken turn, which is
+          // exactly what the overlay appends (SMART mode would replace the
+          // whole buffer every turn).
+          inputAudioTranscription: { languageCodes: ['en-IN', 'en'] },
         },
         callbacks: {
           onopen: () => {

@@ -35,6 +35,7 @@ Return a JSON object with:
 - "summary": a concise paragraph (max 180 words) describing what was discussed and decided.
 - "highlights": 3 to 7 short bullet strings of the most important points.
 - "actionItems": 0 to 6 short bullet strings of concrete next steps, or an empty array.
+ALWAYS write every field in English, even if the speakers use Hindi or Hinglish — translate their meaning into natural English (keep names of people/places unchanged). Never output Hindi or Devanagari script.
 Do not invent details that are not in the recording. Keep it professional and private.`;
 
 function sleep(ms: number): Promise<void> {
