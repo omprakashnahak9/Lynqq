@@ -110,11 +110,12 @@ const professionalApplicationSchema = new Schema<IProfessionalApplication>(
       },
     },
     availabilitySlots: {
+      // Legacy field: instant-only product no longer collects slots.
       type: [String],
-      required: true,
+      default: [],
       validate: {
-        validator: (values: string[]) => values.length > 0 && values.length <= 4,
-        message: 'Select at least one availability window.',
+        validator: (values: string[]) => values.length <= 4,
+        message: 'Select at most 4 availability windows.',
       },
     },
     portfolioUrl: { type: String, default: '', trim: true, maxlength: 2048 },

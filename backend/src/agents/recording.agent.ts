@@ -45,8 +45,38 @@ async function launchBrowser(): Promise<Browser> {
     }
   }
 
-  // Last resort: a Chromium bundled with Playwright, if one is installed.
-  return chromium.launch({ headless: true, args: commonArgs });
+  // Next resort: a Chromium bundled with Playwright, if one is installed.
+  try {
+    return await chromium.launch({ headless: true, args: commonArgs });
+  } catch (error) {
+    logger.warn({ err: error }, 'Playwright-bundled chromium unavailable');
+  }
+
+  // Server fallback (e.g. Render, which ships no Chrome and often lacks the
+  // shared libraries a downloaded Chromium needs): @sparticuz/chromium
+  // bundles a Chromium build that runs in constrained Linux environments.
+  try {
+    const sparticuz = (
+      (await import('@sparticuz/chromium')) as unknown as {
+        default: {
+          args: string[];
+          executablePath: () => Promise<string>;
+          setGraphicsMode?: (mode: 'default' | 'disable-gpu' | 'disable-webgl') => void;
+        };
+      }
+    ).default;
+    sparticuz.setGraphicsMode?.('disable-gpu');
+    const executablePath = await sparticuz.executablePath();
+    logger.info('Launching recorder via @sparticuz/chromium fallback');
+    return chromium.launch({
+      executablePath,
+      headless: true,
+      args: [...sparticuz.args, ...commonArgs],
+    });
+  } catch (error) {
+    logger.error({ err: error }, 'All recorder browser launch strategies failed');
+    throw error;
+  }
 }
 
 /**

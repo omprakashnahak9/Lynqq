@@ -191,7 +191,7 @@ export async function generateSummary(consultationId: string): Promise<void> {
         dateStyle: 'medium',
         timeStyle: 'short',
       });
-      await Promise.allSettled(
+      const results = await Promise.allSettled(
         participants.map((participant) =>
           sendSessionSummaryEmail(participant.email, {
             topic: consultation.topic,
@@ -202,6 +202,22 @@ export async function generateSummary(consultationId: string): Promise<void> {
             transcript: payload.transcript ?? null,
           }),
         ),
+      );
+      results.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          logger.error(
+            { err: result.reason, consultationId, to: participants[index]?.email },
+            'Session summary email failed',
+          );
+        }
+      });
+      logger.info(
+        {
+          consultationId,
+          delivered: results.filter((r) => r.status === 'fulfilled').length,
+          total: results.length,
+        },
+        'Session summary emails sent',
       );
     } catch (error) {
       logger.warn({ err: error, consultationId }, 'Session summary emails failed');

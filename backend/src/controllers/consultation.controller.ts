@@ -106,7 +106,11 @@ export async function join(req: Request, res: Response): Promise<void> {
 
   // Start the recorder once, after the room is confirmed live. A failure to
   // launch must not break the call itself, so it never blocks the response.
-  if (env.RECORDER_ENABLED && result.consultation.recording.status === 'none') {
+  if (
+    env.RECORDER_ENABLED &&
+    (result.consultation.recording.status === 'none' ||
+      result.consultation.recording.status === 'failed')
+  ) {
     void startRecordingAgent(result.consultation.id).catch((error) => {
       logger.warn({ err: error, consultationId: result.consultation.id }, 'Recorder start failed');
     });
