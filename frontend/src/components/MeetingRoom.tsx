@@ -344,8 +344,14 @@ export function MeetingRoom({
         socket.on('agent-note', (note: AgentNote) => {
           if (!note || typeof note.text !== 'string' || !note.text.trim()) return;
           setAgentNotes((current) => {
-            if (current.some((item) => item.at === note.at && item.text === note.text)) {
-              return current;
+            const existingIndex = current.findIndex((item) => item.at === note.at);
+            if (existingIndex >= 0) {
+              // Coalesced update from the backend: replace that note's text
+              // in place instead of appending a fragment.
+              if (current[existingIndex].text === note.text) return current;
+              const next = [...current];
+              next[existingIndex] = { at: note.at, text: note.text };
+              return next;
             }
             return [...current, { at: note.at, text: note.text }].slice(-400);
           });

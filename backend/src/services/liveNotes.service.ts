@@ -47,12 +47,46 @@ function normalizeTranscript(raw: string): string | null {
  * Appends one transcript excerpt to the session and pushes it to everyone in
  * the meeting room so the agent overlay updates live.
  */
+const COALESCE_WINDOW_MS = 8_000;
+
 export async function appendLiveNote(
   consultationId: string,
   text: string,
   at: Date = new Date(),
 ): Promise<void> {
-  const note = { at, text: text.slice(0, 2000) };
+  const clean = text.slice(0, 2000);
+  // The transcription model emits small finals mid-sentence; coalesce
+  // fragments that arrive right after an unterminated note into that note
+  // instead of flooding the overlay with sentence shards.
+  const last = await Consultation.findById(consultationId)
+    .select('recording.notes')
+    .lean<{ recording: { notes: Array<{ at: Date; text: string }> } } | null>()
+    .then((doc) => {
+      const notes = doc?.recording?.notes ?? [];
+      return notes.length > 0 ? notes[notes.length - 1] : null;
+    })
+    .catch(() => null);
+
+  if (
+    last &&
+    at.getTime() - new Date(last.at).getTime() <= COALESCE_WINDOW_MS &&
+    !/[.!?…]$/.test(last.text.trim()) &&
+    `${last.text} ${clean}`.length <= 2000
+  ) {
+    const merged = `${last.text.trim()} ${clean}`.trim();
+    await Consultation.updateOne(
+      { _id: consultationId },
+      { $set: { 'recording.notes.$[last].text': merged } },
+      { arrayFilters: [{ 'last.at': new Date(last.at), 'last.text': last.text }] },
+    );
+    broadcastConsultation(consultationId, 'agent-note', {
+      at: new Date(last.at).toISOString(),
+      text: merged,
+    });
+    return;
+  }
+
+  const note = { at, text: clean };
   await Consultation.updateOne(
     { _id: consultationId },
     {

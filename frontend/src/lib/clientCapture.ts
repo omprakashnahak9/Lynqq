@@ -141,7 +141,23 @@ export function startClientCapture(options: ClientCaptureOptions): ClientCapture
     liveParts = [];
     liveSamples = 0;
     const samples = downsample(merged, audioContext.sampleRate, LIVE_SAMPLE_RATE);
-    if (rootMeanSquare(samples) < 0.003) return;
+    const rms = rootMeanSquare(samples);
+    if (rms < 0.003) return;
+    // Automatic gain: lift quiet/distant speech toward a healthy level so
+    // the transcription model hears it clearly (Wispr-Flow-style levelling),
+    // capped by the loudest peak to avoid clipping.
+    if (rms < 0.08) {
+      let peak = 0;
+      for (let i = 0; i < samples.length; i += 1) {
+        peak = Math.max(peak, Math.abs(samples[i] ?? 0));
+      }
+      const gain = Math.min(0.08 / rms, peak > 0 ? 0.9 / peak : 1);
+      if (gain > 1) {
+        for (let i = 0; i < samples.length; i += 1) {
+          samples[i] = Math.max(-1, Math.min(1, (samples[i] ?? 0) * gain));
+        }
+      }
+    }
     options.onLiveNote(encodeWav(samples, LIVE_SAMPLE_RATE));
   };
 
@@ -200,7 +216,25 @@ export function startClientCapture(options: ClientCaptureOptions): ClientCapture
         if (audioSources.has(track.id)) continue;
         try {
           const source = audioContext.createMediaStreamSource(new MediaStream([track]));
-          source.connect(audioDestination);
+          // Voice cleanup chain per participant: high-pass cuts rumble/room
+          // noise, compressor evens out loud/quiet moments, makeup gain
+          // lifts soft speech. This feeds BOTH the recording mix and the
+          // live-notes stream, so the agent hears like a dictation app.
+          const highpass = audioContext.createBiquadFilter();
+          highpass.type = 'highpass';
+          highpass.frequency.value = 90;
+          const compressor = audioContext.createDynamicsCompressor();
+          compressor.threshold.value = -32;
+          compressor.knee.value = 24;
+          compressor.ratio.value = 6;
+          compressor.attack.value = 0.004;
+          compressor.release.value = 0.18;
+          const makeup = audioContext.createGain();
+          makeup.gain.value = 1.6;
+          source.connect(highpass);
+          highpass.connect(compressor);
+          compressor.connect(makeup);
+          makeup.connect(audioDestination);
           audioSources.set(track.id, source);
         } catch {
           // Audio track not usable in this context; keep recording video.

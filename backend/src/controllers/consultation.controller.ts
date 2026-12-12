@@ -316,6 +316,16 @@ export async function uploadLiveNote(req: Request, res: Response): Promise<void>
       sendData(res, { accepted: true, skipped: 'silence' }, 202);
       return;
     }
+    // Peak-normalize quiet speech up toward full scale (capped) so the
+    // transcription model reliably hears soft/distant speakers, the same
+    // automatic levelling dictation tools (Wispr Flow etc.) apply.
+    if (peak > 0 && peak < 24_000) {
+      const factor = Math.min(24_000 / peak, 4);
+      for (let i = 0; i + 1 < wav.pcm.length; i += 2) {
+        const scaled = Math.round(wav.pcm.readInt16LE(i) * factor);
+        wav.pcm.writeInt16LE(Math.max(-32767, Math.min(32767, scaled)), i);
+      }
+    }
     // Streaming only accepts 16-bit mono PCM at 16 kHz. Anything else is still
     // transcribed, just through the non-streaming fallback.
     if (
