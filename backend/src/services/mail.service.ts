@@ -79,6 +79,89 @@ export async function sendPasswordResetEmail(to: string, token: string): Promise
   });
 }
 
+export interface SessionSummaryEmailInput {
+  topic: string;
+  scheduledAt: string;
+  summary: string;
+  highlights: string[];
+  actionItems: string[];
+  transcript?: string | null;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+/** Builds the session summary/transcript email (also used by tests). */
+export function buildSessionSummaryEmail(input: SessionSummaryEmailInput): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  const subject = `Your LYNQQ session summary: ${input.topic}`;
+  const highlightsText = input.highlights.map((h) => `- ${h}`).join('\n');
+  const actionsText =
+    input.actionItems.length > 0
+      ? input.actionItems.map((a) => `- ${a}`).join('\n')
+      : '(none)';
+  const text = [
+    `Session: ${input.topic}`,
+    `When: ${input.scheduledAt}`,
+    '',
+    'SUMMARY',
+    input.summary,
+    '',
+    'HIGHLIGHTS',
+    highlightsText || '(none)',
+    '',
+    'ACTION ITEMS',
+    actionsText,
+    ...(input.transcript
+      ? ['', 'TRANSCRIPT (subtitles)', input.transcript]
+      : []),
+    '',
+    `Watch the recording and view this summary in LYNQQ: ${env.FRONTEND_URL}`,
+    'This recording and summary are private to you and your session partner.',
+  ].join('\n');
+
+  const list = (items: string[]) =>
+    items.length > 0
+      ? `<ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+      : '<p>None</p>';
+  const html = [
+    `<h2>${escapeHtml(input.topic)}</h2>`,
+    `<p>${escapeHtml(input.scheduledAt)}</p>`,
+    '<h3>Summary</h3>',
+    `<p>${escapeHtml(input.summary)}</p>`,
+    '<h3>Highlights</h3>',
+    list(input.highlights),
+    '<h3>Action items</h3>',
+    list(input.actionItems),
+    ...(input.transcript
+      ? [
+          '<h3>Transcript (subtitles)</h3>',
+          `<pre style="white-space:pre-wrap">${escapeHtml(input.transcript)}</pre>`,
+        ]
+      : []),
+    `<p><a href="${escapeHtml(env.FRONTEND_URL)}">Open LYNQQ to watch the recording</a></p>`,
+    '<p>This recording and summary are private to you and your session partner.</p>',
+  ].join('\n');
+
+  return { subject, text, html };
+}
+
+export async function sendSessionSummaryEmail(
+  to: string,
+  input: SessionSummaryEmailInput,
+): Promise<void> {
+  const { subject, text, html } = buildSessionSummaryEmail(input);
+  await deliver({ to, subject, text, html });
+}
+
 export async function sendVerificationCodeEmail(to: string, code: string): Promise<void> {
   await deliver({
     to,

@@ -7,6 +7,8 @@ import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
 import { saveSummary } from './consultation.service.js';
 import { recordingFilePath, signedRecordingUrl } from './recording.service.js';
+import { User } from '../models/User.js';
+import { sendSessionSummaryEmail } from './mail.service.js';
 
 const RUNNING = new Set<string>();
 
@@ -179,6 +181,34 @@ export async function generateSummary(consultationId: string): Promise<void> {
         { _id: consultationId },
         { $set: { 'summary.transcript': payload.transcript.slice(0, 100_000) } },
       );
+    }
+
+    // Email the summary + transcript (subtitles) to BOTH participants.
+    // Best-effort: a mail failure must never fail the summary itself.
+    try {
+      const participants = await User.find({
+        _id: { $in: [consultation.memberId, consultation.mentorId] },
+      })
+        .select('email')
+        .lean<{ email: string }[]>();
+      const scheduledAt = new Date(consultation.scheduledAt).toLocaleString('en-US', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      });
+      await Promise.allSettled(
+        participants.map((participant) =>
+          sendSessionSummaryEmail(participant.email, {
+            topic: consultation.topic,
+            scheduledAt,
+            summary: payload.summary,
+            highlights: payload.highlights,
+            actionItems: payload.actionItems,
+            transcript: payload.transcript ?? null,
+          }),
+        ),
+      );
+    } catch (error) {
+      logger.warn({ err: error, consultationId }, 'Session summary emails failed');
     }
 
     await ai.files.delete({ name: file.name! }).catch(() => undefined);

@@ -860,4 +860,22 @@ describe('consultations: lifecycle', () => {
     const free = (await listMentors()).find((m) => m.id === mentor.userId);
     assert.equal(free?.isInMeeting, false);
   });
+
+  it('builds an escaped session summary email with transcript', async () => {
+    const { buildSessionSummaryEmail } = await import('../src/services/mail.service.js');
+    const email = buildSessionSummaryEmail({
+      topic: 'GTM <script>alert(1)</script>',
+      scheduledAt: 'Dec 11, 2026, 3:00 PM',
+      summary: 'We discussed pricing & positioning.',
+      highlights: ['Pricing <b>reset</b> shipped'],
+      actionItems: ['Send deck by Friday'],
+      transcript: 'Mentor: Pricing comes first.\nMember: Agreed.',
+    });
+    assert.match(email.subject, /GTM/);
+    assert.match(email.text, /TRANSCRIPT \(subtitles\)/);
+    assert.match(email.text, /Mentor: Pricing comes first\./);
+    assert.ok(!email.html.includes('<script>alert(1)</script>'));
+    assert.ok(email.html.includes('&lt;script&gt;'));
+    assert.match(email.html, /Send deck by Friday/);
+  });
 });
