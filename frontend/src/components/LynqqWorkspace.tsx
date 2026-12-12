@@ -72,10 +72,13 @@ import {
   type Post,
 } from '../lib/posts';
 import {
+  fetchFollowingMentors,
   fetchMentors,
   fetchMyNotifyMentors,
+  followMentor as apiFollowMentor,
   mentorToExpert,
   subscribeMentorNotify,
+  unfollowMentor as apiUnfollowMentor,
   unsubscribeMentorNotify,
 } from '../lib/mentors';
 import {
@@ -872,10 +875,41 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     );
   }, [threads, activeThreadExpertId]);
 
+  // Restore followed mentors from the server (survives reloads/devices).
+  useEffect(() => {
+    let cancelled = false;
+    void fetchFollowingMentors()
+      .then((result) => {
+        if (!cancelled) setFollowedIds(result.mentorIds);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const toggleFollow = (expertId: string) => {
+    const isFollowing = followedIds.includes(expertId);
+    // Optimistic update; roll back if the API call fails.
     setFollowedIds((prev) =>
       prev.includes(expertId) ? prev.filter((id) => id !== expertId) : [...prev, expertId],
     );
+    const request = isFollowing ? apiUnfollowMentor(expertId) : apiFollowMentor(expertId);
+    void request
+      .then(async () => {
+        // Refresh directory counts (followers) after the toggle settles.
+        try {
+          const mentors = await fetchMentors();
+          setExperts(mentors.map(mentorToExpert));
+        } catch {
+          // Counts will refresh on the next directory load.
+        }
+      })
+      .catch(() => {
+        setFollowedIds((prev) =>
+          prev.includes(expertId) ? prev.filter((id) => id !== expertId) : [...prev, expertId],
+        );
+      });
   };
 
   const toggleLike = async (postId: string) => {
@@ -3096,11 +3130,15 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         const showInsights = profileContentFilter === 'posts';
         const hasVisibleContent =
           (showVideos && mentorVideos.length > 0) || (showInsights && mentorPosts.length > 0);
+        const formatCount = (value: number): string =>
+          value >= 1000
+            ? `${(value / 1000).toFixed(value >= 10_000 ? 0 : 1).replace(/\.0$/, '')}k`
+            : String(value);
         const followersDisplay =
-          selectedExpert.id === 'exp-1'
-            ? '150k'
-            : selectedExpert.sessionsCompleted > 0
-              ? `${Math.round(selectedExpert.sessionsCompleted * 1.15)}k`
+          typeof selectedExpert.followersCount === 'number'
+            ? formatCount(selectedExpert.followersCount)
+            : selectedExpert.id === 'exp-1'
+              ? '150k'
               : '—';
 
         return (

@@ -1,5 +1,10 @@
 import type { Request, Response } from 'express';
-import { listMentors } from '../services/mentor.service.js';
+import {
+  followMentor,
+  listFollowingIds,
+  listMentors,
+  unfollowMentor,
+} from '../services/mentor.service.js';
 import {
   listMyInterests,
   subscribeToMentorFree,
@@ -33,5 +38,23 @@ export async function unsubscribe(req: Request, res: Response): Promise<void> {
 
 export async function myInterests(req: Request, res: Response): Promise<void> {
   const mentorIds = await listMyInterests(req.auth!.userId);
+  sendData(res, { mentorIds });
+}
+
+/** Follow a mentor (profile Follow button). */
+export async function follow(req: Request, res: Response): Promise<void> {
+  await followMentor(req.auth!.userId, mentorIdParam(req));
+  sendData(res, { following: true }, 201);
+}
+
+/** Unfollow a mentor. */
+export async function unfollow(req: Request, res: Response): Promise<void> {
+  await unfollowMentor(req.auth!.userId, mentorIdParam(req));
+  sendNoContent(res);
+}
+
+/** Mentor ids the signed-in user follows (restores Follow button state). */
+export async function following(req: Request, res: Response): Promise<void> {
+  const mentorIds = await listFollowingIds(req.auth!.userId);
   sendData(res, { mentorIds });
 }

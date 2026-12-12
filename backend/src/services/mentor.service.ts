@@ -1,3 +1,4 @@
+import { Follow } from '../models/Follow.js';
 import { Post } from '../models/Post.js';
 import {
   ProfessionalApplication,
@@ -53,6 +54,10 @@ export interface PublicMentor {
   experienceYears: string | null;
   verified: boolean;
   postCount: number;
+  /** Real followers count (Follow rows). */
+  followersCount: number;
+  /** Completed consultations with this mentor. */
+  sessionsCompleted: number;
   joinedAt: Date | null;
   isOnline: boolean;
   /** True while the mentor has a live (in_progress) meeting. */
@@ -108,6 +113,19 @@ export async function listMentors(): Promise<PublicMentor[]> {
     postCounts.map((entry) => [String(entry._id), entry.count]),
   );
 
+  const [sessionCounts, followerCounts] = await Promise.all([
+    Consultation.aggregate<{ _id: unknown; count: number }>([
+      { $match: { mentorId: { $in: userIds }, status: 'completed' } },
+      { $group: { _id: '$mentorId', count: { $sum: 1 } } },
+    ]),
+    Follow.aggregate<{ _id: unknown; count: number }>([
+      { $match: { mentorId: { $in: userIds } } },
+      { $group: { _id: '$mentorId', count: { $sum: 1 } } },
+    ]),
+  ]);
+  const sessionsByUser = new Map(sessionCounts.map((e) => [String(e._id), e.count]));
+  const followersByUser = new Map(followerCounts.map((e) => [String(e._id), e.count]));
+
   return users
     .map((user): PublicMentor => {
       const application = applicationsByUser.get(String(user._id));
@@ -133,10 +151,36 @@ export async function listMentors(): Promise<PublicMentor[]> {
         experienceYears: application?.experienceYears ?? null,
         verified: true,
         postCount: postCountByUser.get(String(user._id)) ?? 0,
+        followersCount: followersByUser.get(String(user._id)) ?? 0,
+        sessionsCompleted: sessionsByUser.get(String(user._id)) ?? 0,
         joinedAt: user.createdAt ?? null,
         isOnline: (user.isOnline ?? false) && user.mentorAvailable !== false,
         isInMeeting: busyMentorIds.has(String(user._id)),
       };
     })
     .sort((a, b) => b.postCount - a.postCount || a.name.localeCompare(b.name));
+}
+
+/** Follow a mentor (idempotent). Mentors can be followed by any signed-in user. */
+export async function followMentor(followerId: string, mentorId: string): Promise<void> {
+  if (followerId === mentorId) return;
+  const mentor = await User.exists({ _id: mentorId, role: 'mentor' });
+  if (!mentor) return;
+  await Follow.updateOne(
+    { followerId, mentorId },
+    { $setOnInsert: { followerId, mentorId } },
+    { upsert: true },
+  );
+}
+
+export async function unfollowMentor(followerId: string, mentorId: string): Promise<void> {
+  await Follow.deleteOne({ followerId, mentorId });
+}
+
+/** Mentor ids the given user currently follows. */
+export async function listFollowingIds(userId: string): Promise<string[]> {
+  const rows = await Follow.find({ followerId: userId }).select('mentorId').lean<{
+    mentorId: unknown;
+  }[]>();
+  return rows.map((row) => String(row.mentorId));
 }

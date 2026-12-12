@@ -12,6 +12,19 @@ mentorRouter.get('/', asyncHandler(mentorController.list));
 
 // Notify-me interests for busy mentors (registered before /:id routes).
 mentorRouter.get('/notify-me', asyncHandler(mentorController.myInterests));
+
+// Follow state (registered before /:id routes).
+mentorRouter.get('/following', asyncHandler(mentorController.following));
+mentorRouter.post(
+  '/:id/follow',
+  verifyOrigin,
+  asyncHandler(mentorController.follow),
+);
+mentorRouter.delete(
+  '/:id/follow',
+  verifyOrigin,
+  asyncHandler(mentorController.unfollow),
+);
 mentorRouter.post(
   '/:id/notify',
   verifyOrigin,

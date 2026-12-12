@@ -26,6 +26,7 @@ export interface Expert {
   /** Real mentor-directory metadata when the card comes from the API. */
   experienceYears?: string | null;
   postCount?: number;
+  followersCount?: number;
   bio: string;
   expertise: string[];
   availableSlots: string[];

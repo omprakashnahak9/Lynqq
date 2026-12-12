@@ -20,6 +20,8 @@ export interface Mentor {
   experienceYears: string | null;
   verified: boolean;
   postCount: number;
+  followersCount: number;
+  sessionsCompleted: number;
   joinedAt: string | null;
   isOnline: boolean;
   isInMeeting: boolean;
@@ -32,6 +34,18 @@ export function subscribeMentorNotify(mentorId: string): Promise<{ subscribed: b
 
 export function unsubscribeMentorNotify(mentorId: string): Promise<void> {
   return api.delete<void>(`/mentors/${mentorId}/notify`);
+}
+
+export function followMentor(mentorId: string): Promise<{ following: boolean }> {
+  return api.post<{ following: boolean }>(`/mentors/${mentorId}/follow`, {});
+}
+
+export function unfollowMentor(mentorId: string): Promise<void> {
+  return api.delete<void>(`/mentors/${mentorId}/follow`);
+}
+
+export function fetchFollowingMentors(): Promise<{ mentorIds: string[] }> {
+  return api.get<{ mentorIds: string[] }>('/mentors/following');
 }
 
 export function fetchMyNotifyMentors(): Promise<{ mentorIds: string[] }> {
@@ -65,7 +79,8 @@ export function mentorToExpert(mentor: Mentor): Expert {
     isInMeeting: mentor.isInMeeting,
     ratePerHour: mentor.hourlyRate,
     ratePerMinute: mentor.perMinuteRate || (mentor.hourlyRate > 0 ? Number((mentor.hourlyRate / 60).toFixed(2)) : 0),
-    sessionsCompleted: 0,
+    sessionsCompleted: mentor.sessionsCompleted ?? 0,
+    followersCount: mentor.followersCount ?? 0,
     rating: '',
     bio: mentor.bio?.trim() || mentor.headlineRole || 'Mentor on LYNQQ.',
     expertise: mentor.expertise.length > 0 ? mentor.expertise : [mentor.sector],
