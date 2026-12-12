@@ -90,6 +90,7 @@ import { MeetingRoom } from './MeetingRoom';
 import { InstantConnectNotifications } from './InstantConnectNotifications';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { joinConsultation } from '../lib/consultations';
+import { fetchMentorReviews } from '../lib/mentors';
 import { fetchWallet, requestWithdrawal, type WalletSnapshot } from '../lib/wallet';
 import {
   fetchConversations,
@@ -361,6 +362,24 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [mentorBio, setMentorBio] = useState(() => user?.bio || '');
   const [mentorPhoto, setMentorPhoto] = useState<string | null>(() => user?.avatarUrl || null);
   const [mentorApplication, setMentorApplication] = useState<ProfessionalApplication | null>(null);
+  const [mentorRating, setMentorRating] = useState<{
+    averageRating: number;
+    ratingsCount: number;
+  } | null>(null);
+
+  // Own public rating (average of member feedback) for the profile stats row.
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    void fetchMentorReviews(user.id)
+      .then((result) => {
+        if (!cancelled) setMentorRating(result);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
   const [mentorApplicationError, setMentorApplicationError] = useState('');
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
   const [profileSaveError, setProfileSaveError] = useState('');
@@ -2970,9 +2989,13 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
               <div className="px-2 py-1">
                 <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
-                  {mentorApplication ? 'New' : '—'}
+                  {mentorRating && mentorRating.ratingsCount > 0
+                    ? mentorRating.averageRating.toFixed(1)
+                    : '—'}
                 </p>
-                <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Rating</p>
+                <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">
+                  Rating{mentorRating && mentorRating.ratingsCount > 0 ? ` · ${mentorRating.ratingsCount}` : ''}
+                </p>
               </div>
 
               <button
