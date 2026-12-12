@@ -305,11 +305,15 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [mentorReviewsLoading, setMentorReviewsLoading] = useState(false);
 
   // Load public reviews whenever the profile's Reviews tab is opened.
+  // Depend on the mentor ID only: depending on the selectedExpert object
+  // meant every directory sync replaced the object mid-flight and cancelled
+  // the fetch, leaving the tab stuck on the empty state.
+  const selectedExpertId = selectedExpert?.id;
   useEffect(() => {
-    if (!selectedExpert || profileContentFilter !== 'reviews') return;
+    if (!selectedExpertId || profileContentFilter !== 'reviews') return;
     let cancelled = false;
     setMentorReviewsLoading(true);
-    void fetchMentorReviews(selectedExpert.id)
+    void fetchMentorReviews(selectedExpertId)
       .then((result) => {
         if (!cancelled) setMentorReviews(result);
       })
@@ -322,7 +326,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [selectedExpert, profileContentFilter]);
+  }, [selectedExpertId, profileContentFilter]);
   const [contentDropdownOpen, setContentDropdownOpen] = useState(false);
   const [showBookPicker, setShowBookPicker] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -3487,7 +3491,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                     <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
                       Loading reviews…
                     </div>
-                  ) : mentorReviews && mentorReviews.ratingsCount > 0 ? (
+                  ) : mentorReviews && (mentorReviews.ratingsCount > 0 || mentorReviews.reviews.length > 0) ? (
                     <div className="space-y-4">
                       <div className="rounded-3xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/80 dark:bg-[#0A1020]/70 p-5 text-center">
                         <p className="font-display text-3xl font-bold tabular-nums text-[#0A131A] dark:text-white">

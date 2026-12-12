@@ -1,3 +1,4 @@
+import { Types } from 'mongoose';
 import { Consultation } from '../models/Consultation.js';
 import { SessionFeedback } from '../models/SessionFeedback.js';
 import { User } from '../models/User.js';
@@ -134,12 +135,18 @@ export async function mentorRatingStats(
   mentorIds: unknown[],
 ): Promise<Map<string, { averageRating: number; ratingsCount: number }>> {
   if (mentorIds.length === 0) return new Map();
+  // Aggregate pipelines do not reliably cast string ids to ObjectIds in $in;
+  // convert explicitly so string callers (reviews endpoint) match rows too.
+  const objectIds = mentorIds
+    .map((id) => String(id))
+    .filter((id) => /^[a-f\d]{24}$/i.test(id))
+    .map((id) => new Types.ObjectId(id));
   const rows = await SessionFeedback.aggregate<{
     _id: unknown;
     avg: number;
     count: number;
   }>([
-    { $match: { mentorId: { $in: mentorIds } } },
+    { $match: { mentorId: { $in: objectIds } } },
     { $group: { _id: '$mentorId', avg: { $avg: '$rating' }, count: { $sum: 1 } } },
   ]);
   return new Map(
