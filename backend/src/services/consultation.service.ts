@@ -9,7 +9,7 @@ import { AppError } from '../utils/AppError.js';
 import { creditWallet, debitWallet, getWallet } from './wallet.service.js';
 import { effectivePerMinutePaise, MIN_BILLING_MINUTES, paiseToRupees } from '../utils/pricing.js';
 import { iceServers } from './meeting.service.js';
-import { signedRecordingUrl } from './recording.service.js';
+import { signedRecordingUrl, storeRecording } from './recording.service.js';
 import { sendLiveNotesFallback } from './sessionNotesMail.service.js';
 
 export interface PublicParticipant {
@@ -1165,6 +1165,40 @@ function scheduleRecordingReconcile(consultationId: string): void {
         doc.status === 'completed' &&
         (doc.recording.status === 'recording' || doc.recording.status === 'processing')
       ) {
+        // Rescue path: the mentor browser may have uploaded every chunk but
+        // failed to call finalize (e.g. expired access token at call end).
+        // The staged WebM is still on disk — ship it instead of failing.
+        const { stat } = await import('node:fs/promises');
+        const stagingPath = `${env.RECORDING_DIR}/.incoming/client-${consultationId}.webm`;
+        const stagedSize = await stat(stagingPath)
+          .then((info) => info.size)
+          .catch(() => 0);
+        if (stagedSize > 0) {
+          try {
+            logger.warn(
+              { consultationId, stagedSize },
+              'Recording finalize never arrived; rescuing staged client recording',
+            );
+            const stored = await storeRecording({
+              consultationId,
+              tempPath: stagingPath,
+              mimeType: 'video/webm',
+            });
+            await attachRecording(consultationId, {
+              url: stored.url,
+              publicId: stored.publicId,
+              storage: stored.storage,
+              mimeType: 'video/webm',
+              sizeBytes: stored.sizeBytes,
+              durationSeconds: 0,
+            });
+            const { queueSummary } = await import('./summary.service.js');
+            await queueSummary(consultationId);
+            return;
+          } catch (error) {
+            logger.warn({ err: error, consultationId }, 'Staged recording rescue failed');
+          }
+        }
         await failRecording(
           consultationId,
           'The recording upload did not finish after the session ended.',

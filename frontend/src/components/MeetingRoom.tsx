@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { apiUrl, getAccessToken, socketBaseUrl } from '../lib/api';
+import { apiUrl, getAccessToken, refreshSession, socketBaseUrl } from '../lib/api';
 import { startClientCapture, type ClientCaptureHandle } from '../lib/clientCapture';
 import {
   consultationStatusLabel,
@@ -61,6 +61,27 @@ function RemoteVideo({ stream }: { stream: MediaStream }) {
   }, [stream]);
 
   return <video ref={videoRef} autoPlay playsInline className="h-full w-full object-cover" />;
+}
+
+/**
+ * Fetch with the current access token, refreshing once on 401. Raw capture
+ * uploads (chunks/finalize/live notes) bypass the api client's automatic
+ * refresh, so a call longer than the access-token TTL would otherwise lose
+ * its recording at finalize time.
+ */
+async function captureFetch(url: string, init: RequestInit): Promise<Response> {
+  const withToken = (token: string | null): RequestInit => ({
+    ...init,
+    headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token ?? ''}` },
+  });
+  let response = await fetch(url, withToken(getAccessToken()));
+  if (response.status === 401) {
+    const session = await refreshSession().catch(() => null);
+    if (session?.accessToken) {
+      response = await fetch(url, withToken(session.accessToken));
+    }
+  }
+  return response;
 }
 
 export function MeetingRoom({
@@ -130,14 +151,9 @@ export function MeetingRoom({
         .stop()
         .then(async ({ durationSeconds, mimeType }) => {
           await chunkUploadChainRef.current.catch(() => undefined);
-          const token = getAccessToken();
-          if (!token) return;
-          await fetch(apiUrl(`/consultations/${consultationId}/recording/finalize`), {
+          await captureFetch(apiUrl(`/consultations/${consultationId}/recording/finalize`), {
             method: 'POST',
-            headers: {
-              Authorization: `Bearer ${token}`,
-              'Content-Type': 'application/json',
-            },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ durationSeconds, mimeType }),
             signal: AbortSignal.timeout(120_000),
           }).catch(() => undefined);
@@ -424,25 +440,18 @@ export function MeetingRoom({
         chunkUploadChainRef.current = chunkUploadChainRef.current
           .catch(() => undefined)
           .then(async () => {
-            const token = getAccessToken();
-            if (!token) return;
-            await fetch(apiUrl(`/consultations/${consultationId}/recording/chunk`), {
+            await captureFetch(apiUrl(`/consultations/${consultationId}/recording/chunk`), {
               method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': (chunk.type || 'video/webm').split(';')[0],
-              },
+              headers: { 'Content-Type': (chunk.type || 'video/webm').split(';')[0] },
               body: chunk,
               signal: AbortSignal.timeout(30_000),
             }).catch(() => undefined);
           });
       },
       onLiveNote: (wav) => {
-        const token = getAccessToken();
-        if (!token) return;
-        void fetch(apiUrl(`/consultations/${consultationId}/live-notes/client`), {
+        void captureFetch(apiUrl(`/consultations/${consultationId}/live-notes/client`), {
           method: 'POST',
-          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'audio/wav' },
+          headers: { 'Content-Type': 'audio/wav' },
           body: wav,
           signal: AbortSignal.timeout(10_000),
         }).catch(() => undefined);
