@@ -56,8 +56,44 @@ export interface Consultation {
     actionItems: string[];
     generatedAt: string | null;
   };
+  /** True once the member submitted the compulsory post-session feedback. */
+  feedbackSubmitted?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SessionFeedback {
+  id: string;
+  consultationId: string;
+  memberId: string;
+  memberName: string;
+  mentorId: string;
+  mentorName: string;
+  rating: number;
+  comment: string | null;
+  reviewed: boolean;
+  createdAt: string;
+}
+
+export async function submitSessionFeedback(
+  consultationId: string,
+  rating: number,
+  comment?: string,
+): Promise<SessionFeedback> {
+  const result = await api.post<{ feedback: SessionFeedback }>(
+    `/consultations/${consultationId}/feedback`,
+    { rating, comment: comment?.trim() || undefined },
+  );
+  return result.feedback;
+}
+
+export async function fetchSessionFeedback(
+  consultationId: string,
+): Promise<SessionFeedback | null> {
+  const result = await api.get<{ feedback: SessionFeedback | null }>(
+    `/consultations/${consultationId}/feedback`,
+  );
+  return result.feedback;
 }
 
 export interface IceServerConfig {

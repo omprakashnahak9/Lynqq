@@ -58,6 +58,9 @@ export interface PublicMentor {
   followersCount: number;
   /** Completed consultations with this mentor. */
   sessionsCompleted: number;
+  /** Average star rating from compulsory post-session feedback (0 when none). */
+  averageRating: number;
+  ratingsCount: number;
   joinedAt: Date | null;
   isOnline: boolean;
   /** True while the mentor has a live (in_progress) meeting. */
@@ -126,6 +129,9 @@ export async function listMentors(): Promise<PublicMentor[]> {
   const sessionsByUser = new Map(sessionCounts.map((e) => [String(e._id), e.count]));
   const followersByUser = new Map(followerCounts.map((e) => [String(e._id), e.count]));
 
+  const { mentorRatingStats } = await import('./feedback.service.js');
+  const ratingStats = await mentorRatingStats(userIds);
+
   return users
     .map((user): PublicMentor => {
       const application = applicationsByUser.get(String(user._id));
@@ -153,6 +159,8 @@ export async function listMentors(): Promise<PublicMentor[]> {
         postCount: postCountByUser.get(String(user._id)) ?? 0,
         followersCount: followersByUser.get(String(user._id)) ?? 0,
         sessionsCompleted: sessionsByUser.get(String(user._id)) ?? 0,
+        averageRating: ratingStats.get(String(user._id))?.averageRating ?? 0,
+        ratingsCount: ratingStats.get(String(user._id))?.ratingsCount ?? 0,
         joinedAt: user.createdAt ?? null,
         isOnline: (user.isOnline ?? false) && user.mentorAvailable !== false,
         isInMeeting: busyMentorIds.has(String(user._id)),

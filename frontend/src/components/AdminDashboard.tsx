@@ -11,6 +11,7 @@ import {
   LogOut,
   RefreshCw,
   ShieldCheck,
+  Star,
   Users,
   X,
 } from 'lucide-react';
@@ -20,7 +21,18 @@ import type {AuthUser} from '../lib/auth';
 import type {WithdrawalRequestDto} from '../lib/wallet';
 import {usePresenceSocket} from '../hooks/usePresenceSocket';
 
-type AdminSection = 'overview' | 'users' | 'applications' | 'withdrawals';
+type AdminSection = 'overview' | 'users' | 'applications' | 'withdrawals' | 'feedback';
+
+interface AdminFeedback {
+  id: string;
+  consultationId: string;
+  memberName: string;
+  mentorName: string;
+  rating: number;
+  comment: string | null;
+  reviewed: boolean;
+  createdAt: string;
+}
 type ApplicationStatus = 'Pending Approval' | 'Approved' | 'Rejected';
 type StatusFilter = 'All' | ApplicationStatus;
 
@@ -100,6 +112,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
   const [loading, setLoading] = useState(true);
   const [busyApplicationId, setBusyApplicationId] = useState<string | null>(null);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequestDto[]>([]);
+  const [feedback, setFeedback] = useState<AdminFeedback[]>([]);
   const [busyWithdrawalId, setBusyWithdrawalId] = useState<string | null>(null);
   const {onWithdrawalUpdate} = usePresenceSocket();
   const [previewDocument, setPreviewDocument] = useState<{
@@ -121,16 +134,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
       });
       if (statusFilter !== 'All') applicationQuery.set('status', statusFilter);
 
-      const [nextOverview, nextUsers, nextApplications, nextWithdrawals] = await Promise.all([
-        api.get<AdminOverview>('/admin/overview'),
-        api.get<PageResult<AdminUser>>(`/admin/users?page=${usersPage}&limit=25`),
-        api.get<PageResult<AdminApplication>>(`/admin/applications?${applicationQuery.toString()}`),
-        api.get<{withdrawals: WithdrawalRequestDto[]}>('/admin/withdrawals'),
-      ]);
+      const [nextOverview, nextUsers, nextApplications, nextWithdrawals, nextFeedback] =
+        await Promise.all([
+          api.get<AdminOverview>('/admin/overview'),
+          api.get<PageResult<AdminUser>>(`/admin/users?page=${usersPage}&limit=25`),
+          api.get<PageResult<AdminApplication>>(
+            `/admin/applications?${applicationQuery.toString()}`,
+          ),
+          api.get<{withdrawals: WithdrawalRequestDto[]}>('/admin/withdrawals'),
+          api.get<{feedback: AdminFeedback[]}>('/admin/feedback'),
+        ]);
       setOverview(nextOverview);
       setUsers(nextUsers);
       setApplications(nextApplications);
       setWithdrawals(nextWithdrawals.withdrawals);
+      setFeedback(nextFeedback.feedback);
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
@@ -235,6 +253,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
     {id: 'users', label: 'Users', icon: <Users className="h-4 w-4" />},
     {id: 'applications', label: 'Applications', icon: <BriefcaseBusiness className="h-4 w-4" />},
     {id: 'withdrawals', label: 'Withdrawals', icon: <ArrowDownToLine className="h-4 w-4" />},
+    {id: 'feedback', label: 'Feedback', icon: <Star className="h-4 w-4" />},
   ];
 
   return (
@@ -579,6 +598,89 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({theme, onSignOut}
                 <div className={`rounded-3xl border px-5 py-12 text-center ${panelClass}`}>
                   <p className="font-semibold">No withdrawal requests yet.</p>
                   <p className={`mt-1 text-sm ${mutedTextClass}`}>When a mentor requests a payout, it will appear here for approval.</p>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {section === 'feedback' && (
+          <section className="mt-8" aria-labelledby="admin-feedback-title">
+            <div className="mb-5">
+              <h1 id="admin-feedback-title" className="font-display text-2xl font-bold sm:text-3xl">Session feedback</h1>
+              <p className={`mt-1 text-sm ${mutedTextClass}`}>
+                {feedback.length} compulsory ratings · low stars flag mentors for review
+              </p>
+            </div>
+            <div className="space-y-4">
+              {feedback.map((item) => (
+                <article
+                  key={item.id}
+                  className={`rounded-3xl border p-5 sm:p-6 ${panelClass} ${
+                    item.rating <= 2 && !item.reviewed ? 'border-rose-500/40' : ''
+                  }`}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="flex items-center gap-1" aria-label={`${item.rating} of 5 stars`}>
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <Star
+                            key={star}
+                            className={`h-4 w-4 ${
+                              star <= item.rating
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-slate-300 dark:text-white/25'
+                            }`}
+                          />
+                        ))}
+                        <span className="ml-2 text-sm font-bold tabular-nums">{item.rating}/5</span>
+                      </p>
+                      <p className={`mt-1.5 text-sm ${mutedTextClass}`}>
+                        Mentor: <strong className="text-current">{item.mentorName}</strong> · Member:{' '}
+                        {item.memberName} · {formatDate(item.createdAt)}
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                        item.reviewed
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {item.reviewed ? 'Reviewed' : 'Needs review'}
+                    </span>
+                  </div>
+                  {item.comment && <p className="mt-3 text-sm leading-relaxed">“{item.comment}”</p>}
+                  {!item.reviewed && (
+                    <div className="mt-4 border-t border-current/10 pt-4">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await api.patch(`/admin/feedback/${item.id}`, { reviewed: true });
+                            setFeedback((prev) =>
+                              prev.map((f) => (f.id === item.id ? { ...f, reviewed: true } : f)),
+                            );
+                            setNotice('Feedback marked as reviewed.');
+                          } catch (error) {
+                            setErrorMessage(getErrorMessage(error));
+                          }
+                        }}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-full bg-emerald-500 px-4 text-sm font-semibold text-white hover:brightness-110 cursor-pointer"
+                      >
+                        <Check className="h-4 w-4" />
+                        Mark reviewed
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+              {!loading && feedback.length === 0 && (
+                <div className={`rounded-3xl border px-5 py-12 text-center ${panelClass}`}>
+                  <p className="font-semibold">No session feedback yet.</p>
+                  <p className={`mt-1 text-sm ${mutedTextClass}`}>
+                    Ratings appear here as soon as members finish sessions.
+                  </p>
                 </div>
               )}
             </div>

@@ -22,6 +22,8 @@ export interface Mentor {
   postCount: number;
   followersCount: number;
   sessionsCompleted: number;
+  averageRating: number;
+  ratingsCount: number;
   joinedAt: string | null;
   isOnline: boolean;
   isInMeeting: boolean;
@@ -81,7 +83,7 @@ export function mentorToExpert(mentor: Mentor): Expert {
     ratePerMinute: mentor.perMinuteRate || (mentor.hourlyRate > 0 ? Number((mentor.hourlyRate / 60).toFixed(2)) : 0),
     sessionsCompleted: mentor.sessionsCompleted ?? 0,
     followersCount: mentor.followersCount ?? 0,
-    rating: '',
+    rating: mentor.averageRating > 0 ? mentor.averageRating.toFixed(1) : '',
     bio: mentor.bio?.trim() || mentor.headlineRole || 'Mentor on LYNQQ.',
     expertise: mentor.expertise.length > 0 ? mentor.expertise : [mentor.sector],
     availableSlots:

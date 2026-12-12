@@ -5,11 +5,13 @@ import { startClientCapture, type ClientCaptureHandle } from '../lib/clientCaptu
 import {
   consultationStatusLabel,
   endConsultation,
+  fetchSessionFeedback,
   getConsultation,
   joinConsultation,
   type Consultation,
   type IceServerConfig,
 } from '../lib/consultations';
+import { SessionFeedbackForm } from './SessionFeedbackForm';
 import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, NotebookPen, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface MeetingRoomProps {
@@ -114,6 +116,10 @@ export function MeetingRoom({
     ratePerMinute: initialConsultation.ratePerMinute,
   });
   const [endedReason, setEndedReason] = useState<string>('');
+  // Member's compulsory feedback gates the Close button on the ended overlay.
+  const [feedbackDone, setFeedbackDone] = useState<boolean>(
+    Boolean(initialConsultation.feedbackSubmitted),
+  );
   // Live notes the recording agent streams into the room. Both participants
   // see the same overlay, updating without a refresh.
   const [agentNotes, setAgentNotes] = useState<AgentNote[]>(
@@ -535,35 +541,25 @@ export function MeetingRoom({
   };
 
   const handleLeave = () => {
-    // Members leave instantly (settlement runs in the background). The mentor
-    // instead gets the ended overlay with an earnings card: settlement is
-    // already in flight, so the final credited amount fills in within a
-    // moment and the mentor dismisses it with Close.
+    // Both sides get the ended overlay: the mentor sees the earnings card,
+    // the member sees the compulsory feedback form. Settlement runs in the
+    // background either way; Close dismisses once feedback is submitted
+    // (member) or immediately (mentor).
     socketRef.current?.emit('leave-meeting');
     cleanup();
-    if (isMentor) {
-      setStatus('ended');
-      void endConsultation(consultation.id, 'mentor-left')
-        .then((updated) => {
-          setBilling({
-            billedMinutes: updated.billedMinutes,
-            charge: updated.charge,
-            ratePerMinute: updated.ratePerMinute,
-          });
-          onEnded?.(updated);
-        })
-        .catch(() => {
-          // Presence handling settles billing server-side; the ended effect
-          // below re-reads the final numbers.
+    setStatus('ended');
+    void endConsultation(consultation.id, isMentor ? 'mentor-left' : 'member-left')
+      .then((updated) => {
+        setBilling({
+          billedMinutes: updated.billedMinutes,
+          charge: updated.charge,
+          ratePerMinute: updated.ratePerMinute,
         });
-      return;
-    }
-    onClose();
-    void endConsultation(consultation.id, 'member-left')
-      .then((updated) => onEnded?.(updated))
+        onEnded?.(updated);
+      })
       .catch(() => {
-        // The socket leave path also ends the session; if this request failed
-        // the server-side presence handling still settles billing.
+        // Presence handling settles billing server-side; the ended effect
+        // below re-reads the final numbers.
       });
   };
 
@@ -581,9 +577,17 @@ export function MeetingRoom({
           charge: updated.charge,
           ratePerMinute: updated.ratePerMinute,
         });
+        if (updated.feedbackSubmitted) setFeedbackDone(true);
       })
       .catch(() => undefined);
-  }, [status, initialConsultation.id]);
+    if (!isMentor) {
+      void fetchSessionFeedback(initialConsultation.id)
+        .then((feedback) => {
+          if (feedback) setFeedbackDone(true);
+        })
+        .catch(() => undefined);
+    }
+  }, [status, initialConsultation.id, isMentor]);
 
   // Agent presence: legacy recorder peer, this browser's capture (mentor), or
   // the server reporting an active recording (member side).
@@ -639,10 +643,27 @@ export function MeetingRoom({
             The agent left the room. Its notes and the full transcript will be available on your
             session card once processing finishes.
           </p>
+          {!isMentor && !feedbackDone && (
+            <SessionFeedbackForm
+              consultationId={initialConsultation.id}
+              mentorName={consultation.mentor.name}
+              onSubmitted={() => {
+                setFeedbackDone(true);
+                void getConsultation(initialConsultation.id)
+                  .then((updated) => onEnded?.(updated))
+                  .catch(() => undefined);
+              }}
+            />
+          )}
+          {!isMentor && feedbackDone && (
+            <p className="text-sm font-semibold text-emerald-300">Thanks for your feedback!</p>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="mt-2 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-xs font-bold text-[#0A131A] hover:bg-white/90 cursor-pointer"
+            disabled={!isMentor && !feedbackDone}
+            title={!isMentor && !feedbackDone ? 'Please submit your feedback first' : undefined}
+            className="mt-2 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-xs font-bold text-[#0A131A] hover:bg-white/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Close
           </button>

@@ -23,6 +23,10 @@ import {
 import { storeRecording } from '../services/recording.service.js';
 import { queueSummary } from '../services/summary.service.js';
 import {
+  getSessionFeedback,
+  submitSessionFeedback,
+} from '../services/feedback.service.js';
+import {
   closeLiveSession,
   extractWavPcm,
   feedLiveAudio,
@@ -343,6 +347,28 @@ export async function uploadLiveNote(req: Request, res: Response): Promise<void>
   }
 
   sendData(res, { accepted: true }, 202);
+}
+
+/** Compulsory post-session feedback (member only, after completion). */
+export async function submitFeedback(req: Request, res: Response): Promise<void> {
+  const body = req.body as { rating: number; comment?: string };
+  const feedback = await submitSessionFeedback(
+    req.auth!.userId,
+    String(req.params.id ?? ''),
+    body.rating,
+    body.comment ?? null,
+  );
+  sendData(res, { feedback }, 201);
+}
+
+/** Reads feedback for a session (participants + admin). */
+export async function feedback(req: Request, res: Response): Promise<void> {
+  const consultationId = String(req.params.id ?? '');
+  await assertParticipant(consultationId, req.auth!.userId).catch(async (error) => {
+    if (req.auth!.role !== 'admin') throw error;
+  });
+  const result = await getSessionFeedback(consultationId);
+  sendData(res, { feedback: result });
 }
 
 /** Enables recording on demand (admin only) for a live or upcoming session. */

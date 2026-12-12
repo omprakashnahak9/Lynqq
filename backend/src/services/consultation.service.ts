@@ -56,6 +56,8 @@ export interface PublicConsultation {
     actionItems: string[];
     generatedAt: string | null;
   };
+  /** True once the member has submitted the compulsory post-session feedback. */
+  feedbackSubmitted: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,6 +112,7 @@ async function toPublicConsultation(
   viewerId: string,
   participants: Map<string, PublicParticipant>,
   includeNotes = true,
+  feedbackSubmitted = false,
 ): Promise<PublicConsultation> {
   const memberId = String(doc.memberId);
   const mentorId = String(doc.mentorId);
@@ -183,6 +186,7 @@ async function toPublicConsultation(
       actionItems: doc.summary.actionItems ?? [],
       generatedAt: doc.summary.generatedAt?.toISOString() ?? null,
     },
+    feedbackSubmitted,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };
@@ -190,7 +194,15 @@ async function toPublicConsultation(
 
 async function publicOne(doc: IConsultation, viewerId: string): Promise<PublicConsultation> {
   const participants = await participantMap([String(doc.memberId), String(doc.mentorId)]);
-  return toPublicConsultation(doc, viewerId, participants);
+  const { feedbackByConsultationIds } = await import('./feedback.service.js');
+  const feedback = await feedbackByConsultationIds([String(doc._id)]);
+  return toPublicConsultation(
+    doc,
+    viewerId,
+    participants,
+    true,
+    feedback.has(String(doc._id)),
+  );
 }
 
 async function mentorRate(mentorId: string): Promise<{ ratePaise: number; name: string }> {
@@ -303,6 +315,17 @@ export async function bookConsultation(
     throw AppError.validation('You cannot book a session with yourself.');
   }
 
+  // Feedback is compulsory: a completed session without the member's rating
+  // blocks booking another session until it is submitted.
+  const { findPendingFeedbackConsultationId } = await import('./feedback.service.js');
+  const pendingFeedbackId = await findPendingFeedbackConsultationId(memberId);
+  if (pendingFeedbackId) {
+    throw AppError.conflict(
+      'Please share your feedback for your last session before booking another.',
+      { feedbackConsultationId: pendingFeedbackId },
+    );
+  }
+
   const rate = await mentorRate(input.mentorId);
   const wallet = await getWallet(memberId);
   const balancePaise = Math.round(wallet.balance * 100);
@@ -371,8 +394,14 @@ export async function listConsultations(
     ids.add(String(doc.mentorId));
   }
   const participants = await participantMap([...ids]);
+  const { feedbackByConsultationIds } = await import('./feedback.service.js');
+  const feedback = await feedbackByConsultationIds(docs.map((d) => String(d._id)));
 
-  return Promise.all(docs.map((doc) => toPublicConsultation(doc, userId, participants, false)));
+  return Promise.all(
+    docs.map((doc) =>
+      toPublicConsultation(doc, userId, participants, false, feedback.has(String(doc._id))),
+    ),
+  );
 }
 
 export async function getConsultation(

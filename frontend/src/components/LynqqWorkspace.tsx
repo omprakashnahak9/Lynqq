@@ -108,6 +108,7 @@ import {
   type Consultation,
 } from '../lib/consultations';
 import { MeetingRoom } from './MeetingRoom';
+import { SessionFeedbackForm } from './SessionFeedbackForm';
 import { openRazorpayCheckout } from '../lib/razorpay';
 import { AddMoneyScreen } from './AddMoneyScreen';
 import { UserWalletPanel, type WalletTransaction } from './UserWalletPanel';
@@ -211,6 +212,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   // declined stays until the member taps Close.
   const [instantAccepted, setInstantAccepted] = useState<{ mentorName: string; error?: string } | null>(null);
   const [instantDeclined, setInstantDeclined] = useState<{ message: string } | null>(null);
+  // Session awaiting the member's compulsory feedback (from the sessions list).
+  const [feedbackSession, setFeedbackSession] = useState<Consultation | null>(null);
   const [sessionNotice, setSessionNotice] = useState('');
   const [notifyMentorIds, setNotifyMentorIds] = useState<Set<string>>(new Set());
   const [mentorFreeToastId, setMentorFreeToastId] = useState<string | null>(null);
@@ -2877,6 +2880,16 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                                 {expanded ? 'Hide summary' : 'Summary'}
                               </button>
                             )}
+                            {session.status === 'completed' && !session.feedbackSubmitted && (
+                              <button
+                                type="button"
+                                onClick={() => setFeedbackSession(session)}
+                                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/40 px-4 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+                              >
+                                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                                Rate session
+                              </button>
+                            )}
                             {canCancel && (
                               <button
                                 type="button"
@@ -4519,6 +4532,25 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               Close
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Compulsory feedback for a completed session opened from the list */}
+      {feedbackSession && (
+        <div
+          className="fixed inset-0 z-[86] flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rate your session"
+        >
+          <SessionFeedbackForm
+            consultationId={feedbackSession.id}
+            mentorName={feedbackSession.mentor.name}
+            onSubmitted={() => {
+              setFeedbackSession(null);
+              void loadSessions({ silent: true });
+            }}
+          />
         </div>
       )}
 

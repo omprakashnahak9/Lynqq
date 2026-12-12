@@ -48,6 +48,12 @@ adminRouter.get(
   validate({ query: adminWithdrawalsQuerySchema }),
   asyncHandler(adminController.withdrawals),
 );
+adminRouter.get('/feedback', asyncHandler(adminController.feedbackList));
+adminRouter.patch(
+  '/feedback/:id',
+  verifyOrigin,
+  asyncHandler(adminController.feedbackReviewed),
+);
 adminRouter.patch(
   '/withdrawals/:id',
   verifyOrigin,

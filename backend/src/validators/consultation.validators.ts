@@ -57,6 +57,13 @@ export const rescheduleConsultationSchema = z
     message: 'Pick a time at least 5 minutes from now.',
   });
 
+export const sessionFeedbackSchema = z
+  .object({
+    rating: z.coerce.number().int().min(1).max(5),
+    comment: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+
 export const recordingUploadSchema = z
   .object({
     durationSeconds: z.coerce.number().min(0).max(4 * 60 * 60).default(0),

@@ -57,6 +57,18 @@ export async function reviewWithdrawalRequest(req: Request, res: Response): Prom
   sendData(res, { withdrawal });
 }
 
+export async function feedbackList(_req: Request, res: Response): Promise<void> {
+  const { listFeedbackForAdmin } = await import('../services/feedback.service.js');
+  sendData(res, { feedback: await listFeedbackForAdmin() });
+}
+
+export async function feedbackReviewed(req: Request, res: Response): Promise<void> {
+  const { markFeedbackReviewed } = await import('../services/feedback.service.js');
+  const reviewed = (req.body as { reviewed?: boolean }).reviewed !== false;
+  await markFeedbackReviewed(String(req.params.id ?? ''), reviewed);
+  sendData(res, { reviewed });
+}
+
 export async function applicationDocument(req: Request, res: Response): Promise<void> {
   const { id, documentId } = applicationDocumentParamsSchema.parse(req.params);
   const download = req.query.download === '1';

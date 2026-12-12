@@ -15,6 +15,7 @@ import {
   listConsultationsSchema,
   recordingUploadSchema,
   rescheduleConsultationSchema,
+  sessionFeedbackSchema,
 } from '../validators/consultation.validators.js';
 
 export const consultationRouter = Router();
@@ -94,6 +95,23 @@ consultationRouter.post(
   consultationLimiter,
   validate({ params: consultationIdSchema, body: rescheduleConsultationSchema }),
   asyncHandler(consultationController.reschedule),
+);
+
+// Compulsory post-session feedback (member) + read-back for participants.
+consultationRouter.post(
+  '/:id/feedback',
+  authenticate,
+  verifyOrigin,
+  consultationLimiter,
+  validate({ params: consultationIdSchema, body: sessionFeedbackSchema }),
+  asyncHandler(consultationController.submitFeedback),
+);
+
+consultationRouter.get(
+  '/:id/feedback',
+  authenticate,
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.feedback),
 );
 
 consultationRouter.post(
