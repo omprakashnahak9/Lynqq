@@ -140,6 +140,18 @@ export function MeetingRoom({
   const recorderIdsRef = useRef<Set<string>>(new Set());
   const notesEndRef = useRef<HTMLDivElement | null>(null);
 
+  // Lock background scroll while the meeting room is open.
+  useEffect(() => {
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousRootOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousRootOverflow;
+    };
+  }, []);
+
   const cleanup = useCallback(() => {
     // Stop client capture first and finalize the recording upload in the
     // background (chunks are already on the server; this ships the rest).

@@ -227,6 +227,20 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
   const [selectedExpert, setSelectedExpert] = useState<Expert | null>(null);
 
+  // Lock background scroll while the mentor profile overlay is open;
+  // otherwise the home screen scrolls behind it on wheel/touch.
+  useEffect(() => {
+    if (!selectedExpert) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousRootOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousRootOverflow;
+    };
+  }, [selectedExpert]);
+
   const [bookingExpert, setBookingExpert] = useState<Expert | null>(null);
 
   const [bookingTopic, setBookingTopic] = useState('');
