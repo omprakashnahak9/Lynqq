@@ -48,7 +48,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           className="group inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-2.5 text-[12px] font-semibold tracking-[-0.01em] text-[#0A131A] shadow-[0_2px_10px_rgba(10,19,26,0.08)] ring-1 ring-black/[0.05] transition-all duration-200 hover:-translate-y-px hover:shadow-[0_8px_22px_rgba(10,19,26,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] active:translate-y-0 dark:bg-[#0D1526]/90 dark:text-white dark:shadow-[0_4px_18px_rgba(0,0,0,0.45)] dark:ring-white/12 dark:hover:bg-[#142038] sm:h-11 sm:gap-2.5 sm:px-5 sm:text-sm"
         >
           <Download className="h-3.5 w-3.5 stroke-[2] text-current sm:h-4 sm:w-4" aria-hidden="true" />
-          <span>Install App</span>
+          <span className="hidden min-[420px]:inline">Install App</span>
         </button>
 
         {showGuide && (
@@ -65,9 +65,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
   if (isInstallable) {
     return (
-      <button type="button" onClick={handleInstallClick} className={baseClass}>
+      <button type="button" onClick={handleInstallClick} className={baseClass} aria-label="Install LYNQQ app">
         <Download className="w-3.5 h-3.5" aria-hidden="true" />
-        <span>Install App</span>
+        <span className="hidden sm:inline">Install App</span>
       </button>
     );
   }
@@ -75,9 +75,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   if (isIOS) {
     return (
       <>
-        <button type="button" onClick={() => setShowGuide(true)} className={baseClass}>
+        <button type="button" onClick={() => setShowGuide(true)} className={baseClass} aria-label="Install LYNQQ app">
           <Share className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Install App</span>
+          <span className="hidden sm:inline">Install App</span>
         </button>
 
         {showGuide && (
