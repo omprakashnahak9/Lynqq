@@ -6,15 +6,11 @@ services:
     # Production build: install dev deps (tsc/tsx are devDependencies) and
     # compile TypeScript. NEVER use `npm run dev` here — it is a watch-mode
     # dev server and tsx is not installed in production deploys.
-    buildCommand: npm install --include=dev && npx playwright-core install --only-shell chromium && npm run build
+    # No browser install: recording is captured client-side by the mentor's
+    # browser, so the server needs no Chromium at all.
+    buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
     envVars:
-      # Install Playwright's browser into node_modules instead of ~/.cache: the
-      # home directory is not carried from the build image into the runtime
-      # image, so the recorder could not find the browser it had just installed
-      # and fell back to unpacking its own Chromium on every launch.
-      - key: PLAYWRIGHT_BROWSERS_PATH
-        value: "0"
       - key: NODE_ENV
         value: production
       # Production validation requires secure cookies over HTTPS (Render

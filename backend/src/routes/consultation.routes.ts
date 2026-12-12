@@ -3,7 +3,7 @@ import express from 'express';
 import * as consultationController from '../controllers/consultation.controller.js';
 import { authenticate, requireRole } from '../middleware/authenticate.js';
 import { authenticateRecorder } from '../middleware/authenticateRecorder.js';
-import { consultationLimiter, liveNotesLimiter, recordingLimiter } from '../middleware/rateLimiters.js';
+import { consultationLimiter, liveNotesLimiter, recordingChunksLimiter, recordingLimiter } from '../middleware/rateLimiters.js';
 import { cleanupRecordingUpload, recordingUpload } from '../middleware/recordingUpload.js';
 import { validate } from '../middleware/validate.js';
 import { verifyOrigin } from '../middleware/verifyOrigin.js';
@@ -121,6 +121,39 @@ consultationRouter.post(
 consultationRouter.post(
   '/:id/live-notes',
   authenticateRecorder,
+  liveNotesLimiter,
+  validate({ params: consultationIdSchema }),
+  express.raw({
+    type: ['audio/wav', 'audio/x-wav', 'audio/pcm', 'application/octet-stream'],
+    limit: '4mb',
+  }),
+  asyncHandler(consultationController.uploadLiveNote),
+);
+
+// Client-side capture (mentor browser, user token): chunked recording upload.
+consultationRouter.post(
+  '/:id/recording/chunk',
+  authenticate,
+  recordingChunksLimiter,
+  validate({ params: consultationIdSchema }),
+  express.raw({ type: ['video/webm', 'application/octet-stream'], limit: '16mb' }),
+  asyncHandler(consultationController.uploadClientChunk),
+);
+
+consultationRouter.post(
+  '/:id/recording/finalize',
+  authenticate,
+  verifyOrigin,
+  recordingLimiter,
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.finalizeClientRecording),
+);
+
+// Client-side live notes (participant browser, user token): same Gemini Live
+// session the headless agent used to feed.
+consultationRouter.post(
+  '/:id/live-notes/client',
+  authenticate,
   liveNotesLimiter,
   validate({ params: consultationIdSchema }),
   express.raw({

@@ -1,10 +1,14 @@
 import type { Request, Response } from 'express';
+import { appendFile, mkdir, rm, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { Consultation } from '../models/Consultation.js';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import {
   acceptConsultation,
   attachRecording,
   bookConsultation,
+  markRecordingStarted,
   cancelConsultation,
   completeConsultation,
   declineConsultation,
@@ -26,7 +30,7 @@ import {
   pcmToWav,
   queueLiveAudio,
 } from '../services/liveNotes.service.js';
-import { endMeetingRoom } from '../realtime/socket.js';
+import { broadcastConsultation, endMeetingRoom } from '../realtime/socket.js';
 import { startRecordingAgent } from '../agents/recording.agent.js';
 import { AppError } from '../utils/AppError.js';
 import { sendData } from '../utils/http.js';
@@ -115,17 +119,8 @@ export async function join(req: Request, res: Response): Promise<void> {
   const result = await joinConsultation(req.auth!.userId, req.auth!.role, String(req.params.id ?? ''));
   sendData(res, result);
 
-  // Start the recorder once, after the room is confirmed live. A failure to
-  // launch must not break the call itself, so it never blocks the response.
-  if (
-    env.RECORDER_ENABLED &&
-    (result.consultation.recording.status === 'none' ||
-      result.consultation.recording.status === 'failed')
-  ) {
-    void startRecordingAgent(result.consultation.id).catch((error) => {
-      logger.warn({ err: error, consultationId: result.consultation.id }, 'Recorder start failed');
-    });
-  }
+  // Recording is captured client-side by the mentor's browser (see
+  // uploadClientChunk): no server-side browser agent is launched any more.
 }
 
 /**
@@ -183,6 +178,92 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
   sendData(res, { recorded: true, storage: stored.storage, sizeBytes: stored.sizeBytes }, 201);
 }
 
+/** Staging file where the mentor browser's recording chunks are appended. */
+function clientCapturePath(consultationId: string): string {
+  return path.join(env.RECORDING_DIR, '.incoming', `client-${consultationId}.webm`);
+}
+
+async function assertMentorCapture(consultationId: string, userId: string): Promise<void> {
+  const doc = await Consultation.findById(consultationId).select('mentorId memberId').lean();
+  if (!doc) throw AppError.notFound('Session not found.');
+  if (String(doc.mentorId) !== userId) {
+    throw AppError.forbidden('Only the mentor browser captures the recording.');
+  }
+}
+
+async function assertParticipant(consultationId: string, userId: string): Promise<void> {
+  const doc = await Consultation.findById(consultationId).select('mentorId memberId').lean();
+  if (!doc) throw AppError.notFound('Session not found.');
+  if (String(doc.mentorId) !== userId && String(doc.memberId) !== userId) {
+    throw AppError.forbidden('You are not a participant in this session.');
+  }
+}
+
+/**
+ * Client-side recording chunk (mentor browser, user token). MediaRecorder
+ * slices are appended to a staging WebM; the first chunk marks recording live
+ * and tells the room the agent is present.
+ */
+export async function uploadClientChunk(req: Request, res: Response): Promise<void> {
+  const consultationId = String(req.params.id ?? '');
+  await assertMentorCapture(consultationId, req.auth!.userId);
+  const chunk = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  if (chunk.length === 0) throw AppError.validation('Empty recording chunk.');
+
+  const filePath = clientCapturePath(consultationId);
+  await mkdir(path.dirname(filePath), { recursive: true });
+  const existed = await stat(filePath)
+    .then((info) => info.size > 0)
+    .catch(() => false);
+  await appendFile(filePath, chunk);
+  if (!existed) {
+    await markRecordingStarted(consultationId);
+    broadcastConsultation(consultationId, 'recording-state', { status: 'recording' });
+  }
+  sendData(res, { accepted: true }, 202);
+}
+
+/**
+ * Finalizes a client-side recording: uploads the staged WebM to Cloudinary,
+ * attaches it, closes the live-note stream and queues the summary.
+ */
+export async function finalizeClientRecording(req: Request, res: Response): Promise<void> {
+  const consultationId = String(req.params.id ?? '');
+  await assertMentorCapture(consultationId, req.auth!.userId);
+  const body = req.body as { durationSeconds?: number; mimeType?: string };
+  const mimeType = ((body.mimeType ?? 'video/webm').split(';')[0] ?? 'video/webm')
+    .trim()
+    .toLowerCase();
+  const filePath = clientCapturePath(consultationId);
+
+  let stored;
+  try {
+    stored = await storeRecording({ consultationId, tempPath: filePath, mimeType });
+  } catch (error) {
+    logger.error({ err: error, consultationId }, 'Client recording storage failed');
+    await rm(filePath, { force: true }).catch(() => undefined);
+    closeLiveSession(consultationId);
+    await failRecording(
+      consultationId,
+      error instanceof Error ? error.message : 'Could not store the session recording.',
+    );
+    throw error;
+  }
+
+  await attachRecording(consultationId, {
+    url: stored.url,
+    publicId: stored.publicId,
+    storage: stored.storage,
+    mimeType,
+    sizeBytes: stored.sizeBytes,
+    durationSeconds: body.durationSeconds ?? 0,
+  });
+  closeLiveSession(consultationId);
+  broadcastConsultation(consultationId, 'recording-state', { status: 'ready' });
+  void queueSummary(consultationId);
+  sendData(res, { recorded: true, storage: stored.storage, sizeBytes: stored.sizeBytes }, 201);
+}
+
 /**
  * Recording agent live-note upload. The agent posts a short WAV excerpt that is
  * fed straight into the consultation's Gemini Live transcription stream; the
@@ -190,7 +271,12 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
  * agent's notes as the call runs.
  */
 export async function uploadLiveNote(req: Request, res: Response): Promise<void> {
-  const consultationId = req.recorder!.consultationId;
+  // Recorder-token agent (legacy headless bot) or a participant browser
+  // (client-side agent): both feed the same Gemini Live session per room.
+  const consultationId = req.recorder?.consultationId ?? String(req.params.id ?? '');
+  if (!req.recorder) {
+    await assertParticipant(consultationId, req.auth!.userId);
+  }
   const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (audio.length === 0) {
     throw AppError.validation('No audio excerpt was received.');

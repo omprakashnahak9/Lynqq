@@ -116,6 +116,16 @@ export const recordingLimiter = limiter({
  * session sends a few thousand calls. Keyed per recorder session rather than
  * IP because every recorder agent shares the server's egress address.
  */
+/**
+ * Client-side recording chunks: the mentor's browser posts a ~10s MediaRecorder
+ * slice per call (~360/hour), keyed by consultation like live notes.
+ */
+export const recordingChunksLimiter = limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: dev(4000, 8000),
+  keyGenerator: (req: Request) => req.params?.id ?? req.ip ?? 'unknown',
+});
+
 export const liveNotesLimiter = limiter({
   windowMs: 60 * 60 * 1000,
   limit: dev(4000, 8000),

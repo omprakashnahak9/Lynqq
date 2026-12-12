@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
-import { getAccessToken, socketBaseUrl } from '../lib/api';
+import { apiUrl, getAccessToken, socketBaseUrl } from '../lib/api';
+import { startClientCapture, type ClientCaptureHandle } from '../lib/clientCapture';
 import {
   consultationStatusLabel,
   endConsultation,
@@ -97,7 +98,12 @@ export function MeetingRoom({
     initialConsultation.recording.notes ?? [],
   );
   const [agentPresent, setAgentPresent] = useState(false);
+  const [captureActive, setCaptureActive] = useState(false);
   const [showNotes, setShowNotes] = useState(true);
+  // Client-side capture agent (mentor browser): replaces the headless bot.
+  const captureRef = useRef<ClientCaptureHandle | null>(null);
+  const captureFinalizedRef = useRef(false);
+  const chunkUploadChainRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const socketRef = useRef<Socket | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -113,6 +119,31 @@ export function MeetingRoom({
   const notesEndRef = useRef<HTMLDivElement | null>(null);
 
   const cleanup = useCallback(() => {
+    // Stop client capture first and finalize the recording upload in the
+    // background (chunks are already on the server; this ships the rest).
+    const capture = captureRef.current;
+    if (capture && !captureFinalizedRef.current) {
+      captureFinalizedRef.current = true;
+      captureRef.current = null;
+      const consultationId = initialConsultation.id;
+      void capture
+        .stop()
+        .then(async ({ durationSeconds, mimeType }) => {
+          await chunkUploadChainRef.current.catch(() => undefined);
+          const token = getAccessToken();
+          if (!token) return;
+          await fetch(apiUrl(`/consultations/${consultationId}/recording/finalize`), {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ durationSeconds, mimeType }),
+            signal: AbortSignal.timeout(120_000),
+          }).catch(() => undefined);
+        })
+        .catch(() => undefined);
+    }
     connectionsRef.current.forEach(({ pc }) => pc.close());
     connectionsRef.current.clear();
     remoteStreamObjsRef.current.clear();
@@ -376,6 +407,56 @@ export function MeetingRoom({
     };
   }, [attachLocalStream, cleanup, closePeer, ensurePeer, initialConsultation.id, makeOffer]);
 
+  // Client-side capture agent: the mentor's browser records the composite and
+  // streams live-note excerpts. No headless bot joins the room any more.
+  useEffect(() => {
+    if (!isMentor || status !== 'live' || captureRef.current || captureFinalizedRef.current) {
+      return;
+    }
+    if (!localStreamRef.current) return;
+    const consultationId = initialConsultation.id;
+    const handle = startClientCapture({
+      getStreams: () =>
+        [localStreamRef.current, ...remoteStreamObjsRef.current.values()].filter(
+          (stream): stream is MediaStream => Boolean(stream),
+        ),
+      onChunk: (chunk) => {
+        chunkUploadChainRef.current = chunkUploadChainRef.current
+          .catch(() => undefined)
+          .then(async () => {
+            const token = getAccessToken();
+            if (!token) return;
+            await fetch(apiUrl(`/consultations/${consultationId}/recording/chunk`), {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': chunk.type || 'video/webm',
+              },
+              body: chunk,
+              signal: AbortSignal.timeout(30_000),
+            }).catch(() => undefined);
+          });
+      },
+      onLiveNote: (wav) => {
+        const token = getAccessToken();
+        if (!token) return;
+        void fetch(apiUrl(`/consultations/${consultationId}/live-notes/client`), {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'audio/wav' },
+          body: wav,
+          signal: AbortSignal.timeout(10_000),
+        }).catch(() => undefined);
+      },
+      onReady: () => setCaptureActive(true),
+      onError: (message) => {
+        setCaptureActive(false);
+        setRecordingError(message);
+      },
+    });
+    captureRef.current = handle;
+    if (!handle) setCaptureActive(false);
+  }, [isMentor, status, initialConsultation.id]);
+
   // Deterrence: hide the call the moment the tab loses focus, so casual screen
   // capture does not capture the room. OS-level capture cannot be blocked.
   useEffect(() => {
@@ -440,6 +521,11 @@ export function MeetingRoom({
         // the server-side presence handling still settles billing.
       });
   };
+
+  // Agent presence: legacy recorder peer, this browser's capture (mentor), or
+  // the server reporting an active recording (member side).
+  const agentEffective =
+    status !== 'ended' && (agentPresent || captureActive || recordingState === 'recording');
 
   return (
     <div
@@ -600,13 +686,12 @@ export function MeetingRoom({
             <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="relative flex h-2 w-2 shrink-0">
-                  {agentPresent && (
+                  {agentEffective && (
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#73EBFF]/70" />
                   )}
                   <span
                     className={`relative inline-flex h-2 w-2 rounded-full ${
-                      agentPresent
-                        ? 'bg-[#73EBFF]'
+                      agentEffective ? 'bg-[#73EBFF]'
                         : recordingState === 'failed'
                           ? 'bg-rose-400'
                           : 'bg-white/35'
@@ -616,7 +701,7 @@ export function MeetingRoom({
                 <div className="min-w-0">
                   <p className="truncate text-xs font-bold">LYNQQ Agent</p>
                   <p className="truncate text-[10px] text-white/55">
-                    {agentPresent
+                    {agentEffective
                       ? 'In the room · taking notes live'
                       : status === 'ended'
                         ? 'Left the room · notes emailed after processing'
@@ -641,14 +726,14 @@ export function MeetingRoom({
             <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
               {agentNotes.length === 0 ? (
                 <p className="text-[11px] leading-relaxed text-white/45">
-                  {agentPresent
+                  {agentEffective
                     ? 'Listening… notes appear here every few seconds, visible to both of you.'
                     : status === 'ended'
                       ? 'The call has ended. The recording is being processed.'
                       : recordingState === 'failed'
                         ? 'The recording agent could not start, so live notes are unavailable for this call.'
                         : 'The agent will display the conversation notes here as soon as it connects.'}
-                  {!agentPresent && recordingState === 'failed' && recordingError && (
+                  {!agentEffective && recordingState === 'failed' && recordingError && (
                     <span className="mt-2 block break-words rounded-md border border-rose-400/20 bg-rose-400/5 px-2 py-1.5 font-mono text-[10px] leading-relaxed text-rose-200/80">
                       {recordingError.slice(0, 300)}
                     </span>
