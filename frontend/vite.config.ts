@@ -39,6 +39,10 @@ export default defineConfig(async ({ mode }) => {
           ],
         },
         workbox: {
+          // Take over immediately on deploy instead of parking in "waiting"
+          // while the old precached bundle keeps serving (stale-login bugs).
+          skipWaiting: true,
+          clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
