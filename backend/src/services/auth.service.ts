@@ -336,7 +336,14 @@ export async function login(
   user.failedLoginAttempts = 0;
   user.lockedUntil = null;
   user.lastLoginAt = new Date();
+  // Single-device sessions: bump tokenVersion so every previously issued
+  // access token stops validating, revoke all stored refresh tokens, and
+  // drop the previous device's live sockets. This login is the only session.
+  user.tokenVersion += 1;
   await user.save();
+  await revokeAllRefreshTokens(String(user._id));
+  const { disconnectUserSockets } = await import('../realtime/socket.js');
+  disconnectUserSockets(String(user._id));
 
   const publicUser = toPublicUser(user);
   return issueSessionForUser(publicUser.id, meta, {

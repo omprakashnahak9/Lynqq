@@ -708,6 +708,22 @@ export function broadcastMentorPresence(
   io?.of('/').emit('mentor-presence-updated', { mentorId, isOnline, isInMeeting });
 }
 
+/**
+ * Force-disconnects every live socket of a user (used on new-device login:
+ * the previous device is signed out immediately, sockets included).
+ */
+export function disconnectUserSockets(userId: string): void {
+  if (!io) return;
+  for (const socketId of allSockets(userId)) {
+    io.of('/').sockets.get(socketId)?.disconnect(true);
+  }
+  const meeting = io.of('/meeting');
+  for (const socket of meeting.sockets.values()) {
+    const session = socket.data.session as { userId?: string } | undefined;
+    if (session?.userId === userId) socket.disconnect(true);
+  }
+}
+
 /** Sends a control event into a consultation room if anyone is connected. */
 export function broadcastConsultation(
   consultationId: string,

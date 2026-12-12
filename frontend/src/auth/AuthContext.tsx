@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { ApiError, api, onSessionRefreshed, refreshSession, setAccessToken } from '../lib/api';
+import { ApiError, api, onSessionExpired, onSessionRefreshed, refreshSession, setAccessToken } from '../lib/api';
 import type {
   AuthUser,
   ResendVerificationResult,
@@ -79,6 +79,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Keep the UI in sync when the API client silently rotates the session.
   useEffect(() => onSessionRefreshed((session) => setUser(session.user)), []);
+
+  // Single-device sessions: when the server revokes this device's session
+  // (new login elsewhere), drop back to the signed-out UI immediately.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        if (status !== 'loading') {
+          setUser(null);
+          setStatus('anonymous');
+        }
+      }),
+    [status],
+  );
 
   useEffect(() => {
     let cancelled = false;

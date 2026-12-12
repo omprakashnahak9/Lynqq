@@ -56,6 +56,25 @@ export function onSessionRefreshed(listener: (session: SessionPayload) => void):
   };
 }
 
+const sessionExpiredListeners = new Set<() => void>();
+
+/**
+ * Fires when the server rejects our refresh token (expired, revoked, or the
+ * account signed in on another device — single-session policy). Listeners
+ * should drop the local user so the app returns to the login screen instead
+ * of sitting on a dead dashboard.
+ */
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+function notifySessionExpired(): void {
+  sessionExpiredListeners.forEach((listener) => listener());
+}
+
 function url(path: string): string {
   return `${API_BASE}${API_PREFIX}${path}`;
 }
@@ -189,6 +208,7 @@ async function performRefresh(): Promise<SessionPayload | null> {
 
     if (!response.ok) {
       accessToken = null;
+      notifySessionExpired();
       return null;
     }
 
