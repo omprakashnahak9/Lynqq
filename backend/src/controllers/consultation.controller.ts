@@ -208,7 +208,13 @@ export async function uploadClientChunk(req: Request, res: Response): Promise<vo
   const consultationId = String(req.params.id ?? '');
   await assertMentorCapture(consultationId, req.auth!.userId);
   const chunk = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  if (chunk.length === 0) throw AppError.validation('Empty recording chunk.');
+  if (chunk.length === 0) {
+    logger.warn(
+      { consultationId, contentType: req.headers['content-type'] },
+      'Recording chunk arrived empty',
+    );
+    throw AppError.validation('Empty recording chunk.');
+  }
 
   const filePath = clientCapturePath(consultationId);
   await mkdir(path.dirname(filePath), { recursive: true });

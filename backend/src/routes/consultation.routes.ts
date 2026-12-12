@@ -136,7 +136,9 @@ consultationRouter.post(
   authenticate,
   recordingChunksLimiter,
   validate({ params: consultationIdSchema }),
-  express.raw({ type: ['video/webm', 'application/octet-stream'], limit: '16mb' }),
+  // MediaRecorder blobs carry codec parameters ("video/webm;codecs=vp9,opus")
+  // which strict content-type matching rejects; accept any raw body here.
+  express.raw({ type: '*/*', limit: '16mb' }),
   asyncHandler(consultationController.uploadClientChunk),
 );
 

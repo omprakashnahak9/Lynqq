@@ -430,7 +430,7 @@ export function MeetingRoom({
               method: 'POST',
               headers: {
                 Authorization: `Bearer ${token}`,
-                'Content-Type': chunk.type || 'video/webm',
+                'Content-Type': (chunk.type || 'video/webm').split(';')[0],
               },
               body: chunk,
               signal: AbortSignal.timeout(30_000),
