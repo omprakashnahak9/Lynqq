@@ -76,22 +76,28 @@ async function launchSparticuz(commonArgs: string[]): Promise<Browser> {
     });
 
   const executablePath = await sparticuzExecutablePath();
-  try {
-    logger.info({ executablePath }, 'Launching recorder via bundled serverless Chromium');
-    return await launch(executablePath);
-  } catch (error) {
-    if (!isTextFileBusy(error)) throw error;
-    // A partial binary from an interrupted unpack can never execute. Remove it
-    // and unpack once more; the launch queue guarantees no concurrent unpack.
-    logger.warn(
-      { err: error, executablePath },
-      'Bundled Chromium binary was busy; re-extracting',
-    );
-    sparticuzExecutable = null;
-    await rm(executablePath, { force: true }).catch(() => undefined);
-    const freshPath = await sparticuzExecutablePath();
-    return launch(freshPath);
+  logger.info({ executablePath }, 'Launching recorder via bundled serverless Chromium');
+  // ETXTBSY is transient while the unpack write stream is still closing (or a
+  // previous Chromium from this binary is shutting down). Executing the same
+  // finished file a few times apart succeeds; deleting it mid-flight does not.
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      return await launch(executablePath);
+    } catch (error) {
+      lastError = error;
+      if (!isTextFileBusy(error)) throw error;
+      logger.warn({ attempt, executablePath }, 'Bundled Chromium busy (ETXTBSY); retrying exec');
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    }
   }
+  // Still busy after retries: the file was left half-written by an interrupted
+  // unpack. Remove it and unpack once more (the launch queue prevents races).
+  logger.warn({ err: lastError, executablePath }, 'Bundled Chromium still busy; re-extracting');
+  sparticuzExecutable = null;
+  await rm(executablePath, { force: true }).catch(() => undefined);
+  const freshPath = await sparticuzExecutablePath();
+  return launch(freshPath);
 }
 
 function recorderBaseUrl(): string {
@@ -127,16 +133,29 @@ async function launchBrowser(): Promise<Browser> {
   ];
 
   if (env.RECORDER_BROWSER_EXECUTABLE) {
-    return chromium.launch({
-      executablePath: env.RECORDER_BROWSER_EXECUTABLE,
-      headless: true,
-      args: commonArgs,
-    });
+    const executablePath = env.RECORDER_BROWSER_EXECUTABLE;
+    // A manually configured path can point at a binary still being written
+    // (e.g. /tmp/chromium from a prior unpack). Retry exec on ETXTBSY.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        return await chromium.launch({ executablePath, headless: true, args: commonArgs });
+      } catch (error) {
+        if (!isTextFileBusy(error) || attempt === 5) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+    }
   }
 
-  // On Linux hosts (Render and friends) the bundled serverless build is the
-  // most reliable option and there is no system Chrome to probe first.
+  // On Linux hosts (Render), prefer the Chromium Playwright installed at build
+  // time (PLAYWRIGHT_BROWSERS_PATH=0 keeps it inside node_modules, which is
+  // carried into the runtime image). Its binary is immutable, so it can never
+  // hit the ETXTBSY race of the /tmp-unpacked serverless build.
   if (process.platform === 'linux') {
+    try {
+      return await chromium.launch({ headless: true, args: commonArgs });
+    } catch (error) {
+      logger.warn({ err: error }, 'Playwright-installed Chromium unavailable; trying bundled build');
+    }
     try {
       return await launchSparticuz(commonArgs);
     } catch (error) {
