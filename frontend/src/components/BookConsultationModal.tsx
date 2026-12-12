@@ -3,17 +3,27 @@ import { X, Video, Calendar, Clock, Zap, Loader2 } from 'lucide-react';
 import { bookConsultation } from '../lib/consultations';
 import { apiUrl, ApiError } from '../lib/api';
 
+const FIELD_ERROR_KEYS = new Set(['topic', 'scheduledAt', 'rating', 'comment']);
+
 /** Turns a 422's per-field details into "topic: …, scheduledAt: …" lines. */
 function fieldErrors(err: unknown): Record<string, string> {
   if (err instanceof ApiError && err.details) {
+    // Only genuine form-field errors — never leak internal detail values
+    // (ids, balances) into the UI.
     return Object.fromEntries(
-      Object.entries(err.details).filter(([, v]) => typeof v === 'string'),
+      Object.entries(err.details).filter(
+        ([key, v]) => FIELD_ERROR_KEYS.has(key) && typeof v === 'string',
+      ),
     ) as Record<string, string>;
   }
   return {};
 }
 
 function errorText(err: unknown, fallback: string): string {
+  // Compulsory-feedback booking gate: guide the member instead of leaking ids.
+  if (err instanceof ApiError && err.details?.feedbackConsultationId) {
+    return 'Please rate your last session first. Open your Sessions list and tap "Rate session", then try again.';
+  }
   const fields = fieldErrors(err);
   const lines = Object.values(fields);
   if (lines.length > 0) return lines.join('\n');
