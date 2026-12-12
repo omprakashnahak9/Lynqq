@@ -98,7 +98,16 @@ async function parseBody<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
   const text = await response.text();
   if (!text) return undefined as T;
-  return JSON.parse(text) as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    // A truncated/aborted response must become a normal API error instead of
+    // an uncaught SyntaxError in the page console.
+    throw new ApiError('The server returned an incomplete response. Please try again.', {
+      code: 'BAD_RESPONSE',
+      status: response.status,
+    });
+  }
 }
 
 interface ErrorEnvelope {
