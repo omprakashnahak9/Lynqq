@@ -36,6 +36,68 @@ function pickMimeType(): string {
   );
 }
 
+/** Linear resample of mono float samples (browser rate, usually 48 kHz -> 16 kHz). */
+function downsample(input: Float32Array, from: number, to: number): Float32Array {
+  if (from === to) return input;
+  const ratio = from / to;
+  const length = Math.max(1, Math.floor(input.length / ratio));
+  const output = new Float32Array(length);
+  for (let i = 0; i < length; i += 1) {
+    const start = Math.round(i * ratio);
+    const end = Math.min(input.length, Math.round((i + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let j = start; j < end; j += 1) {
+      sum += input[j] ?? 0;
+      count += 1;
+    }
+    output[i] = count > 0 ? sum / count : 0;
+  }
+  return output;
+}
+
+function rootMeanSquare(samples: Float32Array): number {
+  let sum = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const value = samples[i] ?? 0;
+    sum += value * value;
+  }
+  return samples.length > 0 ? Math.sqrt(sum / samples.length) : 0;
+}
+
+/** Encodes mono float samples as 16-bit PCM WAV (what Gemini accepts). */
+function encodeWav(samples: Float32Array, sampleRate: number): Blob {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeString = (offset: number, value: string): void => {
+    for (let i = 0; i < value.length; i += 1) {
+      view.setUint8(offset + i, value.charCodeAt(i));
+    }
+  };
+
+  writeString(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeString(8, 'WAVE');
+  writeString(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeString(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = Math.max(-1, Math.min(1, samples[i] ?? 0));
+    view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    offset += 2;
+  }
+  return new Blob([view], { type: 'audio/wav' });
+}
+
 /**
  * Headless recording surface used by the Playwright agent. It joins the room
  * with a recorder-scoped token, composites every participant onto a canvas,
@@ -87,6 +149,96 @@ export function RecorderPage() {
     let stopTimer: number | null = null;
     let drawHandle = 0;
 
+    // Live notes: the mixed call audio is captured in ~12s windows, encoded as
+    // WAV and sent to the backend, which transcribes it with Gemini and pushes
+    // the text to both participants' in-room agent overlay.
+    const LIVE_CHUNK_SECONDS = 12;
+    const LIVE_SAMPLE_RATE = 16_000;
+    let liveSource: MediaStreamAudioSourceNode | null = null;
+    let liveProcessor: ScriptProcessorNode | null = null;
+    let liveGain: GainNode | null = null;
+    let liveParts: Float32Array[] = [];
+    let liveSamples = 0;
+    let liveSending = false;
+    let liveStarted = false;
+
+    const flushLiveNotes = async (final = false): Promise<void> => {
+      if (!liveStarted) return;
+      if (liveSending || liveSamples === 0) return;
+      const minimumSamples = audioContext.sampleRate * (final ? 1 : LIVE_CHUNK_SECONDS);
+      if (liveSamples < minimumSamples) return;
+
+      const merged = new Float32Array(liveSamples);
+      let offset = 0;
+      for (const part of liveParts) {
+        merged.set(part, offset);
+        offset += part.length;
+      }
+      liveParts = [];
+      liveSamples = 0;
+
+      const samples = downsample(merged, audioContext.sampleRate, LIVE_SAMPLE_RATE);
+      // Skip silence/noise so the model is never asked to "transcribe" an
+      // empty room (which invites hallucinated text).
+      if (rootMeanSquare(samples) < 0.004) return;
+
+      liveSending = true;
+      try {
+        await fetch(apiUrl(`/consultations/${consultationId}/live-notes`), {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'audio/wav',
+          },
+          body: encodeWav(samples, LIVE_SAMPLE_RATE),
+        });
+      } catch {
+        // Best-effort: a dropped excerpt must not affect the recording.
+      } finally {
+        liveSending = false;
+      }
+    };
+
+    const startLiveNotes = (): void => {
+      if (liveStarted) return;
+      liveStarted = true;
+      try {
+        liveSource = audioContext.createMediaStreamSource(audioDestination.stream);
+        liveProcessor = audioContext.createScriptProcessor(4096, 1, 1);
+        // ScriptProcessor only fires while connected; route it through a muted
+        // gain so the meeting audio is not played back twice.
+        liveGain = audioContext.createGain();
+        liveGain.gain.value = 0;
+        liveSource.connect(liveProcessor);
+        liveProcessor.connect(liveGain);
+        liveGain.connect(audioContext.destination);
+        liveProcessor.onaudioprocess = (event) => {
+          if (finished) return;
+          const channel = event.inputBuffer.getChannelData(0);
+          liveParts.push(new Float32Array(channel));
+          liveSamples += channel.length;
+          if (liveSamples >= audioContext.sampleRate * LIVE_CHUNK_SECONDS) {
+            void flushLiveNotes();
+          }
+        };
+      } catch {
+        liveStarted = false;
+      }
+    };
+
+    const stopLiveNotes = (): void => {
+      void flushLiveNotes(true);
+      if (liveProcessor) {
+        liveProcessor.onaudioprocess = null;
+        liveProcessor.disconnect();
+        liveProcessor = null;
+      }
+      liveSource?.disconnect();
+      liveSource = null;
+      liveGain?.disconnect();
+      liveGain = null;
+    };
+
     const markDone = (): void => {
       (window as unknown as { __LYNQQ_RECORDER_DONE__?: boolean }).__LYNQQ_RECORDER_DONE__ =
         true;
@@ -96,6 +248,9 @@ export function RecorderPage() {
       if (finished) return;
       finished = true;
       setStatus(`Finishing (${reason})…`);
+      // Flush the last partial excerpt before tearing the room down so the
+      // final words still reach the notes email.
+      stopLiveNotes();
       connections.forEach(({ pc }) => pc.close());
       connections.clear();
       socket.emit('recorder-finished');
@@ -199,6 +354,7 @@ export function RecorderPage() {
       };
       recorder.start(1000);
       setStatus('Recording');
+      startLiveNotes();
       socket.emit('recorder-ready');
     };
 
@@ -391,6 +547,7 @@ export function RecorderPage() {
       window.clearTimeout(safety);
       if (stopTimer !== null) window.clearTimeout(stopTimer);
       window.cancelAnimationFrame(drawHandle);
+      stopLiveNotes();
       socket.disconnect();
       connections.forEach(({ pc }) => pc.close());
       videos.forEach((video) => video.remove());

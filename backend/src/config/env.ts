@@ -98,7 +98,10 @@ const envSchema = z
     // Server-side transcript and summary generation. Without a key the
     // recording is still stored, and the summary is marked unavailable.
     GEMINI_API_KEY: z.string().trim().optional(),
-    GEMINI_MODEL: z.string().trim().default('gemini-2.0-flash'),
+    GEMINI_MODEL: z.string().trim().default('gemini-flash-latest'),
+    // Live note excerpts need low latency, so they default to a flash-lite
+    // alias while the final summary uses the stronger model.
+    GEMINI_LIVE_MODEL: z.string().trim().default('gemini-flash-lite-latest'),
 
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   })

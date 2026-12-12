@@ -18,6 +18,7 @@ import {
 } from '../services/consultation.service.js';
 import { storeRecording } from '../services/recording.service.js';
 import { queueSummary } from '../services/summary.service.js';
+import { queueLiveAudio } from '../services/liveNotes.service.js';
 import { endMeetingRoom } from '../realtime/socket.js';
 import { startRecordingAgent } from '../agents/recording.agent.js';
 import { AppError } from '../utils/AppError.js';
@@ -165,6 +166,22 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
   void queueSummary(consultationId);
 
   sendData(res, { recorded: true, storage: stored.storage, sizeBytes: stored.sizeBytes }, 201);
+}
+
+/**
+ * Recording agent live-note upload. The agent posts a short WAV excerpt; the
+ * server transcribes it in the background and broadcasts the text to the room
+ * so both participants see the agent's notes as the call runs.
+ */
+export async function uploadLiveNote(req: Request, res: Response): Promise<void> {
+  const consultationId = req.recorder!.consultationId;
+  const audio = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  if (audio.length === 0) {
+    throw AppError.validation('No audio excerpt was received.');
+  }
+
+  queueLiveAudio(consultationId, audio, 'audio/wav');
+  sendData(res, { accepted: true }, 202);
 }
 
 /** Enables recording on demand (admin only) for a live or upcoming session. */

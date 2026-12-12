@@ -1,8 +1,9 @@
 import { Router } from 'express';
+import express from 'express';
 import * as consultationController from '../controllers/consultation.controller.js';
 import { authenticate, requireRole } from '../middleware/authenticate.js';
 import { authenticateRecorder } from '../middleware/authenticateRecorder.js';
-import { consultationLimiter, recordingLimiter } from '../middleware/rateLimiters.js';
+import { consultationLimiter, liveNotesLimiter, recordingLimiter } from '../middleware/rateLimiters.js';
 import { cleanupRecordingUpload, recordingUpload } from '../middleware/recordingUpload.js';
 import { validate } from '../middleware/validate.js';
 import { verifyOrigin } from '../middleware/verifyOrigin.js';
@@ -113,6 +114,16 @@ consultationRouter.post(
   consultationLimiter,
   validate({ params: consultationIdSchema }),
   asyncHandler(consultationController.startRecording),
+);
+
+// Recording agent live notes (short WAV excerpts, recorder token only).
+consultationRouter.post(
+  '/:id/live-notes',
+  authenticateRecorder,
+  liveNotesLimiter,
+  validate({ params: consultationIdSchema }),
+  express.raw({ type: ['audio/wav', 'audio/x-wav'], limit: '4mb' }),
+  asyncHandler(consultationController.uploadLiveNote),
 );
 
 // Recording agent upload (recorder token, not a user token).

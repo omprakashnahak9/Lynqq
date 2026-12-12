@@ -44,6 +44,9 @@ function limiter(options: Record<string, unknown>) {
 export const globalLimiter = limiter({
   windowMs: 60 * 1000,
   limit: dev(120, 1000),
+  // Recorder agents all share the server's egress IP, so their per-session
+  // live-note uploads are bounded by liveNotesLimiter instead of this bucket.
+  skip: (req: Request) => req.path.endsWith('/live-notes'),
 });
 
 /** Headquarters for /auth/* — brute force and enumeration protection. */
@@ -106,4 +109,13 @@ export const consultationLimiter = limiter({
 export const recordingLimiter = limiter({
   windowMs: 60 * 60 * 1000,
   limit: dev(10, 100),
+});
+
+/**
+ * Live transcription chunks: the agent sends one ~15s excerpt at a time, so a
+ * long session needs a few hundred calls. Bounded per IP.
+ */
+export const liveNotesLimiter = limiter({
+  windowMs: 60 * 60 * 1000,
+  limit: dev(5000, 20000),
 });

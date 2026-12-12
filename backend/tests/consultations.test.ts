@@ -579,6 +579,65 @@ describe('consultations: lifecycle', () => {
     assert.equal(fetched.body.data.consultation.recording.status, 'failed');
   });
 
+  it('accepts live note excerpts and exposes stored agent notes to participants', async () => {
+    const member = await signup();
+    const mentor = await createMentor();
+    await publishRate(mentor.userId);
+    await fundWallet(member.userId);
+
+    const created = await request(app)
+      .post('/api/v1/consultations')
+      .set(auth(member.token))
+      .send({
+        mentorId: mentor.userId,
+        topic: 'Live notes probe',
+        scheduledAt: scheduledAt(6),
+      })
+      .expect(201);
+    const id = created.body.data.consultation.id;
+
+    await request(app)
+      .post(`/api/v1/consultations/${id}/accept`)
+      .set(auth(mentor.token))
+      .expect(200);
+
+    const { signRecorderToken } = await import('../src/services/meeting.service.js');
+    const recorderToken = await signRecorderToken(id);
+
+    // The recorder posts 16-bit PCM WAV excerpts. Gemini is unconfigured in
+    // tests, so the endpoint just accepts the chunk (202) without transcribing.
+    const wav = Buffer.alloc(512);
+    wav.write('RIFF', 0);
+    wav.write('WAVE', 8);
+    await request(app)
+      .post(`/api/v1/consultations/${id}/live-notes`)
+      .set('Authorization', `Bearer ${recorderToken}`)
+      .set('Content-Type', 'audio/wav')
+      .send(wav)
+      .expect(202);
+
+    // A user token must not be able to inject notes into a session.
+    await request(app)
+      .post(`/api/v1/consultations/${id}/live-notes`)
+      .set(auth(member.token))
+      .set('Content-Type', 'audio/wav')
+      .send(wav)
+      .expect(401);
+
+    const { appendLiveNote } = await import('../src/services/liveNotes.service.js');
+    await appendLiveNote(id, 'We agreed to ship the billing dashboard on Friday.');
+
+    const fetched = await request(app)
+      .get(`/api/v1/consultations/${id}`)
+      .set(auth(member.token))
+      .expect(200);
+    assert.equal(fetched.body.data.consultation.recording.notes.length, 1);
+    assert.match(
+      fetched.body.data.consultation.recording.notes[0].text,
+      /ship the billing dashboard/,
+    );
+  });
+
   it('holds mentor withdrawal funds, then refunds on admin rejection', async () => {
     const mentor = await createMentor();
     await fundWallet(mentor.userId); // Rs 500

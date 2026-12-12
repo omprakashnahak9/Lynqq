@@ -1,7 +1,6 @@
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
-import { GoogleGenAI } from '@google/genai';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
@@ -9,6 +8,12 @@ import { saveSummary } from './consultation.service.js';
 import { signedRecordingUrl } from './recording.service.js';
 import { User } from '../models/User.js';
 import { sendSessionSummaryEmail } from './mail.service.js';
+import { sendLiveNotesFallback, notesToTranscript } from './sessionNotesMail.service.js';
+import {
+  geminiClient,
+  geminiModels,
+  isGeminiModelUnavailable,
+} from './gemini.service.js';
 
 const RUNNING = new Set<string>();
 
@@ -100,6 +105,10 @@ export async function generateSummary(consultationId: string): Promise<void> {
         status: 'unavailable',
         error: 'No recording is available for this session.',
       });
+      await sendLiveNotesFallback(
+        consultation,
+        'The recording could not be processed, so here are the live notes the LYNQQ agent captured during your session.',
+      );
       return;
     }
 
@@ -108,6 +117,10 @@ export async function generateSummary(consultationId: string): Promise<void> {
         status: 'unavailable',
         error: 'Summary generation is not configured on this server.',
       });
+      await sendLiveNotesFallback(
+        consultation,
+        'Summary generation is unavailable, so here are the live notes the LYNQQ agent captured during your session.',
+      );
       return;
     }
 
@@ -120,13 +133,17 @@ export async function generateSummary(consultationId: string): Promise<void> {
         status: 'failed',
         error: 'Could not access the stored recording.',
       });
+      await sendLiveNotesFallback(
+        consultation,
+        'The recording could not be accessed, so here are the live notes the LYNQQ agent captured during your session.',
+      );
       return;
     }
     tempFile = downloaded;
     const filePath = downloaded;
 
     const mimeType = recording.mimeType ?? 'video/webm';
-    const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY! });
+    const ai = geminiClient();
 
     const uploaded = await ai.files.upload({
       file: filePath,
@@ -144,38 +161,59 @@ export async function generateSummary(consultationId: string): Promise<void> {
       throw new Error(`Gemini file did not become ready (state: ${file.state ?? 'unknown'}).`);
     }
 
-    const response = await ai.models.generateContent({
-      model: env.GEMINI_MODEL,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { fileData: { fileUri: file.uri, mimeType: file.mimeType ?? mimeType } },
-            { text: PROMPT },
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null = null;
+    let usedModel = env.GEMINI_MODEL;
+    let lastError: unknown = null;
+    for (const model of geminiModels()) {
+      try {
+        response = await ai.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { fileData: { fileUri: file.uri, mimeType: file.mimeType ?? mimeType } },
+                { text: PROMPT },
+              ],
+            },
           ],
-        },
-      ],
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: SUMMARY_SCHEMA,
-        temperature: 0.3,
-      },
-    });
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: SUMMARY_SCHEMA,
+            temperature: 0.3,
+          },
+        });
+        usedModel = model;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (!isGeminiModelUnavailable(error)) throw error;
+        logger.warn(
+          { err: error, model, consultationId },
+          'Gemini summary model unavailable, trying fallback',
+        );
+      }
+    }
+    if (!response) throw lastError ?? new Error('No Gemini model available.');
 
     const payload = parsePayload(response.text ?? '');
+    // Fall back to the agent's live notes if the model omitted the transcript,
+    // so the email always carries the conversation record.
+    const transcript =
+      payload.transcript ?? (notesToTranscript(consultation.recording.notes) || null);
 
     await saveSummary(consultationId, {
       status: 'ready',
       text: payload.summary,
       highlights: payload.highlights,
       actionItems: payload.actionItems,
-      model: env.GEMINI_MODEL,
+      model: usedModel,
     });
 
-    if (payload.transcript) {
+    if (transcript) {
       await Consultation.updateOne(
         { _id: consultationId },
-        { $set: { 'summary.transcript': payload.transcript.slice(0, 100_000) } },
+        { $set: { 'summary.transcript': transcript.slice(0, 100_000) } },
       );
     }
 
@@ -199,7 +237,7 @@ export async function generateSummary(consultationId: string): Promise<void> {
             summary: payload.summary,
             highlights: payload.highlights,
             actionItems: payload.actionItems,
-            transcript: payload.transcript ?? null,
+            transcript,
           }),
         ),
       );
@@ -232,6 +270,18 @@ export async function generateSummary(consultationId: string): Promise<void> {
       error: error instanceof Error ? error.message : 'Summary generation failed.',
       model: env.GEMINI_MODEL,
     }).catch(() => undefined);
+    // Keep the session useful even when Gemini fails after recording.
+    await Consultation.findById(consultationId)
+      .select('memberId mentorId topic scheduledAt recording.notes')
+      .lean()
+      .then((doc) => {
+        if (!doc) return;
+        return sendLiveNotesFallback(
+          doc,
+          'The full summary could not be generated, so here are the live notes the LYNQQ agent captured during your session.',
+        );
+      })
+      .catch(() => undefined);
   } finally {
     RUNNING.delete(consultationId);
     if (tempFile) {

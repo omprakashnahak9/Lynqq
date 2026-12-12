@@ -22,6 +22,13 @@ export type RecordingStatus = 'none' | 'recording' | 'processing' | 'ready' | 'f
 
 export type SummaryStatus = 'pending' | 'ready' | 'failed' | 'unavailable';
 
+export interface IConsultationNote {
+  /** When the agent transcribed this excerpt (server time). */
+  at: Date;
+  /** Verbatim (or lightly cleaned) transcript of the audio excerpt. */
+  text: string;
+}
+
 export interface IConsultationRecording {
   status: RecordingStatus;
   url: string | null;
@@ -33,6 +40,11 @@ export interface IConsultationRecording {
   startedAt: Date | null;
   endedAt: Date | null;
   error: string | null;
+  /**
+   * Live notes the agent streams into the meeting room while it listens.
+   * Bounded on write; used for the in-room overlay and as an email fallback.
+   */
+  notes: IConsultationNote[];
 }
 
 export interface IConsultationSummary {
@@ -90,6 +102,14 @@ export interface IConsultation {
   updatedAt: Date;
 }
 
+const noteSchema = new Schema<IConsultationNote>(
+  {
+    at: { type: Date, required: true },
+    text: { type: String, required: true, trim: true, maxlength: 2000 },
+  },
+  { _id: false },
+);
+
 const recordingSchema = new Schema<IConsultationRecording>(
   {
     status: {
@@ -111,6 +131,7 @@ const recordingSchema = new Schema<IConsultationRecording>(
     startedAt: { type: Date, default: null },
     endedAt: { type: Date, default: null },
     error: { type: String, default: null, maxlength: 500 },
+    notes: { type: [noteSchema], default: [] },
   },
   { _id: false },
 );

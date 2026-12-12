@@ -8,7 +8,7 @@ import {
   type Consultation,
   type IceServerConfig,
 } from '../lib/consultations';
-import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff } from 'lucide-react';
+import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, NotebookPen, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface MeetingRoomProps {
   consultation: Consultation;
@@ -34,6 +34,11 @@ interface SignalMessage {
 interface PeerConnectionState {
   pc: RTCPeerConnection;
   pendingCandidates: RTCIceCandidateInit[];
+}
+
+interface AgentNote {
+  at: string;
+  text: string;
 }
 
 const FALLBACK_ICE: IceServerConfig[] = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -83,6 +88,13 @@ export function MeetingRoom({
     ratePerMinute: initialConsultation.ratePerMinute,
   });
   const [endedReason, setEndedReason] = useState<string>('');
+  // Live notes the recording agent streams into the room. Both participants
+  // see the same overlay, updating without a refresh.
+  const [agentNotes, setAgentNotes] = useState<AgentNote[]>(
+    initialConsultation.recording.notes ?? [],
+  );
+  const [agentPresent, setAgentPresent] = useState(false);
+  const [showNotes, setShowNotes] = useState(true);
 
   const socketRef = useRef<Socket | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -94,6 +106,8 @@ export function MeetingRoom({
   const remoteStreamObjsRef = useRef<Map<string, MediaStream>>(new Map());
   const iceRef = useRef<IceServerConfig[]>(FALLBACK_ICE);
   const startedRef = useRef(false);
+  const recorderIdsRef = useRef<Set<string>>(new Set());
+  const notesEndRef = useRef<HTMLDivElement | null>(null);
 
   const cleanup = useCallback(() => {
     connectionsRef.current.forEach(({ pc }) => pc.close());
@@ -204,6 +218,7 @@ export function MeetingRoom({
         iceRef.current = joined.iceServers.length > 0 ? joined.iceServers : FALLBACK_ICE;
         setConsultation(joined.consultation);
         setRecordingState(joined.consultation.recording.status);
+        setAgentNotes(joined.consultation.recording.notes ?? []);
 
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
@@ -242,12 +257,22 @@ export function MeetingRoom({
 
         socket.on('peers', ({ peers: list }: { peers: PeerInfo[] }) => {
           setPeers(list.filter((peer) => peer.kind === 'user'));
+          const recorderIds = list
+            .filter((peer) => peer.kind === 'recorder')
+            .map((peer) => peer.socketId);
+          recorderIdsRef.current = new Set(recorderIds);
+          setAgentPresent(recorderIds.length > 0);
           for (const peer of list) {
             void makeOffer(peer.socketId);
           }
         });
 
         socket.on('peer-joined', (peer: PeerInfo) => {
+          if (peer.kind === 'recorder') {
+            recorderIdsRef.current.add(peer.socketId);
+            setAgentPresent(true);
+            return;
+          }
           if (peer.kind === 'user') {
             setPeers((current) =>
               current.some((item) => item.socketId === peer.socketId)
@@ -257,7 +282,22 @@ export function MeetingRoom({
           }
         });
 
-        socket.on('peer-left', ({ socketId }: { socketId: string }) => closePeer(socketId));
+        socket.on('peer-left', ({ socketId }: { socketId: string }) => {
+          if (recorderIdsRef.current.delete(socketId)) {
+            setAgentPresent(recorderIdsRef.current.size > 0);
+          }
+          closePeer(socketId);
+        });
+
+        socket.on('agent-note', (note: AgentNote) => {
+          if (!note || typeof note.text !== 'string' || !note.text.trim()) return;
+          setAgentNotes((current) => {
+            if (current.some((item) => item.at === note.at && item.text === note.text)) {
+              return current;
+            }
+            return [...current, { at: note.at, text: note.text }].slice(-400);
+          });
+        });
 
         socket.on('signal', async (message: SignalMessage) => {
           const entry = ensurePeer(message.from);
@@ -352,6 +392,11 @@ export function MeetingRoom({
     return () => window.clearInterval(timer);
   }, []);
 
+  // Keep the newest note visible as the agent streams more.
+  useEffect(() => {
+    if (showNotes) notesEndRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [agentNotes.length, showNotes]);
+
   const toggleMute = () => {
     const stream = localStreamRef.current;
     if (!stream) return;
@@ -429,6 +474,10 @@ export function MeetingRoom({
           <p className="text-sm font-semibold tabular-nums text-[#73EBFF]">
             {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
           </p>
+          <p className="max-w-sm text-xs text-white/45">
+            The agent left the room. Its notes and the full transcript will be emailed to both
+            participants once processing finishes.
+          </p>
           <button
             type="button"
             onClick={onClose}
@@ -474,6 +523,25 @@ export function MeetingRoom({
           <span className="hidden rounded-full bg-white/5 px-3 py-1 text-[11px] text-white/60 sm:inline">
             {clock}
           </span>
+          <button
+            type="button"
+            onClick={() => setShowNotes((current) => !current)}
+            aria-pressed={showNotes}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#73EBFF]/15 px-3 py-1 text-[11px] font-semibold text-[#73EBFF] transition hover:bg-[#73EBFF]/25"
+          >
+            <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Agent notes</span>
+            {agentNotes.length > 0 && (
+              <span className="rounded-full bg-[#73EBFF]/20 px-1.5 tabular-nums">
+                {agentNotes.length}
+              </span>
+            )}
+            {showNotes ? (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
         </div>
       </header>
 
@@ -529,6 +597,77 @@ export function MeetingRoom({
             );
           })}
         </div>
+
+        {showNotes && (
+          <aside className="absolute inset-x-3 bottom-3 z-20 flex max-h-[45%] flex-col overflow-hidden rounded-2xl border border-[#73EBFF]/20 bg-[#0A131A]/95 shadow-2xl backdrop-blur sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-4 sm:max-h-[calc(100%-2rem)] sm:w-[21rem]">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  {agentPresent && (
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#73EBFF]/70" />
+                  )}
+                  <span
+                    className={`relative inline-flex h-2 w-2 rounded-full ${
+                      agentPresent ? 'bg-[#73EBFF]' : 'bg-white/35'
+                    }`}
+                  />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold">LYNQQ Agent</p>
+                  <p className="truncate text-[10px] text-white/55">
+                    {agentPresent
+                      ? 'In the room · taking notes live'
+                      : status === 'ended'
+                        ? 'Left the room · notes emailed after processing'
+                        : status === 'live'
+                          ? 'Agent not connected to this room yet'
+                          : 'Joining the room…'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNotes(false)}
+                className="rounded-full p-1.5 text-white/50 transition hover:bg-white/10 hover:text-white"
+                aria-label="Hide agent notes"
+              >
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
+              {agentNotes.length === 0 ? (
+                <p className="text-[11px] leading-relaxed text-white/45">
+                  {agentPresent
+                    ? 'Listening… notes appear here every few seconds, visible to both of you.'
+                    : status === 'ended'
+                      ? 'The call has ended. The recording is being processed.'
+                      : 'The agent will display the conversation notes here as soon as it connects.'}
+                </p>
+              ) : (
+                agentNotes.map((note, index) => (
+                  <div key={`${note.at}-${index}`} className="flex gap-2.5">
+                    <span className="mt-0.5 shrink-0 text-[10px] font-medium tabular-nums text-[#73EBFF]/70">
+                      {new Date(note.at).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    <p className="min-w-0 text-[11px] leading-relaxed text-white/80">
+                      {note.text}
+                    </p>
+                  </div>
+                ))
+              )}
+              <div ref={notesEndRef} />
+            </div>
+
+            <p className="border-t border-white/10 px-4 py-2.5 text-[10px] leading-relaxed text-white/40">
+              Notes are shared with both participants and emailed with the full transcript after
+              the call.
+            </p>
+          </aside>
+        )}
 
         {/* Deterrence watermark: carries the participant id and a timestamp. */}
         <div className="pointer-events-none absolute inset-0 flex items-end justify-end p-5">

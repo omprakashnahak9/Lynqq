@@ -10,6 +10,7 @@ import { creditWallet, debitWallet, getWallet } from './wallet.service.js';
 import { effectivePerMinutePaise, MIN_BILLING_MINUTES, paiseToRupees } from '../utils/pricing.js';
 import { iceServers } from './meeting.service.js';
 import { signedRecordingUrl } from './recording.service.js';
+import { sendLiveNotesFallback } from './sessionNotesMail.service.js';
 
 export interface PublicParticipant {
   id: string;
@@ -45,6 +46,8 @@ export interface PublicConsultation {
     startedAt: string | null;
     endedAt: string | null;
     error: string | null;
+    /** Live notes captured by the agent during the call. */
+    notes: Array<{ at: string; text: string }>;
   };
   summary: {
     status: IConsultation['summary']['status'];
@@ -107,6 +110,7 @@ async function toPublicConsultation(
   doc: IConsultation,
   viewerId: string,
   participants: Map<string, PublicParticipant>,
+  includeNotes = true,
 ): Promise<PublicConsultation> {
   const memberId = String(doc.memberId);
   const mentorId = String(doc.mentorId);
@@ -165,6 +169,12 @@ async function toPublicConsultation(
       startedAt: doc.recording.startedAt?.toISOString() ?? null,
       endedAt: doc.recording.endedAt?.toISOString() ?? null,
       error: doc.recording.error,
+      notes: includeNotes
+        ? (doc.recording.notes ?? []).map((note) => ({
+            at: new Date(note.at).toISOString(),
+            text: note.text,
+          }))
+        : [],
     },
     summary: {
       status: doc.summary.status,
@@ -363,7 +373,7 @@ export async function listConsultations(
   }
   const participants = await participantMap([...ids]);
 
-  return Promise.all(docs.map((doc) => toPublicConsultation(doc, userId, participants)));
+  return Promise.all(docs.map((doc) => toPublicConsultation(doc, userId, participants, false)));
 }
 
 export async function getConsultation(
@@ -1189,6 +1199,22 @@ export async function markRecordingStarted(id: string): Promise<IConsultation | 
 }
 
 export async function failRecording(id: string, error: string): Promise<void> {
+  const existing = await Consultation.findById(id)
+    .select('recording.status recording.notes memberId mentorId topic scheduledAt')
+    .lean<{
+      _id: unknown;
+      memberId: unknown;
+      mentorId: unknown;
+      topic: string;
+      scheduledAt: Date;
+      recording: {
+        status: string;
+        notes: Array<{ at: Date; text: string }>;
+      };
+    } | null>();
+  if (!existing) return;
+  const wasAlreadyFailed = existing.recording.status === 'failed';
+
   await Consultation.updateOne(
     { _id: id },
     {
@@ -1202,6 +1228,15 @@ export async function failRecording(id: string, error: string): Promise<void> {
     },
   );
   await notifyConsultationChangedById(id, 'recording-failed');
+
+  // The video may be gone, but the agent's live notes are still valuable:
+  // email them once instead of leaving both participants with nothing.
+  if (!wasAlreadyFailed && (existing.recording.notes?.length ?? 0) > 0) {
+    void sendLiveNotesFallback(
+      existing,
+      'The recording could not be saved, so here are the live notes the LYNQQ agent captured during your session.',
+    ).catch(() => undefined);
+  }
 }
 
 export async function attachRecording(
