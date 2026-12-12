@@ -143,6 +143,7 @@ interface ClientRequest {
   clientRole: string;
   topic: string;
   slot: string;
+  scheduledAt: string;
   ratePerMinute: number;
   billedMinutes: number;
   fee: number;
@@ -162,6 +163,8 @@ interface ClientMessageItem {
   clientInitials: string;
   clientRole: string;
   messages: ClientMessageItem[];
+  /** ISO time of the latest message, for latest-first list ordering. */
+  lastActivityAt?: string;
 }
 
 interface MentorDemoVideo {
@@ -197,6 +200,7 @@ function consultationToRequest(consultation: Consultation): ClientRequest {
     clientRole: 'LYNQQ member',
     topic: consultation.topic,
     slot: formatSessionTime(consultation.scheduledAt),
+    scheduledAt: consultation.scheduledAt,
     ratePerMinute: consultation.ratePerMinute,
     billedMinutes: consultation.billedMinutes,
     fee: consultation.charge,
@@ -712,19 +716,36 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
   const filteredRequests = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return requests.filter((req) => {
-      const matchesStatus =
-        activeTab === 'requests' && requestStatusFilter !== 'All'
-          ? req.status === requestStatusFilter
-          : true;
-      const matchesQuery =
-        !q ||
-        req.clientName.toLowerCase().includes(q) ||
-        req.clientRole.toLowerCase().includes(q) ||
-        req.topic.toLowerCase().includes(q);
-      return matchesStatus && matchesQuery;
-    });
+    // Latest session first (newest scheduledAt on top), newest activity to oldest.
+    return requests
+      .filter((req) => {
+        const matchesStatus =
+          activeTab === 'requests' && requestStatusFilter !== 'All'
+            ? req.status === requestStatusFilter
+            : true;
+        const matchesQuery =
+          !q ||
+          req.clientName.toLowerCase().includes(q) ||
+          req.clientRole.toLowerCase().includes(q) ||
+          req.topic.toLowerCase().includes(q);
+        return matchesStatus && matchesQuery;
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime() ||
+          b.id.localeCompare(a.id),
+      );
   }, [requests, activeTab, requestStatusFilter, searchQuery]);
+
+  // Chat threads latest-first by last message activity.
+  const sortedThreads = useMemo(
+    () =>
+      [...threads].sort(
+        (a, b) =>
+          new Date(b.lastActivityAt ?? 0).getTime() - new Date(a.lastActivityAt ?? 0).getTime(),
+      ),
+    [threads],
+  );
 
   const filteredPosts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1046,6 +1067,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
             clientInitials: initialsForClient(c.other.name),
             clientRole: 'LYNQQ member',
             messages: existing && existing.messages.length > 0 ? existing.messages : preview,
+            lastActivityAt: c.lastMessageAt ?? existing?.lastActivityAt,
           };
         }),
       );
@@ -1107,7 +1129,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         setThreads((prev) =>
           prev.map((t) =>
             t.clientId === clientId && !t.messages.some((m) => m.id === incoming.id)
-              ? { ...t, messages: [...t.messages, incoming] }
+              ? { ...t, messages: [...t.messages, incoming], lastActivityAt: message.createdAt }
               : t,
           ),
         );
@@ -2498,7 +2520,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   </span>
                 </div>
                 <div className="divide-y divide-slate-100 dark:divide-white/[0.06]">
-                  {threads.map((thread) => {
+                  {sortedThreads.map((thread) => {
                     const lastMessage = thread.messages[thread.messages.length - 1];
                     const linkedReq = requests.find(
                       (r) => r.clientName.toLowerCase() === thread.clientName.toLowerCase(),
