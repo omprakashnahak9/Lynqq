@@ -4,15 +4,10 @@ import './index.css';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
-// When a new service worker takes control (deploy), reload once into the new
-// precached bundle instead of silently running the old build. Guarded so a
-// first-ever install (no previous controller) does not reload-loop.
-if ('serviceWorker' in navigator) {
-  const hadController = Boolean(navigator.serviceWorker.controller);
-  let refreshing = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || refreshing) return;
-    refreshing = true;
-    window.location.reload();
-  });
-}
+// NOTE: no forced reload on service-worker controllerchange. With
+// registerType:'autoUpdate' + skipWaiting + clientsClaim the new worker
+// activates immediately, and forcing a reload here made every deploy show
+// the loading splash twice (bootstrap splash, then reload splash) —
+// especially painful right after login. The running page keeps its bundle
+// until the next natural launch/reload, which for PWA installs is every
+// cold start, so updates still land promptly without interrupting anyone.
