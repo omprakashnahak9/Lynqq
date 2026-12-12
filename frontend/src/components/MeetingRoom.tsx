@@ -5,6 +5,7 @@ import { startClientCapture, type ClientCaptureHandle } from '../lib/clientCaptu
 import {
   consultationStatusLabel,
   endConsultation,
+  getConsultation,
   joinConsultation,
   type Consultation,
   type IceServerConfig,
@@ -516,20 +517,55 @@ export function MeetingRoom({
   };
 
   const handleLeave = () => {
-    // Close the room immediately: settlement (final minute charge, mentor
-    // credit) happens server-side and must not keep the user staring at a
-    // dead call while a slow API round-trip completes. The other side is
-    // ended via the leave-meeting/endConsultation socket + API paths.
+    // Members leave instantly (settlement runs in the background). The mentor
+    // instead gets the ended overlay with an earnings card: settlement is
+    // already in flight, so the final credited amount fills in within a
+    // moment and the mentor dismisses it with Close.
     socketRef.current?.emit('leave-meeting');
     cleanup();
+    if (isMentor) {
+      setStatus('ended');
+      void endConsultation(consultation.id, 'mentor-left')
+        .then((updated) => {
+          setBilling({
+            billedMinutes: updated.billedMinutes,
+            charge: updated.charge,
+            ratePerMinute: updated.ratePerMinute,
+          });
+          onEnded?.(updated);
+        })
+        .catch(() => {
+          // Presence handling settles billing server-side; the ended effect
+          // below re-reads the final numbers.
+        });
+      return;
+    }
     onClose();
-    void endConsultation(consultation.id, isMentor ? 'mentor-left' : 'member-left')
+    void endConsultation(consultation.id, 'member-left')
       .then((updated) => onEnded?.(updated))
       .catch(() => {
         // The socket leave path also ends the session; if this request failed
         // the server-side presence handling still settles billing.
       });
   };
+
+  // Once ended, re-read the consultation so both sides show final settled
+  // numbers (the mentor's earnings card in particular must not show the
+  // stale pre-settlement charge from the last billing tick).
+  const endedFetchedRef = useRef(false);
+  useEffect(() => {
+    if (status !== 'ended' || endedFetchedRef.current) return;
+    endedFetchedRef.current = true;
+    void getConsultation(initialConsultation.id)
+      .then((updated) => {
+        setBilling({
+          billedMinutes: updated.billedMinutes,
+          charge: updated.charge,
+          ratePerMinute: updated.ratePerMinute,
+        });
+      })
+      .catch(() => undefined);
+  }, [status, initialConsultation.id]);
 
   // Agent presence: legacy recorder peer, this browser's capture (mentor), or
   // the server reporting an active recording (member side).
@@ -563,9 +599,24 @@ export function MeetingRoom({
                   ? 'The mentor ended the session. Billing stopped at this point.'
                   : 'The recording will be saved privately. The summary appears on your session card when it is ready.'}
           </p>
-          <p className="text-sm font-semibold tabular-nums text-[#73EBFF]">
-            {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
-          </p>
+          {isMentor ? (
+            <div className="w-full max-w-sm rounded-3xl border border-emerald-400/30 bg-emerald-400/10 px-6 py-5">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-300/80">
+                You earned
+              </p>
+              <p className="mt-1 text-4xl font-bold tabular-nums text-emerald-300">
+                Rs {billing.charge.toFixed(2)}
+              </p>
+              <p className="mt-2 text-xs text-emerald-200/70">
+                {billing.billedMinutes} min · Rs {billing.ratePerMinute}/min · credited to your
+                wallet
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm font-semibold tabular-nums text-[#73EBFF]">
+              {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
+            </p>
+          )}
           <p className="max-w-sm text-xs text-white/45">
             The agent left the room. Its notes and the full transcript will be available on your
             session card once processing finishes.
