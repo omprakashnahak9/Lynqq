@@ -141,7 +141,7 @@ export function startClientCapture(options: ClientCaptureOptions): ClientCapture
     liveParts = [];
     liveSamples = 0;
     const samples = downsample(merged, audioContext.sampleRate, LIVE_SAMPLE_RATE);
-    if (rootMeanSquare(samples) < 0.004) return;
+    if (rootMeanSquare(samples) < 0.012) return;
     options.onLiveNote(encodeWav(samples, LIVE_SAMPLE_RATE));
   };
 

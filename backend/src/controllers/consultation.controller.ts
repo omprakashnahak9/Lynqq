@@ -294,14 +294,26 @@ export async function uploadLiveNote(req: Request, res: Response): Promise<void>
   // of leaving the overlay on "Listening…" forever.
   if (wav) {
     let peak = 0;
+    let sumSquares = 0;
+    let samples = 0;
     for (let i = 0; i + 1 < wav.pcm.length; i += 2) {
-      const sample = Math.abs(wav.pcm.readInt16LE(i));
+      const value = wav.pcm.readInt16LE(i);
+      const sample = Math.abs(value);
       if (sample > peak) peak = sample;
+      sumSquares += value * value;
+      samples += 1;
     }
+    const rms = samples > 0 ? Math.sqrt(sumSquares / samples) / 32768 : 0;
     logger.info(
-      { consultationId, bytes: audio.length, peak, sampleRate: wav.sampleRate },
+      { consultationId, bytes: audio.length, peak, rms: Number(rms.toFixed(4)), sampleRate: wav.sampleRate },
       peak === 0 ? 'Live-note chunk received SILENT' : 'Live-note chunk received',
     );
+    // Silence/noise gate: below this level the model only invents plausible
+    // sentences ("Hello, can you hear me?") out of room tone. Drop the chunk.
+    if (rms < 0.012) {
+      sendData(res, { accepted: true, skipped: 'silence' }, 202);
+      return;
+    }
     // Streaming only accepts 16-bit mono PCM at 16 kHz. Anything else is still
     // transcribed, just through the non-streaming fallback.
     if (

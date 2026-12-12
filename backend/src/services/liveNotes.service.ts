@@ -28,8 +28,7 @@ Rules:
 - ALWAYS use the Roman (Latin) script only — never Devanagari, Arabic or any other script. If a speaker speaks Hindi or Hinglish, write it as Hinglish in Roman letters (e.g. "aapko ye topic kal tak complete karna hai"). If a speaker speaks English, write English. Mirror the speaker's language, but always in Roman script.
 - Output ONLY the spoken words as plain text. No commentary, no headings, no timestamps.
 - If two speakers are clearly distinguishable, prefix turns with "Speaker 1:" or "Speaker 2:".
-- Add light punctuation and fix obvious filler words, but never invent or summarise content.
-- If the excerpt contains no intelligible speech (silence, noise, music), output exactly: [silence]`;
+- Add light punctuation and fix obvious filler words, but never invent, complete, or summarise content. Transcribe ONLY words you clearly hear. If you cannot make out distinct words with confidence, output exactly: [silence]. Never guess a plausible greeting or sentence from noise, echo, or room tone.`;
 
 const SILENCE_PATTERN =
   /^\[?\s*(silence|no speech|inaudible|music|noise|none)\s*\]?\.?$/i;
@@ -167,12 +166,15 @@ async function openLiveStream(
         model: env.GEMINI_LIVE_MODEL,
         config: {
           responseModalities: [Modality.TEXT],
-          // Hint Indian English + Hindi so the model detects Hinglish speech
-          // as Hindi/English instead of guessing other languages/scripts.
+          // NOTE: languageCodes is rejected by the Gemini API at setup, which
+          // silently kills the stream and dumps every chunk into the
+          // hallucination-prone excerpt fallback. Auto-detection stays on;
+          // Roman-script/Hinglish enforcement happens in the fallback prompt
+          // and the post-call summary prompt.
           // VERBATIM emits one finalized transcript per spoken turn, which is
           // exactly what the overlay appends (SMART mode would replace the
           // whole buffer every turn).
-          inputAudioTranscription: { languageCodes: ['en-IN', 'hi-IN'] },
+          inputAudioTranscription: {},
         },
         callbacks: {
           onopen: () => {
@@ -351,29 +353,34 @@ const MAX_QUEUED_CHUNKS = 4;
  * processed in order so the overlay reads chronologically; if Gemini falls
  * behind, extra chunks are dropped rather than buffering unbounded audio.
  */
-export function queueLiveAudio(
-  consultationId: string,
-  audio: Buffer,
-  mimeType = 'audio/wav',
-): void {
-  if (!env.geminiConfigured || audio.length === 0) return;
+interface FallbackBuffer {
+  parts: Buffer[];
+  bytes: number;
+  timer: ReturnType<typeof setTimeout> | null;
+}
 
+const FALLBACK_BUFFERS = new Map<string, FallbackBuffer>();
+/** ~10s of 16kHz mono 16-bit audio: long enough to transcribe honestly. */
+const FALLBACK_FLUSH_BYTES = 320_000;
+
+function flushFallbackBuffer(consultationId: string): void {
+  const buffer = FALLBACK_BUFFERS.get(consultationId);
+  if (!buffer || buffer.parts.length === 0) return;
+  FALLBACK_BUFFERS.delete(consultationId);
+  if (buffer.timer) clearTimeout(buffer.timer);
+  const audio = Buffer.concat(buffer.parts);
   const state = LIVE_QUEUES.get(consultationId) ?? {
     tail: Promise.resolve(),
     pending: 0,
   };
   if (state.pending >= MAX_QUEUED_CHUNKS) {
-    logger.warn(
-      { consultationId },
-      'Dropping live note chunk: transcription is behind',
-    );
+    logger.warn({ consultationId }, 'Dropping buffered live note excerpt: transcription is behind');
     return;
   }
-
   state.pending += 1;
   const run = state.tail
     .catch(() => undefined)
-    .then(() => transcribeLiveAudio(consultationId, audio, mimeType))
+    .then(() => transcribeLiveAudio(consultationId, audio, 'audio/wav'))
     .finally(() => {
       state.pending -= 1;
       if (state.pending === 0) LIVE_QUEUES.delete(consultationId);
@@ -382,12 +389,37 @@ export function queueLiveAudio(
   LIVE_QUEUES.set(consultationId, state);
 }
 
+export function queueLiveAudio(
+  consultationId: string,
+  audio: Buffer,
+  mimeType = 'audio/wav',
+): void {
+  if (!env.geminiConfigured || audio.length === 0) return;
+  // Buffer 2s excerpts into ~10s windows before transcribing. Sending 2s
+  // slivers makes the model invent a plausible sentence per sliver from
+  // noise; a real window with actual speech transcribes honestly (and the
+  // silence gate already dropped silent chunks upstream).
+  let buffer = FALLBACK_BUFFERS.get(consultationId);
+  if (!buffer) {
+    buffer = { parts: [], bytes: 0, timer: null };
+    FALLBACK_BUFFERS.set(consultationId, buffer);
+    buffer.timer = setTimeout(() => flushFallbackBuffer(consultationId), 12_000);
+    buffer.timer.unref?.();
+  }
+  buffer.parts.push(audio);
+  buffer.bytes += audio.length;
+  if (buffer.bytes >= FALLBACK_FLUSH_BYTES) {
+    flushFallbackBuffer(consultationId);
+  }
+}
+
 /**
  * Ends all live-note work for a consultation (called when the recording has
  * been stored or the session failed). Idle sessions are also swept, so a
  * crashed recorder cannot leak a Gemini stream.
  */
 export function closeLiveSession(consultationId: string): void {
+  flushFallbackBuffer(consultationId);
   closeLiveStream(consultationId, 'session-finished');
 }
 
