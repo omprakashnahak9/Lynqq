@@ -44,6 +44,12 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      # Primary transcription (Whisper via Groq); Gemini is the automatic
+      # backup when this is unset or Groq errors.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_WHISPER_MODEL
+        value: "whisper-large-v3-turbo"
       - key: SMTP_HOST
         sync: false
       - key: SMTP_USER

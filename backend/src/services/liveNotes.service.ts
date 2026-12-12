@@ -102,17 +102,66 @@ export async function appendLiveNote(
 }
 
 /**
- * Transcribes a short (10–15s) audio excerpt with a low-latency Gemini model
- * and posts the result to the room. This is the fallback used when the Live
- * streaming session is unavailable; a failure here must never interrupt the
- * call or recording.
+ * Primary transcription: Groq Whisper (whisper-large-v3-turbo). Dictation-grade
+ * accuracy on soft/noisy speech — the Wispr-Flow-class model. Returns null on
+ * any failure so callers fall back to Gemini automatically.
+ */
+async function transcribeWithGroq(audio: Buffer): Promise<string | null> {
+  if (!env.groqConfigured) return null;
+  try {
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob([new Uint8Array(audio)], { type: 'audio/wav' }),
+      'excerpt.wav',
+    );
+    form.append('model', env.GROQ_WHISPER_MODEL);
+    form.append('response_format', 'json');
+    // Bias toward the languages our calls actually use; spelling stays Roman
+    // because Whisper's Hinglish output is Latin-script by default.
+    form.append('prompt', 'Roman Hinglish or English speech from a mentoring call:');
+    const response = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) {
+      logger.warn(
+        { status: response.status },
+        'Groq Whisper transcription failed; falling back to Gemini',
+      );
+      return null;
+    }
+    const payload = (await response.json()) as { text?: string };
+    return normalizeTranscript(payload.text ?? '');
+  } catch (error) {
+    logger.warn({ err: error }, 'Groq Whisper transcription error; falling back to Gemini');
+    return null;
+  }
+}
+
+/**
+ * Transcribes a short (10–15s) audio excerpt and posts the result to the room.
+ * Groq Whisper is primary (when configured); the Gemini excerpt models are the
+ * automatic backup. A failure here must never interrupt the call or recording.
  */
 export async function transcribeLiveAudio(
   consultationId: string,
   audio: Buffer,
   mimeType = 'audio/wav',
 ): Promise<void> {
-  if (!env.geminiConfigured || audio.length === 0) return;
+  if (audio.length === 0) return;
+
+  const groqText = await transcribeWithGroq(audio);
+  if (groqText) {
+    await appendLiveNote(consultationId, groqText).catch((error: unknown) => {
+      logger.warn({ err: error, consultationId }, 'Could not persist a live meeting note');
+    });
+    return;
+  }
+
+  if (!env.geminiConfigured) return;
 
   try {
     const ai = geminiClient();
@@ -328,7 +377,15 @@ export function feedLiveAudio(
   pcm: Buffer,
   wavFallback: Buffer | null,
 ): void {
-  if (!env.geminiConfigured || pcm.length === 0) return;
+  if (pcm.length === 0) return;
+  // Groq Whisper primary: skip the Gemini Live stream entirely and use the
+  // buffered excerpt path (10s windows -> Whisper -> notes). Gemini's live
+  // stream and excerpt models remain as automatic backup inside that path.
+  if (env.groqConfigured) {
+    queueLiveAudio(consultationId, wavFallback ?? pcmToWav(pcm), 'audio/wav');
+    return;
+  }
+  if (!env.geminiConfigured) return;
   void feedLiveAudioAsync(consultationId, pcm, wavFallback);
 }
 
@@ -431,7 +488,7 @@ export function queueLiveAudio(
   audio: Buffer,
   mimeType = 'audio/wav',
 ): void {
-  if (!env.geminiConfigured || audio.length === 0) return;
+  if (audio.length === 0 || (!env.geminiConfigured && !env.groqConfigured)) return;
   // Buffer 2s excerpts into ~10s windows before transcribing. Sending 2s
   // slivers makes the model invent a plausible sentence per sliver from
   // noise; a real window with actual speech transcribes honestly (and the

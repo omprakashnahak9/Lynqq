@@ -106,6 +106,12 @@ const envSchema = z
     // model; the final summary uses the generateContent model above.
     GEMINI_LIVE_MODEL: z.string().trim().default('gemini-transcribe-live-1'),
 
+    // Groq Whisper (primary transcription when configured): free-tier
+    // whisper-large-v3-turbo gives dictation-grade accuracy on soft/noisy
+    // speech. Gemini remains the automatic backup when Groq is unset/down.
+    GROQ_API_KEY: z.string().trim().optional(),
+    GROQ_WHISPER_MODEL: z.string().trim().default('whisper-large-v3-turbo'),
+
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   })
   .superRefine((value, ctx) => {
@@ -220,6 +226,7 @@ export const env = {
   meetingTokenSecret,
   iceServers,
   geminiConfigured: Boolean(raw.GEMINI_API_KEY),
+  groqConfigured: Boolean(raw.GROQ_API_KEY),
 } as const;
 
 export type Env = typeof env;
