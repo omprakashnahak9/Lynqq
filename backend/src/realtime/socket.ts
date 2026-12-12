@@ -234,8 +234,6 @@ export function attachSocketServer(server: HttpServer): Server {
     const userId = socket.data.userId as string;
     const userName = socket.data.userName as string;
 
-    console.log(`👤 User connected: ${userName} (${userId})`);
-
     // Track online status. A mentor who toggled themselves offline stays
     // offline even though their presence socket is connected.
     trackOnline(userId, socket.id);
@@ -250,7 +248,6 @@ export function attachSocketServer(server: HttpServer): Server {
       broadcastMentorPresence(userId, effectiveOnline);
     }
 
-    console.log(`✅ Set ${userName} isOnline=true in database`);
 
     logger.info({ userId, socketId: socket.id }, 'User connected');
 
@@ -402,7 +399,6 @@ export function attachSocketServer(server: HttpServer): Server {
     });
 
     socket.on('disconnect', async () => {
-      console.log(`👋 User disconnected: ${userName} (${userId})`);
       ADMIN_SOCKETS.delete(socket.id);
       // Only the LAST live socket for this user takes them offline; a second
       // tab/instance disconnecting must not clobber the remaining session.
@@ -420,7 +416,6 @@ export function attachSocketServer(server: HttpServer): Server {
         broadcastMentorPresence(userId, false);
       }
 
-      console.log(`❌ Set ${userName} isOnline=false in database`);
       logger.info({ userId, socketId: socket.id }, 'User disconnected');
     });
   });

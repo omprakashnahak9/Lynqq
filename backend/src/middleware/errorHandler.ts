@@ -14,8 +14,13 @@ interface BodyParserError extends Error {
   type?: string;
 }
 
+/** Path without query string — URLs can carry tokens (?t=... media tokens). */
+function safePath(req: Request): string {
+  return (req.originalUrl || req.url || '').split('?')[0] ?? '';
+}
+
 export function notFoundHandler(req: Request, _res: Response, next: NextFunction): void {
-  next(AppError.notFound(`No route matches ${req.method} ${req.originalUrl}.`));
+  next(AppError.notFound(`No route matches ${req.method} ${safePath(req)}.`));
 }
 
 export function errorHandler(
@@ -57,14 +62,14 @@ export function errorHandler(
   }
 
   if (normalized.statusCode >= 500) {
-    logger.error({ err: error, requestId: req.id, path: req.originalUrl }, 'Unhandled request error');
+    logger.error({ err: error, requestId: req.id, path: safePath(req) }, 'Unhandled request error');
   } else {
     logger.warn(
       {
         code: normalized.code,
         status: normalized.statusCode,
         requestId: req.id,
-        path: req.originalUrl,
+        path: safePath(req),
         method: req.method,
       },
       normalized.message,

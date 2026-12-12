@@ -73,8 +73,15 @@ export async function startRecordingAgent(
   if (consultation.recording.status === 'ready' && !options.force) return false;
 
   let browser: Browser | null = null;
+  let token = '';
+  // Playwright errors embed the navigation URL — which contains the recorder
+  // token. Scrub it from anything that reaches the logs.
+  const scrub = (value: unknown): string =>
+    String(value ?? '')
+      .split(token)
+      .join('[redacted]');
   try {
-    const token = await signRecorderToken(consultationId);
+    token = await signRecorderToken(consultationId);
     browser = await launchBrowser();
     RUNNING.set(consultationId, browser);
 
@@ -92,7 +99,7 @@ export async function startRecordingAgent(
       }
     });
     page.on('pageerror', (error) => {
-      logger.warn({ consultationId, err: error }, 'Recorder page crashed');
+      logger.warn({ consultationId, error: scrub(error.message) }, 'Recorder page crashed');
     });
 
     await markRecordingStarted(consultationId);
@@ -142,11 +149,10 @@ export async function startRecordingAgent(
   } catch (error) {
     RUNNING.delete(consultationId);
     await browser?.close().catch(() => undefined);
-    await failRecording(
-      consultationId,
-      error instanceof Error ? error.message : 'Could not start the recording agent.',
-    );
-    logger.error({ err: error, consultationId }, 'Could not start recording agent');
+    const message =
+      error instanceof Error ? scrub(error.message) : 'Could not start the recording agent.';
+    await failRecording(consultationId, message);
+    logger.error({ consultationId, error: message }, 'Could not start recording agent');
     return false;
   }
 }

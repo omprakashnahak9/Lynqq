@@ -271,7 +271,7 @@ export function RecorderPage() {
         await entry.pc.setLocalDescription(offer);
         socket.emit('signal', { to: peerId, description: offer });
       } catch (caught) {
-        console.warn('recorder offer failed', caught);
+        console.warn('recorder offer failed', (caught instanceof Error ? caught.message : String(caught)));
       }
     };
 
@@ -332,7 +332,7 @@ export function RecorderPage() {
           }
         }
       } catch (caught) {
-        console.warn('recorder signal failed', caught);
+        console.warn('recorder signal failed', (caught instanceof Error ? caught.message : String(caught)));
       }
     });
 

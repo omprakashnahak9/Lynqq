@@ -122,12 +122,10 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
       socketRef.current = socket;
 
     socket.on('connect', () => {
-      console.log('✅ Presence socket connected! Socket ID:', socket.id);
       setIsConnected(true);
     });
 
     socket.on('disconnect', () => {
-      console.log('❌ Presence socket disconnected');
       setIsConnected(false);
     });
 
@@ -136,7 +134,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     });
 
     socket.on('instant-connect-notification', (data: InstantConnectNotification) => {
-      console.log('🔔 Instant connect request received:', data);
       setNotifications((prev) => [...prev, data]);
 
       // Show browser notification if permitted
@@ -191,18 +188,15 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
     });
 
     socket.on('instant-connect-sent', (data: { requestId: string }) => {
-      console.log('✅ Instant connect request sent:', data.requestId);
     });
 
     socket.on('instant-connect-accepted', (data: { requestId: string; mentorId: string }) => {
-      console.log('✅ Mentor accepted instant connect:', data);
       if (acceptedCallbackRef.current) {
         acceptedCallbackRef.current(data);
       }
     });
 
     socket.on('instant-connect-declined', (data: { requestId: string; reason?: string }) => {
-      console.log('❌ Mentor declined instant connect:', data);
       if (declinedCallbackRef.current) {
         declinedCallbackRef.current(data);
       }
@@ -234,7 +228,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
   const sendInstantConnectRequest = (mentorId: string, consultationId: string) => {
     if (!socketRef.current?.connected) {
-      console.error('Socket not connected');
       declinedCallbackRef.current?.({ requestId: consultationId, reason: 'error' });
       return;
     }
@@ -244,7 +237,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
   const acceptInstantConnect = (requestId: string, userId: string) => {
     if (!socketRef.current?.connected) {
-      console.error('Socket not connected');
       return;
     }
     socketRef.current.emit('instant-connect-accept', { requestId, userId });
@@ -253,7 +245,6 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
   const declineInstantConnect = (requestId: string, userId: string) => {
     if (!socketRef.current?.connected) {
-      console.error('Socket not connected');
       return;
     }
     socketRef.current.emit('instant-connect-decline', { requestId, userId });

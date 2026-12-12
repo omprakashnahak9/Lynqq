@@ -490,7 +490,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         }
         if (joinData) setMeetingConsultation(joinData.consultation);
       } catch (error) {
-        console.error('Failed to join consultation:', error);
+        console.error('Failed to join consultation:', (error instanceof Error ? error.message : String(error)));
         setSessionNotice('Failed to join meeting. Please try again.');
       }
     });

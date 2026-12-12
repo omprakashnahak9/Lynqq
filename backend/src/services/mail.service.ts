@@ -48,7 +48,8 @@ async function deliver(payload: MailPayload): Promise<void> {
   if (!client) {
     // Non-production environments can exercise auth email flows without SMTP.
     if (!env.isProduction) {
-      logger.info({ to: payload.to, subject: payload.subject, body: payload.text }, 'Email (dev)');
+      // Never log the body: it can contain reset tokens / verification codes.
+      logger.info({ to: payload.to, subject: payload.subject }, 'Email (dev, body suppressed)');
       return;
     }
     logger.warn({ to: payload.to, subject: payload.subject }, 'SMTP not configured; email dropped');

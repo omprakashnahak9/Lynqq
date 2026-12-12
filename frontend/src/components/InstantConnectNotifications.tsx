@@ -49,7 +49,7 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
 
       clearNotification(notification.requestId);
     } catch (error) {
-      console.error('Failed to accept instant connect:', error);
+      console.error('Failed to accept instant connect:', (error instanceof Error ? error.message : String(error)));
       setAcceptError('Failed to start meeting. Please try again.');
     }
   };
@@ -59,7 +59,7 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
       // Decline in the DB first so the member's wallet hold is refunded.
       await declineConsultation(notification.consultationId);
     } catch (error) {
-      console.error('Failed to decline instant connect:', error);
+      console.error('Failed to decline instant connect:', (error instanceof Error ? error.message : String(error)));
     }
     declineInstantConnect(notification.requestId, notification.from.id);
     clearNotification(notification.requestId);

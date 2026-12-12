@@ -67,11 +67,6 @@ export function BookConsultationModal({
 
   useEffect(() => {
     if (isOpen) {
-      console.log('📋 BookConsultationModal opened with mentor:', {
-        name: mentor.name,
-        isOnline: mentor.isOnline,
-        availabilitySlots: mentor.availabilitySlots.length,
-      });
       setMode('choose');
       setTopic('');
       setError('');

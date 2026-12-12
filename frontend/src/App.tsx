@@ -322,7 +322,7 @@ function AppShell() {
                 // The answers are already saved; a failed photo upload must not
                 // trap the user on the onboarding screen. Keep the local
                 // preview and let them retry from their profile later.
-                console.warn('Profile photo upload failed:', error);
+                console.warn('Profile photo upload failed:', (error instanceof Error ? error.message : String(error)));
               }
             }
 

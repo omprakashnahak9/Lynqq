@@ -75,6 +75,16 @@ export function createApp(): express.Express {
   app.use(
     pinoHttp({
       logger,
+      // Strip query strings from logged URLs: media tokens travel in
+      // ?t=... and must never land in access logs.
+      serializers: {
+        req: (req) => ({
+          id: req.id,
+          method: req.method,
+          url: typeof req.url === 'string' ? req.url.split('?')[0] : req.url,
+          headers: req.headers,
+        }),
+      },
       genReqId: (req) => (req as Request).id,
       autoLogging: {
         ignore: (req) => req.url === '/health' || req.url === '/ready',

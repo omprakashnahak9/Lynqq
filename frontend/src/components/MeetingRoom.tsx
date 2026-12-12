@@ -185,7 +185,7 @@ export function MeetingRoom({
         await entry.pc.setLocalDescription(offer);
         socketRef.current?.emit('signal', { to: peerId, description: offer });
       } catch (caught) {
-        console.warn('Could not create WebRTC offer', caught);
+        console.warn('Could not create WebRTC offer', (caught instanceof Error ? caught.message : String(caught)));
       }
     },
     [ensurePeer],
@@ -281,7 +281,7 @@ export function MeetingRoom({
               }
             }
           } catch (caught) {
-            console.warn('WebRTC signal failed', caught);
+            console.warn('WebRTC signal failed', (caught instanceof Error ? caught.message : String(caught)));
           }
         });
 

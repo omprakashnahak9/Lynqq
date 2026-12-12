@@ -122,7 +122,7 @@ const MediaCarousel: React.FC<PostMediaCarouselProps> = ({
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
             video.play().catch((err) => {
-              console.warn('Autoplay blocked:', err);
+              console.warn('Autoplay blocked:', err instanceof Error ? err.message : String(err));
               setAutoplayBlocked(true);
             });
           } else {
