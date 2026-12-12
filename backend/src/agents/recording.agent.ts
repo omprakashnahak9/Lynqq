@@ -9,10 +9,25 @@ import { AppError } from '../utils/AppError.js';
 
 const RUNNING = new Map<string, Browser>();
 
+function recorderBaseUrl(): string {
+  const configured = (env.RECORDER_URL_BASE ?? env.FRONTEND_URL ?? '').trim();
+  // A localhost base is useful in development but fatal on a server: the
+  // headless browser would try to open the developer's own machine.
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/|$)/i.test(
+    configured,
+  );
+  if (env.isProduction && isLocal) {
+    logger.warn(
+      { configured },
+      'Ignoring a local RECORDER_URL_BASE in production; using FRONTEND_URL',
+    );
+    return env.FRONTEND_URL.replace(/\/+$/, '').replace(/\/recorder$/i, '');
+  }
+  return configured.replace(/\/+$/, '').replace(/\/recorder$/i, '');
+}
+
 function recorderUrl(consultationId: string, token: string): string {
-  const base = (env.RECORDER_URL_BASE ?? env.FRONTEND_URL)
-    .replace(/\/+$/, '')
-    .replace(/\/recorder$/i, '');
+  const base = recorderBaseUrl();
   const params = new URLSearchParams({ consultationId, token });
   // The token lives in the hash so it never reaches an HTTP access log.
   return `${base}/recorder#${params.toString()}`;

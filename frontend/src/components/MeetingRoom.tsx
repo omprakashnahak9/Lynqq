@@ -78,6 +78,9 @@ export function MeetingRoom({
   const [recordingState, setRecordingState] = useState<string>(
     initialConsultation.recording.status,
   );
+  const [recordingError, setRecordingError] = useState<string | null>(
+    initialConsultation.recording.error ?? null,
+  );
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [blackout, setBlackout] = useState(false);
@@ -218,6 +221,7 @@ export function MeetingRoom({
         iceRef.current = joined.iceServers.length > 0 ? joined.iceServers : FALLBACK_ICE;
         setConsultation(joined.consultation);
         setRecordingState(joined.consultation.recording.status);
+        setRecordingError(joined.consultation.recording.error ?? null);
         setAgentNotes(joined.consultation.recording.notes ?? []);
 
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -325,9 +329,13 @@ export function MeetingRoom({
           }
         });
 
-        socket.on('recording-state', ({ status: recordingStatus }: { status: string }) => {
-          setRecordingState(recordingStatus);
-        });
+        socket.on(
+          'recording-state',
+          ({ status: recordingStatus, reason }: { status: string; reason?: string | null }) => {
+            setRecordingState(recordingStatus);
+            setRecordingError(reason ?? null);
+          },
+        );
 
         socket.on(
           'billing-update',
@@ -651,6 +659,11 @@ export function MeetingRoom({
                       : recordingState === 'failed'
                         ? 'The recording agent could not start, so live notes are unavailable for this call.'
                         : 'The agent will display the conversation notes here as soon as it connects.'}
+                  {!agentPresent && recordingState === 'failed' && recordingError && (
+                    <span className="mt-2 block break-words rounded-md border border-rose-400/20 bg-rose-400/5 px-2 py-1.5 font-mono text-[10px] leading-relaxed text-rose-200/80">
+                      {recordingError.slice(0, 300)}
+                    </span>
+                  )}
                 </p>
               ) : (
                 agentNotes.map((note, index) => (

@@ -129,7 +129,11 @@ export function RecorderPage() {
     const socket: Socket = io(`${socketBaseUrl()}/meeting`, {
       auth: { token, kind: 'recorder', consultationId },
       transports: ['websocket', 'polling'],
-      reconnection: false,
+      // A transient drop must not end the recording: reconnect and keep
+      // capturing. Authorisation failures still exhaust the attempts quickly.
+      reconnection: true,
+      reconnectionAttempts: 8,
+      reconnectionDelay: 1000,
       timeout: 20_000,
     });
 
@@ -452,11 +456,16 @@ export function RecorderPage() {
       streams.delete(peerId);
     };
 
-    socket.on('connect', () => setStatus('Recorder connected'));
-    socket.on('connect_error', (socketError) => {
-      setError(socketError.message || 'Recorder could not join the room.');
-      finish('connect-error');
+    socket.on('connect', () => {
+      setStatus('Recorder connected');
+      setError('');
     });
+    socket.on('connect_error', (socketError) => {
+      // Keep trying; the room may still be waking up on a cold start.
+      setStatus('Recorder reconnecting…');
+      setError(socketError.message || 'Recorder could not join the room.');
+    });
+    socket.io.on('reconnect_failed', () => finish('connect-error'));
     socket.on('ice-servers', ({ iceServers: servers }: { iceServers: IceServerConfig[] }) => {
       if (Array.isArray(servers) && servers.length > 0) iceServers = servers;
     });
@@ -467,7 +476,14 @@ export function RecorderPage() {
     });
     socket.on('peer-left', ({ socketId }: { socketId: string }) => closePeer(socketId));
     socket.on('stop-recording', () => finish('session-ended'));
-    socket.on('disconnect', () => finish('disconnected'));
+    socket.on('disconnect', (reason) => {
+      if (socket.active) {
+        // Socket.IO is already retrying; keep the recorder alive.
+        setStatus('Recorder reconnecting…');
+        return;
+      }
+      finish(reason === 'io server disconnect' ? 'session-ended' : 'disconnected');
+    });
     socket.on('signal', async (message: SignalMessage) => {
       const entry = ensurePeer(message.from);
       try {

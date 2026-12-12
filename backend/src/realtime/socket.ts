@@ -436,9 +436,21 @@ export function attachSocketServer(server: HttpServer): Server {
     notifyUser(change.memberId, 'consultation-updated', payload);
     notifyUser(change.mentorId, 'consultation-updated', payload);
     // The room needs to know the recorder never joined, otherwise the agent
-    // overlay waits on "not connected yet" for the whole call.
+    // overlay waits on "not connected yet" for the whole call. The reason is
+    // surfaced so the failure is diagnosable without server-log access.
     if (change.type === 'recording-failed') {
-      broadcast(change.consultationId, 'recording-state', { status: 'failed' });
+      void Consultation.findById(change.consultationId)
+        .select('recording.error')
+        .lean<{ recording: { error: string | null } } | null>()
+        .then((doc) => {
+          broadcast(change.consultationId, 'recording-state', {
+            status: 'failed',
+            reason: doc?.recording.error ?? null,
+          });
+        })
+        .catch(() => {
+          broadcast(change.consultationId, 'recording-state', { status: 'failed' });
+        });
     }
     // Mentor busy/free transitions drive directory state and notify-me users.
     if (change.type === 'in_progress') {
@@ -585,10 +597,15 @@ export function attachSocketServer(server: HttpServer): Server {
     // Late joiners and reloads must see the current recorder state instead of
     // waiting for the next transition event.
     void Consultation.findById(session.consultationId)
-      .select('recording.status')
-      .lean<{ recording: { status: string } } | null>()
+      .select('recording.status recording.error')
+      .lean<{ recording: { status: string; error: string | null } } | null>()
       .then((doc) => {
-        if (doc) socket.emit('recording-state', { status: doc.recording.status });
+        if (doc) {
+          socket.emit('recording-state', {
+            status: doc.recording.status,
+            reason: doc.recording.error ?? null,
+          });
+        }
       })
       .catch((error: unknown) => {
         logger.warn({ err: error, consultationId: session.consultationId }, 'Could not send recording state');
