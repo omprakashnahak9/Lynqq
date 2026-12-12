@@ -10,7 +10,6 @@ import { creditWallet, debitWallet, getWallet } from './wallet.service.js';
 import { effectivePerMinutePaise, MIN_BILLING_MINUTES, paiseToRupees } from '../utils/pricing.js';
 import { iceServers } from './meeting.service.js';
 import { signedRecordingUrl } from './recording.service.js';
-import { closeLiveSession } from './liveNotes.service.js';
 import { sendLiveNotesFallback } from './sessionNotesMail.service.js';
 
 export interface PublicParticipant {
@@ -1200,8 +1199,6 @@ export async function markRecordingStarted(id: string): Promise<IConsultation | 
 }
 
 export async function failRecording(id: string, error: string): Promise<void> {
-  // Stop live transcription first so the notes snapshot below is final.
-  closeLiveSession(id);
   const existing = await Consultation.findById(id)
     .select('recording.status recording.notes memberId mentorId topic scheduledAt')
     .lean<{

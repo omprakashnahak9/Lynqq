@@ -608,7 +608,11 @@ export function MeetingRoom({
                   )}
                   <span
                     className={`relative inline-flex h-2 w-2 rounded-full ${
-                      agentPresent ? 'bg-[#73EBFF]' : 'bg-white/35'
+                      agentPresent
+                        ? 'bg-[#73EBFF]'
+                        : recordingState === 'failed'
+                          ? 'bg-rose-400'
+                          : 'bg-white/35'
                     }`}
                   />
                 </span>
@@ -619,9 +623,11 @@ export function MeetingRoom({
                       ? 'In the room · taking notes live'
                       : status === 'ended'
                         ? 'Left the room · notes emailed after processing'
-                        : status === 'live'
-                          ? 'Agent not connected to this room yet'
-                          : 'Joining the room…'}
+                        : recordingState === 'failed'
+                          ? 'Agent unavailable · recording could not start'
+                          : status === 'live'
+                            ? 'Agent connecting to the room…'
+                            : 'Joining the room…'}
                   </p>
                 </div>
               </div>
@@ -642,7 +648,9 @@ export function MeetingRoom({
                     ? 'Listening… notes appear here every few seconds, visible to both of you.'
                     : status === 'ended'
                       ? 'The call has ended. The recording is being processed.'
-                      : 'The agent will display the conversation notes here as soon as it connects.'}
+                      : recordingState === 'failed'
+                        ? 'The recording agent could not start, so live notes are unavailable for this call.'
+                        : 'The agent will display the conversation notes here as soon as it connects.'}
                 </p>
               ) : (
                 agentNotes.map((note, index) => (

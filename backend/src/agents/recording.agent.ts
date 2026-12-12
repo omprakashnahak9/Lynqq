@@ -3,6 +3,7 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
 import { failRecording, markRecordingStarted } from '../services/consultation.service.js';
+import { closeLiveSession } from '../services/liveNotes.service.js';
 import { signRecorderToken } from '../services/meeting.service.js';
 import { AppError } from '../utils/AppError.js';
 
@@ -80,6 +81,20 @@ async function launchBrowser(): Promise<Browser> {
 }
 
 /**
+ * Launch once more after a short pause: Render cold starts and first-time
+ * Chromium extraction occasionally fail while the filesystem is still settling.
+ */
+async function launchBrowserWithRetry(): Promise<Browser> {
+  try {
+    return await launchBrowser();
+  } catch (error) {
+    logger.warn({ err: error }, 'Recorder browser launch failed; retrying once');
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return launchBrowser();
+  }
+}
+
+/**
  * Launches the headless recording agent for one consultation. The agent joins
  * the WebRTC room as a read-only participant, captures the composite feed and
  * uploads the finished WebM with its short-lived recorder token.
@@ -112,7 +127,7 @@ export async function startRecordingAgent(
       .join('[redacted]');
   try {
     token = await signRecorderToken(consultationId);
-    browser = await launchBrowser();
+    browser = await launchBrowserWithRetry();
     RUNNING.set(consultationId, browser);
 
     const context = await browser.newContext({
@@ -153,6 +168,7 @@ export async function startRecordingAgent(
         logger.warn({ consultationId }, 'Recorder did not finish cleanly');
       })
       .finally(async () => {
+        closeLiveSession(consultationId);
         await browser?.close().catch(() => undefined);
         RUNNING.delete(consultationId);
 
@@ -178,6 +194,7 @@ export async function startRecordingAgent(
     return true;
   } catch (error) {
     RUNNING.delete(consultationId);
+    closeLiveSession(consultationId);
     await browser?.close().catch(() => undefined);
     const message =
       error instanceof Error ? scrub(error.message) : 'Could not start the recording agent.';
@@ -190,6 +207,7 @@ export async function startRecordingAgent(
 /** Forcefully closes the agent (does not upload a partial recording). */
 export async function stopRecordingAgent(consultationId: string): Promise<void> {
   const browser = RUNNING.get(consultationId);
+  closeLiveSession(consultationId);
   if (!browser) return;
   RUNNING.delete(consultationId);
   await browser.close().catch(() => undefined);

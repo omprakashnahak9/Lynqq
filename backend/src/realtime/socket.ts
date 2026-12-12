@@ -435,6 +435,11 @@ export function attachSocketServer(server: HttpServer): Server {
     };
     notifyUser(change.memberId, 'consultation-updated', payload);
     notifyUser(change.mentorId, 'consultation-updated', payload);
+    // The room needs to know the recorder never joined, otherwise the agent
+    // overlay waits on "not connected yet" for the whole call.
+    if (change.type === 'recording-failed') {
+      broadcast(change.consultationId, 'recording-state', { status: 'failed' });
+    }
     // Mentor busy/free transitions drive directory state and notify-me users.
     if (change.type === 'in_progress') {
       broadcastMentorPresence(change.mentorId, true, true);
@@ -577,6 +582,17 @@ export function attachSocketServer(server: HttpServer): Server {
 
     socket.emit('peers', { peers });
     socket.emit('ice-servers', { iceServers: iceServers() });
+    // Late joiners and reloads must see the current recorder state instead of
+    // waiting for the next transition event.
+    void Consultation.findById(session.consultationId)
+      .select('recording.status')
+      .lean<{ recording: { status: string } } | null>()
+      .then((doc) => {
+        if (doc) socket.emit('recording-state', { status: doc.recording.status });
+      })
+      .catch((error: unknown) => {
+        logger.warn({ err: error, consultationId: session.consultationId }, 'Could not send recording state');
+      });
     socket.to(room).emit('peer-joined', {
       socketId: socket.id,
       kind: session.kind,

@@ -153,6 +153,7 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
     // Resolve the UI immediately: a failed storage upload must not leave the
     // session stuck on "Saving recording…" until a grace timer fires.
     logger.error({ err: error, consultationId }, 'Recording storage failed');
+    closeLiveSession(consultationId);
     await failRecording(
       consultationId,
       error instanceof Error ? error.message : 'Could not store the session recording.',
