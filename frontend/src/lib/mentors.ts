@@ -56,6 +56,8 @@ export interface MentorReview {
   rating: number;
   comment: string | null;
   createdAt: string;
+  /** Session/meeting date-time the review refers to. */
+  sessionAt: string | null;
 }
 
 export interface MentorReviewsResult {
@@ -76,6 +78,7 @@ export async function fetchMentorReviews(mentorId: string): Promise<MentorReview
       rating: review.rating,
       comment: review.comment,
       createdAt: review.createdAt,
+      sessionAt: review.sessionAt ?? null,
     })),
   };
 }

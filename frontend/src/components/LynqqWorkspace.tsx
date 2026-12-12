@@ -3539,7 +3539,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                             </span>
                           </div>
                           <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
-                            {formatSessionTime(review.createdAt)}
+                            Session · {formatSessionTime(review.sessionAt ?? review.createdAt)}
                           </p>
                           {review.comment && (
                             <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">

@@ -15,6 +15,8 @@ export interface SessionFeedbackDTO {
   comment: string | null;
   reviewed: boolean;
   createdAt: string;
+  /** When the rated session/meeting took place (shown instead of review date). */
+  sessionAt: string | null;
 }
 
 function toDTO(
@@ -29,6 +31,7 @@ function toDTO(
     createdAt: Date;
   },
   names: Map<string, string>,
+  sessionTimes?: Map<string, string>,
 ): SessionFeedbackDTO {
   return {
     id: String(doc._id),
@@ -41,6 +44,7 @@ function toDTO(
     comment: doc.comment,
     reviewed: doc.reviewed,
     createdAt: new Date(doc.createdAt).toISOString(),
+    sessionAt: sessionTimes?.get(String(doc.consultationId)) ?? null,
   };
 }
 
@@ -183,10 +187,20 @@ export async function listMentorReviews(
     .limit(limit)
     .lean();
   const names = await nameMap(docs.map((d) => String(d.memberId)));
+  // Join each rated session's scheduled time so the UI shows when the
+  // meeting happened, not when the review was typed.
+  const consultations = await Consultation.find({
+    _id: { $in: docs.map((d) => d.consultationId) },
+  })
+    .select('scheduledAt')
+    .lean<Array<{ _id: unknown; scheduledAt: Date }>>();
+  const sessionTimes = new Map(
+    consultations.map((c) => [String(c._id), new Date(c.scheduledAt).toISOString()]),
+  );
   return {
     averageRating: summary.averageRating,
     ratingsCount: summary.ratingsCount,
-    reviews: docs.map((doc) => toDTO(doc, names)),
+    reviews: docs.map((doc) => toDTO(doc, names, sessionTimes)),
   };
 }
 
