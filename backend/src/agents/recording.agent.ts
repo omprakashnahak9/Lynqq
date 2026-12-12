@@ -1,5 +1,8 @@
 import { chromium, type Browser } from 'playwright-core';
+import { existsSync, readdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
@@ -59,6 +62,38 @@ async function sparticuzExecutablePath(): Promise<string> {
     return bundled.executablePath();
   })();
   return sparticuzExecutable;
+}
+
+/**
+ * Finds the Chromium headless shell installed into node_modules/.local-browsers
+ * at build time (PLAYWRIGHT_BROWSERS_PATH=0). Resolving the path ourselves
+ * makes launch work even when the runtime env var was never set.
+ */
+function findInstalledChromium(): string | null {
+  try {
+    const browsersDir = join(
+      dirname(fileURLToPath(import.meta.url)),
+      '..',
+      '..',
+      'node_modules',
+      '.local-browsers',
+    );
+    if (!existsSync(browsersDir)) return null;
+    const binary =
+      process.platform === 'win32'
+        ? join('chrome-headless-shell-win64', 'chrome-headless-shell.exe')
+        : process.arch === 'arm64'
+          ? join('chrome-headless-shell-linux-arm64', 'chrome-headless-shell')
+          : join('chrome-headless-shell-linux64', 'chrome-headless-shell');
+    for (const entry of readdirSync(browsersDir)) {
+      if (!entry.startsWith('chromium_headless_shell-')) continue;
+      const candidate = join(browsersDir, entry, binary);
+      if (existsSync(candidate)) return candidate;
+    }
+  } catch {
+    // Fall through to Playwright's own resolution.
+  }
+  return null;
 }
 
 function isTextFileBusy(error: unknown): boolean {
@@ -151,6 +186,15 @@ async function launchBrowser(): Promise<Browser> {
   // carried into the runtime image). Its binary is immutable, so it can never
   // hit the ETXTBSY race of the /tmp-unpacked serverless build.
   if (process.platform === 'linux') {
+    const installed = findInstalledChromium();
+    if (installed) {
+      try {
+        logger.info({ executablePath: installed }, 'Launching recorder via build-time Chromium');
+        return await chromium.launch({ executablePath: installed, headless: true, args: commonArgs });
+      } catch (error) {
+        logger.warn({ err: error }, 'Build-time Chromium failed; trying bundled build');
+      }
+    }
     try {
       return await chromium.launch({ headless: true, args: commonArgs });
     } catch (error) {

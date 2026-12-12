@@ -87,6 +87,9 @@ export async function complete(req: Request, res: Response): Promise<void> {
 
 export async function end(req: Request, res: Response): Promise<void> {
   const { reason } = req.body as { reason?: string };
+  // Tell the room (and the recorder) immediately; billing settlement below
+  // can take seconds on a slow database and must not delay the other side.
+  endMeetingRoom(String(req.params.id ?? ''), 'completed');
   const consultation = await endConsultation(
     req.auth!.userId,
     req.auth!.role,

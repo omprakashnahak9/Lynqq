@@ -901,11 +901,26 @@ async function chargeUpTo(doc: IConsultation, targetMinutes: number): Promise<IC
   return current;
 }
 
+/** In-flight settlements, so simultaneous end triggers share one run. */
+const FINALIZING = new Map<string, Promise<IConsultation>>();
+
 /**
  * Stops the meter, charges for the member's actual presence (rounding a started
  * minute up), credits the mentor and marks the session completed. Idempotent.
+ * Concurrent calls (member socket leave + end-call API racing each other) await
+ * the same settlement instead of doing all the wallet/DB work twice.
  */
-async function finalizeBilling(
+function finalizeBilling(consultationId: string, reason: string): Promise<IConsultation> {
+  const inFlight = FINALIZING.get(consultationId);
+  if (inFlight) return inFlight;
+  const attempt = finalizeBillingOnce(consultationId, reason).finally(() => {
+    FINALIZING.delete(consultationId);
+  });
+  FINALIZING.set(consultationId, attempt);
+  return attempt;
+}
+
+async function finalizeBillingOnce(
   consultationId: string,
   reason: string,
 ): Promise<IConsultation> {

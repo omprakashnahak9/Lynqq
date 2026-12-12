@@ -425,31 +425,20 @@ export function MeetingRoom({
     setCameraOff(next);
   };
 
-  const handleLeave = async () => {
-    // Leaving ends the session for both sides immediately. The backend settles
-    // the final partial minute before closing the room.
+  const handleLeave = () => {
+    // Close the room immediately: settlement (final minute charge, mentor
+    // credit) happens server-side and must not keep the user staring at a
+    // dead call while a slow API round-trip completes. The other side is
+    // ended via the leave-meeting/endConsultation socket + API paths.
     socketRef.current?.emit('leave-meeting');
-    try {
-      const updated = await endConsultation(
-        consultation.id,
-        isMentor ? 'mentor-left' : 'member-left',
-      );
-      setBilling({
-        billedMinutes: updated.billedMinutes,
-        charge: updated.charge,
-        ratePerMinute: updated.ratePerMinute,
-      });
-      if (updated.recording.status === 'processing') {
-        setRecordingState('processing');
-      }
-      onEnded?.(updated);
-    } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Could not end the session cleanly.',
-      );
-    }
     cleanup();
     onClose();
+    void endConsultation(consultation.id, isMentor ? 'mentor-left' : 'member-left')
+      .then((updated) => onEnded?.(updated))
+      .catch(() => {
+        // The socket leave path also ends the session; if this request failed
+        // the server-side presence handling still settles billing.
+      });
   };
 
   return (

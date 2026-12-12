@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
+    "postinstall": "node scripts/install-recorder-browser.mjs",
     "start": "node dist/index.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/auth.test.ts tests/posts.test.ts tests/ranking.test.ts tests/consultations.test.ts tests/socket.test.ts",
