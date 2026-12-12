@@ -33,7 +33,10 @@ if (typeof window !== 'undefined') {
   }
 
   window.addEventListener('beforeinstallprompt', (e: Event) => {
-    e.preventDefault();
+    // Deliberately NOT preventDefault(): deferring the prompt makes Chrome
+    // log "Banner not shown: beforeinstallpromptevent.preventDefault()
+    // called" on every load. Capturing the event still lets our custom
+    // Install button call prompt() from a user gesture.
     cachedDeferredPrompt = e as BeforeInstallPromptEvent;
     notifyListeners();
   });
@@ -82,7 +85,12 @@ export function usePWAInstall() {
   const install = async () => {
     const promptEvent = deferredPrompt ?? cachedDeferredPrompt;
     if (!promptEvent) return false;
-    await promptEvent.prompt();
+    try {
+      await promptEvent.prompt();
+    } catch {
+      // The browser may have already consumed this prompt via its native UI.
+      return false;
+    }
     const {outcome} = await promptEvent.userChoice;
     if (outcome === 'accepted') {
       installedThisSession = true;
