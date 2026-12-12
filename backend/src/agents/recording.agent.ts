@@ -1,4 +1,5 @@
 import { chromium, type Browser } from 'playwright-core';
+import { rm } from 'node:fs/promises';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
@@ -8,6 +9,90 @@ import { signRecorderToken } from '../services/meeting.service.js';
 import { AppError } from '../utils/AppError.js';
 
 const RUNNING = new Map<string, Browser>();
+/** In-flight launches, keyed by consultation, to avoid double-extraction. */
+const STARTING = new Map<string, Promise<boolean>>();
+
+interface SparticuzChromium {
+  args: string[];
+  executablePath: () => Promise<string>;
+  /** Declared as a setter in @sparticuz/chromium, so assign instead of call. */
+  setGraphicsMode?: boolean;
+}
+
+let sparticuzModule: Promise<SparticuzChromium> | null = null;
+let sparticuzExecutable: Promise<string> | null = null;
+/**
+ * Launches are serialized: two meetings starting together used to unpack the
+ * same /tmp/chromium at once, and one would exec a half-written binary
+ * ("spawn ETXTBSY"). Serializing also keeps a small instance from starting two
+ * Chromium processes simultaneously.
+ */
+let launchChain: Promise<unknown> = Promise.resolve();
+
+function serializeLaunch<T>(run: () => Promise<T>): Promise<T> {
+  const next = launchChain.then(run, run);
+  launchChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+async function loadSparticuz(): Promise<SparticuzChromium> {
+  sparticuzModule ??= import('@sparticuz/chromium').then((module) => {
+    const bundled = (module as unknown as { default: SparticuzChromium }).default;
+    // The recorder draws only a 2D canvas, so skip the WebGL stack: it saves
+    // memory and avoids unpacking swiftshader on constrained hosts.
+    try {
+      bundled.setGraphicsMode = false;
+    } catch {
+      // Older versions expose a method instead of a setter; the default is fine.
+    }
+    return bundled;
+  });
+  return sparticuzModule;
+}
+
+async function sparticuzExecutablePath(): Promise<string> {
+  sparticuzExecutable ??= (async () => {
+    const bundled = await loadSparticuz();
+    return bundled.executablePath();
+  })();
+  return sparticuzExecutable;
+}
+
+function isTextFileBusy(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  return /ETXTBSY|ENOEXEC|Text file busy|Exec format error/i.test(message);
+}
+
+async function launchSparticuz(commonArgs: string[]): Promise<Browser> {
+  const bundled = await loadSparticuz();
+  const launch = (executablePath: string): Promise<Browser> =>
+    chromium.launch({
+      executablePath,
+      headless: true,
+      args: [...bundled.args, ...commonArgs],
+    });
+
+  const executablePath = await sparticuzExecutablePath();
+  try {
+    logger.info({ executablePath }, 'Launching recorder via bundled serverless Chromium');
+    return await launch(executablePath);
+  } catch (error) {
+    if (!isTextFileBusy(error)) throw error;
+    // A partial binary from an interrupted unpack can never execute. Remove it
+    // and unpack once more; the launch queue guarantees no concurrent unpack.
+    logger.warn(
+      { err: error, executablePath },
+      'Bundled Chromium binary was busy; re-extracting',
+    );
+    sparticuzExecutable = null;
+    await rm(executablePath, { force: true }).catch(() => undefined);
+    const freshPath = await sparticuzExecutablePath();
+    return launch(freshPath);
+  }
+}
 
 function recorderBaseUrl(): string {
   const configured = (env.RECORDER_URL_BASE ?? env.FRONTEND_URL ?? '').trim();
@@ -49,6 +134,16 @@ async function launchBrowser(): Promise<Browser> {
     });
   }
 
+  // On Linux hosts (Render and friends) the bundled serverless build is the
+  // most reliable option and there is no system Chrome to probe first.
+  if (process.platform === 'linux') {
+    try {
+      return await launchSparticuz(commonArgs);
+    } catch (error) {
+      logger.warn({ err: error }, 'Bundled serverless Chromium unavailable');
+    }
+  }
+
   const channels = env.RECORDER_BROWSER_CHANNEL
     ? [env.RECORDER_BROWSER_CHANNEL]
     : ['chrome', 'msedge'];
@@ -68,45 +163,33 @@ async function launchBrowser(): Promise<Browser> {
     logger.warn({ err: error }, 'Playwright-bundled chromium unavailable');
   }
 
-  // Server fallback (e.g. Render, which ships no Chrome and often lacks the
-  // shared libraries a downloaded Chromium needs): @sparticuz/chromium
-  // bundles a Chromium build that runs in constrained Linux environments.
-  try {
-    const sparticuz = (
-      (await import('@sparticuz/chromium')) as unknown as {
-        default: {
-          args: string[];
-          executablePath: () => Promise<string>;
-          setGraphicsMode?: (mode: 'default' | 'disable-gpu' | 'disable-webgl') => void;
-        };
-      }
-    ).default;
-    sparticuz.setGraphicsMode?.('disable-gpu');
-    const executablePath = await sparticuz.executablePath();
-    logger.info('Launching recorder via @sparticuz/chromium fallback');
-    return chromium.launch({
-      executablePath,
-      headless: true,
-      args: [...sparticuz.args, ...commonArgs],
-    });
-  } catch (error) {
-    logger.error({ err: error }, 'All recorder browser launch strategies failed');
-    throw error;
+  // Non-Linux development machines can still try the serverless build as a
+  // last resort (it usually fails there, but the error is explicit).
+  if (process.platform !== 'linux') {
+    try {
+      return await launchSparticuz(commonArgs);
+    } catch (error) {
+      logger.warn({ err: error }, 'Bundled serverless Chromium unavailable');
+    }
   }
+
+  throw new Error('No usable Chromium build was found for the recording agent.');
 }
 
 /**
  * Launch once more after a short pause: Render cold starts and first-time
  * Chromium extraction occasionally fail while the filesystem is still settling.
  */
-async function launchBrowserWithRetry(): Promise<Browser> {
-  try {
-    return await launchBrowser();
-  } catch (error) {
-    logger.warn({ err: error }, 'Recorder browser launch failed; retrying once');
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    return launchBrowser();
-  }
+function launchBrowserWithRetry(): Promise<Browser> {
+  return serializeLaunch(async () => {
+    try {
+      return await launchBrowser();
+    } catch (error) {
+      logger.warn({ err: error }, 'Recorder browser launch failed; retrying once');
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return launchBrowser();
+    }
+  });
 }
 
 /**
@@ -114,7 +197,24 @@ async function launchBrowserWithRetry(): Promise<Browser> {
  * the WebRTC room as a read-only participant, captures the composite feed and
  * uploads the finished WebM with its short-lived recorder token.
  */
-export async function startRecordingAgent(
+export function startRecordingAgent(
+  consultationId: string,
+  options: { force?: boolean } = {},
+): Promise<boolean> {
+  // Both participants join within milliseconds of each other, so two starts for
+  // the same consultation can overlap. Share one in-flight attempt instead of
+  // launching two browsers (and two extractions of the same binary).
+  const inFlight = STARTING.get(consultationId);
+  if (inFlight) return inFlight;
+
+  const attempt = startRecordingAgentOnce(consultationId, options).finally(() => {
+    STARTING.delete(consultationId);
+  });
+  STARTING.set(consultationId, attempt);
+  return attempt;
+}
+
+async function startRecordingAgentOnce(
   consultationId: string,
   options: { force?: boolean } = {},
 ): Promise<boolean> {
