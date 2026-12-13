@@ -103,14 +103,24 @@ export function socketBaseUrl(): string {
 }
 
 
-function timeoutSignal(external?: AbortSignal): AbortSignal | undefined {
+function timeoutSignal(external?: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS): AbortSignal | undefined {
   if (typeof AbortSignal === 'undefined') return external;
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(timeoutMs);
   if (!external) return timeout;
   if ('any' in AbortSignal) {
     return AbortSignal.any([external, timeout]);
   }
   return external;
+}
+
+// Wake the backend as soon as the app loads. Render's free tier sleeps after
+// inactivity and the first real request (often signup/login) then exceeds the
+// client timeout. A fire-and-forget /health ping starts the cold boot early
+// so user-facing calls usually land on a warm server.
+if (typeof window !== 'undefined' && API_BASE) {
+  void fetch(`${API_BASE.replace(/\/+$/, '')}/health`, { signal: AbortSignal.timeout(10_000) }).catch(
+    () => undefined,
+  );
 }
 
 async function parseBody<T>(response: Response): Promise<T> {
@@ -138,7 +148,7 @@ interface ErrorEnvelope {
   };
 }
 
-async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
+async function doFetch<T>(path: string, options: RequestOptions, timeoutMs?: number): Promise<T> {
   const { method = 'GET', body, signal } = options;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const requestBody: BodyInit | undefined =
@@ -156,7 +166,7 @@ async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
       body: requestBody,
-      signal: timeoutSignal(signal),
+      signal: timeoutSignal(signal, timeoutMs),
     });
   } catch (error) {
     if ((error as Error)?.name === 'AbortError') {
@@ -238,10 +248,40 @@ export function refreshSession(): Promise<SessionPayload | null> {
   return refreshInFlight;
 }
 
+const COLD_START_RETRY_MS = 60_000;
+
+function isColdStartRetryable(path: string, options: RequestOptions): boolean {
+  if (options.retry === false) return false;
+  const method = (options.method ?? 'GET').toUpperCase();
+  // Safe to replay after a timeout/cold-start: reads, auth entry points and
+  // consultation creation (backend dedupes pending signups / slot checks).
+  // Toggle-style POSTs (like/bookmark) are excluded — replaying could flip.
+  return (
+    method === 'GET' ||
+    path.startsWith('/auth/') ||
+    path === '/consultations'
+  );
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   try {
     return await doFetch<T>(path, options);
   } catch (error) {
+    // Cold start: the free-tier server was asleep and the first attempt timed
+    // out (or the connection dropped while booting). Wait briefly and retry
+    // once with a generous timeout — by then the server is awake.
+    const isColdStartError =
+      error instanceof ApiError && (error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR');
+    if (isColdStartError && isColdStartRetryable(path, options)) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      try {
+        return await doFetch<T>(path, options, COLD_START_RETRY_MS);
+      } catch (retryError) {
+        if (!(retryError instanceof ApiError && retryError.status === 401)) throw retryError;
+        error = retryError;
+      }
+    }
+
     const canRetry =
       error instanceof ApiError &&
       error.status === 401 &&
