@@ -45,6 +45,7 @@ export interface PublicConsultation {
     startedAt: string | null;
     endedAt: string | null;
     error: string | null;
+    demoClipStatus: 'none' | 'processing' | 'ready' | 'failed';
     /** Live notes captured by the agent during the call. */
     notes: Array<{ at: string; text: string }>;
   };
@@ -171,6 +172,7 @@ async function toPublicConsultation(
       startedAt: doc.recording.startedAt?.toISOString() ?? null,
       endedAt: doc.recording.endedAt?.toISOString() ?? null,
       error: doc.recording.error,
+      demoClipStatus: doc.recording.demoClipStatus ?? 'none',
       notes: includeNotes
         ? (doc.recording.notes ?? []).map((note) => ({
             at: new Date(note.at).toISOString(),

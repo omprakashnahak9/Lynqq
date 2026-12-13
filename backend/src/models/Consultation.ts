@@ -40,6 +40,9 @@ export interface IConsultationRecording {
   startedAt: Date | null;
   endedAt: Date | null;
   error: string | null;
+  /** Auto demo-clip pipeline state (shown as progress to the mentor). */
+  demoClipStatus: 'none' | 'processing' | 'ready' | 'failed';
+  demoClipError: string | null;
   /**
    * Live notes the agent streams into the meeting room while it listens.
    * Bounded on write; used for the in-room overlay and as an email fallback.
@@ -131,6 +134,13 @@ const recordingSchema = new Schema<IConsultationRecording>(
     startedAt: { type: Date, default: null },
     endedAt: { type: Date, default: null },
     error: { type: String, default: null, maxlength: 500 },
+    demoClipStatus: {
+      type: String,
+      enum: ['none', 'processing', 'ready', 'failed'],
+      default: 'none',
+      required: true,
+    },
+    demoClipError: { type: String, default: null, maxlength: 500 },
     notes: { type: [noteSchema], default: [] },
   },
   { _id: false },

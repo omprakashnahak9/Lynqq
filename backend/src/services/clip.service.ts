@@ -49,21 +49,52 @@ function formatDuration(totalSeconds: number): string {
  * one clip per consultation. Failures are logged and swallowed — a clip
  * problem must never affect the session/summary flow.
  */
+async function setClipStatus(
+  consultationId: string,
+  status: 'processing' | 'ready' | 'failed',
+  error?: string,
+): Promise<void> {
+  await Consultation.updateOne(
+    { _id: consultationId },
+    {
+      $set: {
+        'recording.demoClipStatus': status,
+        'recording.demoClipError': error ? error.slice(0, 500) : null,
+      },
+    },
+  ).catch(() => undefined);
+}
+
 export async function generateDemoClip(consultationId: string): Promise<void> {
+  logger.info({ consultationId }, 'Demo clip generation started');
   const consultation = await Consultation.findById(consultationId)
     .select('mentorId topic recording.status recording.publicId recording.mimeType')
     .lean();
-  if (!consultation) return;
+  if (!consultation) {
+    logger.warn({ consultationId }, 'Demo clip skipped: consultation not found');
+    return;
+  }
   const recording = consultation.recording;
-  if (recording.status !== 'ready' || !recording.publicId) return;
+  if (recording.status !== 'ready' || !recording.publicId) {
+    logger.warn(
+      { consultationId, recordingStatus: recording.status, hasPublicId: Boolean(recording.publicId) },
+      'Demo clip skipped: recording not ready',
+    );
+    return;
+  }
 
   const clipPublicId = `consultation_${consultationId}`;
   const alreadyMade = await Post.exists({
     videoPublicId: clipPublicId,
     videoPlacement: 'profile',
   });
-  if (alreadyMade) return;
+  if (alreadyMade) {
+    await setClipStatus(consultationId, 'ready');
+    return;
+  }
 
+  await setClipStatus(consultationId, 'processing');
+  logger.info({ consultationId }, 'Demo clip: downloading recording');
   const downloadUrl = signedRecordingUrl(recording.publicId, recording.mimeType ?? 'video/webm');
   if (!downloadUrl) return;
 
@@ -74,12 +105,17 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
     const response = await fetch(downloadUrl);
     if (!response.ok) {
       logger.warn({ status: response.status, consultationId }, 'Could not download recording for demo clip');
+      await setClipStatus(consultationId, 'failed', `Recording download failed (${response.status}).`);
       return;
     }
     await writeFile(sourcePath, Buffer.from(await response.arrayBuffer()));
 
     const duration = await probeDurationSeconds(sourcePath);
-    if (duration < 15) return;
+    logger.info({ consultationId, duration }, 'Demo clip: recording downloaded, probing duration');
+    if (duration < 15) {
+      await setClipStatus(consultationId, 'failed', 'Recording too short for a demo clip.');
+      return;
+    }
     const clipLength = Math.min(DEMO_CLIP_MAX_SECONDS, duration);
     // Start a quarter into the call (past greetings/setup), clamp to fit.
     const start = Math.min(Math.max(duration * 0.25, 0), Math.max(duration - clipLength, 0));
@@ -131,10 +167,16 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
       videoPublicId: clipPublicId,
       videoDuration: formatDuration(clipLength),
     });
+    await setClipStatus(consultationId, 'ready');
     logger.info(
       { consultationId, mentorId: String(consultation.mentorId), clipLength: Math.round(clipLength) },
       'Demo clip published to mentor profile',
     );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Demo clip generation failed.';
+    logger.error({ err: error, consultationId }, 'Demo clip generation failed');
+    await setClipStatus(consultationId, 'failed', message);
+    throw error;
   } finally {
     await rm(sourcePath, { force: true }).catch(() => undefined);
     await rm(clipPath, { force: true }).catch(() => undefined);

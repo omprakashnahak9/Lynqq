@@ -12,7 +12,7 @@ import {
   type IceServerConfig,
 } from '../lib/consultations';
 import { SessionFeedbackForm } from './SessionFeedbackForm';
-import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, NotebookPen, ChevronDown, ChevronUp } from 'lucide-react';
+import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, NotebookPen, ChevronDown, ChevronUp, Check, Loader2, X } from 'lucide-react';
 
 interface MeetingRoomProps {
   consultation: Consultation;
@@ -116,6 +116,9 @@ export function MeetingRoom({
     ratePerMinute: initialConsultation.ratePerMinute,
   });
   const [endedReason, setEndedReason] = useState<string>('');
+  const [demoClipStatus, setDemoClipStatus] = useState<string>(
+    initialConsultation.recording.demoClipStatus ?? 'none',
+  );
   // Member's compulsory feedback gates the Close button on the ended overlay.
   const [feedbackDone, setFeedbackDone] = useState<boolean>(
     Boolean(initialConsultation.feedbackSubmitted),
@@ -578,6 +581,8 @@ export function MeetingRoom({
           ratePerMinute: updated.ratePerMinute,
         });
         if (updated.feedbackSubmitted) setFeedbackDone(true);
+        setRecordingState(updated.recording.status);
+        setDemoClipStatus(updated.recording.demoClipStatus ?? 'none');
       })
       .catch(() => undefined);
     if (!isMentor) {
@@ -588,6 +593,29 @@ export function MeetingRoom({
         .catch(() => undefined);
     }
   }, [status, initialConsultation.id, isMentor]);
+
+  // Mentor ended overlay: poll until the recording upload + demo clip finish
+  // so the progress steps advance live without a manual refresh.
+  useEffect(() => {
+    if (!isMentor || status !== 'ended') return;
+    if (recordingState === 'ready' && (demoClipStatus === 'ready' || demoClipStatus === 'failed')) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void getConsultation(initialConsultation.id)
+        .then((updated) => {
+          setRecordingState(updated.recording.status);
+          setDemoClipStatus(updated.recording.demoClipStatus ?? 'none');
+          setBilling({
+            billedMinutes: updated.billedMinutes,
+            charge: updated.charge,
+            ratePerMinute: updated.ratePerMinute,
+          });
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [isMentor, status, recordingState, demoClipStatus, initialConsultation.id]);
 
   // Agent presence: legacy recorder peer, this browser's capture (mentor), or
   // the server reporting an active recording (member side).
@@ -621,6 +649,99 @@ export function MeetingRoom({
                   ? 'The mentor ended the session. Billing stopped at this point.'
                   : 'The recording will be saved privately. The summary appears on your session card when it is ready.'}
           </p>
+          {isMentor && (
+            <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-white/[0.06] px-5 py-4 text-left">
+              {(() => {
+                const uploaded = recordingState === 'ready';
+                const clipping = uploaded && demoClipStatus === 'processing';
+                const clipDone = demoClipStatus === 'ready';
+                const clipFailed = demoClipStatus === 'failed';
+                const progress = clipDone ? 100 : uploaded ? (clipFailed ? 55 : 75) : 35;
+                const Step = ({
+                  done,
+                  active,
+                  failed: stepFailed,
+                  label,
+                }: {
+                  done: boolean;
+                  active: boolean;
+                  failed?: boolean;
+                  label: string;
+                }) => (
+                  <p
+                    className={`flex items-center gap-2 text-sm ${
+                      done
+                        ? 'text-emerald-300'
+                        : stepFailed
+                          ? 'text-rose-300'
+                          : active
+                            ? 'font-semibold text-white'
+                            : 'text-white/45'
+                    }`}
+                  >
+                    {done ? (
+                      <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    ) : stepFailed ? (
+                      <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    ) : active ? (
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <span className="h-4 w-4 shrink-0 rounded-full border border-current" aria-hidden="true" />
+                    )}
+                    {label}
+                  </p>
+                );
+                return (
+                  <>
+                    <div className="space-y-2">
+                      <Step
+                        done={uploaded}
+                        active={!uploaded}
+                        failed={recordingState === 'failed'}
+                        label={
+                          uploaded
+                            ? 'Recording uploaded'
+                            : recordingState === 'failed'
+                              ? 'Recording upload failed'
+                              : 'Uploading your recording…'
+                        }
+                      />
+                      <Step
+                        done={clipDone}
+                        active={clipping}
+                        failed={clipFailed}
+                        label={clipDone
+                          ? 'Clip added to your Demo Consulting Videos'
+                          : clipFailed
+                            ? 'Demo clip could not be created'
+                            : 'Clipping your highlight for Demo Consulting Videos…'}
+                      />
+                    </div>
+                    <div
+                      className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"
+                      role="progressbar"
+                      aria-valuenow={progress}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Recording and demo clip progress"
+                    >
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-700 ${
+                          clipFailed ? 'bg-rose-400' : 'bg-gradient-to-r from-[#0070FF] to-[#73EBFF]'
+                        }`}
+                        style={{ width: `${progress}%` }}
+                      />
+                    </div>
+                    {clipFailed && (
+                      <p className="mt-2 text-xs text-white/50">
+                        Your recording is safe in your sessions — only the demo clip failed.
+                      </p>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          )}
           {isMentor ? (
             <div className="w-full max-w-sm rounded-3xl border border-emerald-400/30 bg-emerald-400/10 px-6 py-5">
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-300/80">

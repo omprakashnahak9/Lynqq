@@ -45,6 +45,8 @@ export interface Consultation {
     startedAt: string | null;
     endedAt: string | null;
     error: string | null;
+    /** Auto demo-clip pipeline state for the mentor progress UI. */
+    demoClipStatus?: 'none' | 'processing' | 'ready' | 'failed';
     /** Live notes the agent captured during the call (both participants see these). */
     notes: Array<{ at: string; text: string }>;
   };
