@@ -22,6 +22,7 @@ import {
 } from '../services/consultation.service.js';
 import { storeRecording } from '../services/recording.service.js';
 import { queueSummary } from '../services/summary.service.js';
+import { generateDemoClip } from '../services/clip.service.js';
 import {
   getSessionFeedback,
   submitSessionFeedback,
@@ -178,6 +179,10 @@ export async function uploadRecording(req: Request, res: Response): Promise<void
 
   // Fire-and-forget: the summary can take a while and must not block the upload.
   void queueSummary(consultationId);
+  // Best-effort demo highlight for the mentor's profile (never blocks upload).
+  void generateDemoClip(consultationId).catch((error) => {
+    logger.warn({ err: error, consultationId }, 'Demo clip generation failed');
+  });
 
   sendData(res, { recorded: true, storage: stored.storage, sizeBytes: stored.sizeBytes }, 201);
 }
@@ -272,6 +277,10 @@ export async function finalizeClientRecording(req: Request, res: Response): Prom
   closeLiveSession(consultationId);
   broadcastConsultation(consultationId, 'recording-state', { status: 'ready' });
   void queueSummary(consultationId);
+  // Best-effort demo highlight for the mentor's profile (never blocks upload).
+  void generateDemoClip(consultationId).catch((error) => {
+    logger.warn({ err: error, consultationId }, 'Demo clip generation failed');
+  });
   sendData(res, { recorded: true, storage: stored.storage, sizeBytes: stored.sizeBytes }, 201);
 }
 
