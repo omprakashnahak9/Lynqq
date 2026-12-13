@@ -68,7 +68,9 @@ async function setClipStatus(
 export async function generateDemoClip(consultationId: string): Promise<void> {
   logger.info({ consultationId }, 'Demo clip generation started');
   const consultation = await Consultation.findById(consultationId)
-    .select('mentorId topic recording.status recording.publicId recording.mimeType')
+    .select(
+      'mentorId topic recording.status recording.publicId recording.mimeType recording.durationSeconds',
+    )
     .lean();
   if (!consultation) {
     logger.warn({ consultationId }, 'Demo clip skipped: consultation not found');
@@ -110,15 +112,28 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
     }
     await writeFile(sourcePath, Buffer.from(await response.arrayBuffer()));
 
-    const duration = await probeDurationSeconds(sourcePath);
-    logger.info({ consultationId, duration }, 'Demo clip: recording downloaded, probing duration');
-    if (duration < 15) {
+    const probedDuration = await probeDurationSeconds(sourcePath);
+    // Browser MediaRecorder WebMs usually carry no duration header, so the
+    // probe often reports 0/N/A for perfectly long recordings. Fall back to
+    // the duration the mentor browser reported at finalize time.
+    const recordedDuration = Number(recording.durationSeconds ?? 0);
+    const duration = probedDuration > 0 ? probedDuration : recordedDuration;
+    logger.info(
+      { consultationId, duration, probedDuration, recordedDuration },
+      'Demo clip: recording downloaded, probing duration',
+    );
+    if (duration > 0 && duration < 5) {
       await setClipStatus(consultationId, 'failed', 'Recording too short for a demo clip.');
       return;
     }
-    const clipLength = Math.min(DEMO_CLIP_MAX_SECONDS, duration);
+    // Short recording: clip (almost) all of it. Unknown duration: take the
+    // first 60s — ffmpeg simply stops at EOF if the file is shorter.
+    const clipLength = duration > 0 ? Math.min(DEMO_CLIP_MAX_SECONDS, duration) : DEMO_CLIP_MAX_SECONDS;
     // Start a quarter into the call (past greetings/setup), clamp to fit.
-    const start = Math.min(Math.max(duration * 0.25, 0), Math.max(duration - clipLength, 0));
+    const start =
+      duration > 0
+        ? Math.min(Math.max(duration * 0.25, 0), Math.max(duration - clipLength, 0))
+        : 0;
 
     // Re-encode (ultrafast, downscaled) for a frame-accurate 60s cut:
     // stream-copy cuts only land on keyframes and can overrun by ~10s.
