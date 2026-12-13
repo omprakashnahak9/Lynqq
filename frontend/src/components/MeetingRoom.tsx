@@ -119,6 +119,9 @@ export function MeetingRoom({
   const [demoClipStatus, setDemoClipStatus] = useState<string>(
     initialConsultation.recording.demoClipStatus ?? 'none',
   );
+  const [demoClipError, setDemoClipError] = useState<string | null>(
+    initialConsultation.recording.demoClipError ?? null,
+  );
   // Member's compulsory feedback gates the Close button on the ended overlay.
   const [feedbackDone, setFeedbackDone] = useState<boolean>(
     Boolean(initialConsultation.feedbackSubmitted),
@@ -583,6 +586,7 @@ export function MeetingRoom({
         if (updated.feedbackSubmitted) setFeedbackDone(true);
         setRecordingState(updated.recording.status);
         setDemoClipStatus(updated.recording.demoClipStatus ?? 'none');
+        setDemoClipError(updated.recording.demoClipError ?? null);
       })
       .catch(() => undefined);
     if (!isMentor) {
@@ -606,6 +610,7 @@ export function MeetingRoom({
         .then((updated) => {
           setRecordingState(updated.recording.status);
           setDemoClipStatus(updated.recording.demoClipStatus ?? 'none');
+          setDemoClipError(updated.recording.demoClipError ?? null);
           setBilling({
             billedMinutes: updated.billedMinutes,
             charge: updated.charge,
@@ -742,6 +747,11 @@ export function MeetingRoom({
                     {clipFailed && (
                       <p className="mt-2 text-xs text-white/50">
                         Your recording is safe in your sessions — only the demo clip failed.
+                        {demoClipError ? (
+                          <span className="mt-1 block break-words font-mono text-[10px] leading-relaxed text-rose-200/70">
+                            {demoClipError.slice(0, 220)}
+                          </span>
+                        ) : null}
                       </p>
                     )}
                   </>

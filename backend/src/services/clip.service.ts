@@ -122,20 +122,39 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
 
     // Re-encode (ultrafast, downscaled) for a frame-accurate 60s cut:
     // stream-copy cuts only land on keyframes and can overrun by ~10s.
-    await runFfmpeg([
-      '-ss', String(start),
-      '-i', sourcePath,
-      '-t', String(clipLength),
-      '-vf', 'scale=854:-2',
-      '-c:v', 'libx264',
-      '-preset', 'ultrafast',
-      '-crf', '28',
-      '-c:a', 'aac',
-      '-movflags', '+faststart',
-      '-y', clipPath,
-    ]);
+    // If the encoder is unavailable on this host, fall back to a stream-copy
+    // cut (less accurate boundary, still a usable demo clip).
+    let uploadPath = clipPath;
+    try {
+      await runFfmpeg([
+        '-ss', String(start),
+        '-i', sourcePath,
+        '-t', String(clipLength),
+        '-vf', 'scale=854:-2',
+        '-c:v', 'libx264',
+        '-preset', 'ultrafast',
+        '-crf', '28',
+        '-c:a', 'aac',
+        '-movflags', '+faststart',
+        '-y', clipPath,
+      ]);
+    } catch (encodeError) {
+      logger.warn(
+        { err: encodeError, consultationId },
+        'Demo clip re-encode failed; retrying with stream copy',
+      );
+      uploadPath = clipPath.replace(/\.mp4$/, '-copy.webm');
+      await runFfmpeg([
+        '-ss', String(start),
+        '-i', sourcePath,
+        '-t', String(clipLength),
+        '-c', 'copy',
+        '-avoid_negative_ts', 'make_zero',
+        '-y', uploadPath,
+      ]);
+    }
 
-    const uploaded = await cloudinary.uploader.upload(clipPath, {
+    const uploaded = await cloudinary.uploader.upload(uploadPath, {
       folder: 'lynqq/demo-clips',
       public_id: clipPublicId,
       resource_type: 'video',
@@ -180,5 +199,6 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
   } finally {
     await rm(sourcePath, { force: true }).catch(() => undefined);
     await rm(clipPath, { force: true }).catch(() => undefined);
+    await rm(clipPath.replace(/\.mp4$/, '-copy.webm'), { force: true }).catch(() => undefined);
   }
 }
