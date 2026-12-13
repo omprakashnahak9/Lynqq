@@ -93,7 +93,13 @@ import { RecordingPlayer } from './RecordingPlayer';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { joinConsultation } from '../lib/consultations';
 import { fetchMentorReviews, type MentorReviewsResult } from '../lib/mentors';
-import { fetchWallet, requestWithdrawal, type WalletSnapshot } from '../lib/wallet';
+import {
+  fetchMyWithdrawals,
+  fetchWallet,
+  requestWithdrawal,
+  type WalletSnapshot,
+  type WithdrawalRequestDto,
+} from '../lib/wallet';
 import {
   fetchConversations,
   fetchMessages,
@@ -127,7 +133,7 @@ interface PayoutTransaction {
   subtitle: string;
   amount: number;
   date: string;
-  status: 'Settled' | 'Processing' | 'Completed';
+  status: 'Settled' | 'Processing' | 'Completed' | 'Rejected';
 }
 
 interface PayoutMethod {
@@ -218,31 +224,51 @@ const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
   { id: 'stripe', kind: 'wallet', label: 'Stripe Connect Payouts', eta: 'Same-day settlement · Rs 0 fee' },
 ];
 
-/** Maps the server wallet snapshot to the mentor payout history rows. */
-function walletSnapshotToPayouts(snapshot: WalletSnapshot): PayoutTransaction[] {
-  return snapshot.transactions
-    .filter((tx) => (tx.type === 'earning' || tx.type === 'withdrawal') && tx.amount > 0)
-    .map((tx) =>
-      tx.type === 'withdrawal'
-        ? {
-            id: tx.id,
-            type: 'withdrawal' as const,
-            title: tx.title,
-            subtitle: 'Awaiting admin approval',
-            amount: tx.amount,
-            date: tx.date,
-            status: 'Processing' as const,
-          }
-        : {
-            id: tx.id,
-            type: 'session' as const,
-            title: tx.title,
-            subtitle: '1-on-1 session earning',
-            amount: tx.amount,
-            date: tx.date,
-            status: 'Settled' as const,
-          },
-    );
+/**
+ * Maps wallet + withdrawal records to mentor payout history rows.
+ * Withdrawal rows come from the REAL withdrawal requests (their admin-
+ * decided status), not from wallet transactions — deriving them from the
+ * debit transaction left every withdrawal stuck on "Processing" forever.
+ */
+function walletSnapshotToPayouts(
+  snapshot: WalletSnapshot,
+  withdrawals: WithdrawalRequestDto[] = [],
+): PayoutTransaction[] {
+  const sessionRows: PayoutTransaction[] = snapshot.transactions
+    .filter((tx) => tx.type === 'earning' && tx.amount > 0)
+    .map((tx) => ({
+      id: tx.id,
+      type: 'session' as const,
+      title: tx.title,
+      subtitle: '1-on-1 session earning',
+      amount: tx.amount,
+      date: tx.date,
+      status: 'Settled' as const,
+    }));
+
+  const withdrawalRows: PayoutTransaction[] = withdrawals.map((item) => ({
+    id: item.id,
+    type: 'withdrawal' as const,
+    title: `Withdrawal to ${item.methodLabel}`,
+    subtitle:
+      item.status === 'approved'
+        ? 'Approved by admin'
+        : item.status === 'rejected'
+          ? 'Rejected — refunded to wallet'
+          : 'Awaiting admin approval',
+    amount: item.amount,
+    date: item.createdAt,
+    status:
+      item.status === 'approved'
+        ? ('Completed' as const)
+        : item.status === 'rejected'
+          ? ('Rejected' as const)
+          : ('Processing' as const),
+  }));
+
+  return [...withdrawalRows, ...sessionRows].sort(
+    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+  );
 }
 
 interface MentorWorkspaceProps {
@@ -644,9 +670,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         setWalletError('');
       }
       try {
-        const snapshot = await fetchWallet();
+        const [snapshot, withdrawalsResult] = await Promise.all([
+          fetchWallet(),
+          fetchMyWithdrawals().catch(() => ({ withdrawals: [] as WithdrawalRequestDto[] })),
+        ]);
         setAvailableBalance(snapshot.balance);
-        setPayoutHistory(walletSnapshotToPayouts(snapshot));
+        setPayoutHistory(walletSnapshotToPayouts(snapshot, withdrawalsResult.withdrawals));
         setWalletStatus('ready');
         setWalletError('');
       } catch (error: unknown) {
@@ -685,9 +714,14 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         void loadPosts({ silent: true });
       }
     });
-    onWithdrawalUpdate(() => {
+    onWithdrawalUpdate((event) => {
       // Admin approved/rejected our withdrawal — balance/history changed.
       void loadWallet({ silent: true });
+      if (event.status === 'approved') {
+        setEngagementNotice('Your withdrawal was approved by the admin.');
+      } else if (event.status === 'rejected') {
+        setEngagementNotice('Your withdrawal was rejected — the amount is back in your wallet.');
+      }
     });
   }, [loadRequests, loadWallet, onConsultationUpdate, onWithdrawalUpdate]);
 
@@ -2848,7 +2882,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                         <span
                           className={`w-2 h-2 rounded-full ${tx.status === 'Settled' || tx.status === 'Completed'
                             ? 'bg-[#A6F750]'
-                            : 'bg-amber-400'
+                            : tx.status === 'Rejected'
+                              ? 'bg-rose-500'
+                              : 'bg-amber-400'
                             }`}
                         />
                       </span>
