@@ -102,7 +102,6 @@ import {
   bookConsultation,
   cancelConsultation,
   consultationStatusLabel,
-  fetchRecordingBlob,
   formatSessionTime,
   getConsultation,
   isJoinWindowOpen,
@@ -111,6 +110,7 @@ import {
 } from '../lib/consultations';
 import { MeetingRoom } from './MeetingRoom';
 import { SessionFeedbackForm } from './SessionFeedbackForm';
+import { RecordingPlayer } from './RecordingPlayer';
 import { openRazorpayCheckout } from '../lib/razorpay';
 import { AddMoneyScreen } from './AddMoneyScreen';
 import { UserWalletPanel, type WalletTransaction } from './UserWalletPanel';
@@ -1331,36 +1331,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     }
   };
 
-  const handlePlayRecording = async (session: Consultation) => {
+  // Instant playback: stream the signed URL directly instead of downloading
+  // the whole file as a blob first (the old flow took a very long time to
+  // even open the player). The player refreshes the signed URL on error.
+  const handlePlayRecording = (session: Consultation) => {
     if (!session.recording.url) return;
     setSessionError('');
-    try {
-      let blob: Blob;
-      try {
-        blob = await fetchRecordingBlob(session.recording.url);
-      } catch {
-        // Signed recording URLs expire after an hour; a dashboard left open
-        // past that holds a dead URL. Refresh the session for a fresh signed
-        // URL and retry once.
-        const fresh = await getConsultation(session.id);
-        setSessions((prev) => prev.map((item) => (item.id === fresh.id ? fresh : item)));
-        if (!fresh.recording.url) throw new Error('Recording is not available yet.');
-        blob = await fetchRecordingBlob(fresh.recording.url);
-      }
-      if (recordingViewer) URL.revokeObjectURL(recordingViewer.url);
-      setRecordingViewer({ id: session.id, url: URL.createObjectURL(blob) });
-    } catch (error: unknown) {
-      setSessionError(
-        error instanceof Error ? error.message : 'Could not open the session recording.',
-      );
-    }
+    setRecordingViewer({ id: session.id, url: session.recording.url });
   };
-
-  useEffect(() => {
-    return () => {
-      if (recordingViewer) URL.revokeObjectURL(recordingViewer.url);
-    };
-  }, [recordingViewer]);
 
   const handleAddMoney = async (amount: number): Promise<void> => {
     if (!Number.isFinite(amount) || amount <= 0) return;
@@ -4364,41 +4342,15 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       )}
 
       {recordingViewer && (
-        <div
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/85 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Session recording"
-        >
-          <div className="w-full max-w-3xl space-y-3">
-            <div className="flex items-center justify-between text-white">
-              <p className="text-sm font-semibold">Private session recording</p>
-              <button
-                type="button"
-                onClick={() => {
-                  URL.revokeObjectURL(recordingViewer.url);
-                  setRecordingViewer(null);
-                }}
-                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
-                aria-label="Close recording"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <video
-              src={recordingViewer.url}
-              controls
-              controlsList="nodownload"
-              disablePictureInPicture
-              onContextMenu={(event) => event.preventDefault()}
-              className="w-full rounded-2xl border border-white/15 bg-black"
-            />
-            <p className="text-center text-[11px] text-white/50">
-              This recording is private to you and your mentor. Downloading or redistributing it is
-              not permitted.
-            </p>
-          </div>
-        </div>
+        <RecordingPlayer
+          consultationId={recordingViewer.id}
+          initialUrl={recordingViewer.url}
+          userEmail={user?.email}
+          onClose={() => setRecordingViewer(null)}
+          onRefreshed={(url) =>
+            setRecordingViewer((prev) => (prev ? { ...prev, url } : prev))
+          }
+        />
       )}
 
       {/* New Booking Modal with Instant Connect */}

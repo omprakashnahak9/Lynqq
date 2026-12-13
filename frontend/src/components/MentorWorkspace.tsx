@@ -89,6 +89,7 @@ import {
 } from '../lib/consultations';
 import { MeetingRoom } from './MeetingRoom';
 import { InstantConnectNotifications } from './InstantConnectNotifications';
+import { RecordingPlayer } from './RecordingPlayer';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { joinConsultation } from '../lib/consultations';
 import { fetchMentorReviews, type MentorReviewsResult } from '../lib/mentors';
@@ -365,6 +366,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [mentorApplication, setMentorApplication] = useState<ProfessionalApplication | null>(null);
   const [mentorRating, setMentorRating] = useState<MentorReviewsResult | null>(null);
   const [showOwnReviews, setShowOwnReviews] = useState(false);
+  const [mentorRecordingViewer, setMentorRecordingViewer] = useState<{
+    id: string;
+    url: string;
+  } | null>(null);
 
   // Own public rating (average of member feedback) for the profile stats row.
   useEffect(() => {
@@ -2508,6 +2513,18 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                                 </button>
                               )}
                             </>
+                          )}
+                          {linked?.recording.status === 'ready' && linked.recording.url && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMentorRecordingViewer({ id: linked.id, url: linked.recording.url! })
+                              }
+                              className="min-h-[42px] px-4 rounded-full border border-[#0070FF]/40 text-xs font-semibold text-[#0070FF] dark:text-[#73EBFF] hover:bg-[#0070FF]/10 inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                              Recording
+                            </button>
                           )}
                           <button
                             type="button"
@@ -4819,6 +4836,19 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               ),
             );
           }}
+        />
+      )}
+
+      {/* Session recording player (streaming, watermarked, no download) */}
+      {mentorRecordingViewer && (
+        <RecordingPlayer
+          consultationId={mentorRecordingViewer.id}
+          initialUrl={mentorRecordingViewer.url}
+          userEmail={user?.email}
+          onClose={() => setMentorRecordingViewer(null)}
+          onRefreshed={(url) =>
+            setMentorRecordingViewer((prev) => (prev ? { ...prev, url } : prev))
+          }
         />
       )}
 
