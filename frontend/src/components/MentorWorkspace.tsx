@@ -30,6 +30,7 @@ import {
   Send,
   Share2,
   SquarePen,
+  Star,
   Sun,
   Trash2,
   User,
@@ -90,7 +91,7 @@ import { MeetingRoom } from './MeetingRoom';
 import { InstantConnectNotifications } from './InstantConnectNotifications';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { joinConsultation } from '../lib/consultations';
-import { fetchMentorReviews } from '../lib/mentors';
+import { fetchMentorReviews, type MentorReviewsResult } from '../lib/mentors';
 import { fetchWallet, requestWithdrawal, type WalletSnapshot } from '../lib/wallet';
 import {
   fetchConversations,
@@ -362,10 +363,8 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [mentorBio, setMentorBio] = useState(() => user?.bio || '');
   const [mentorPhoto, setMentorPhoto] = useState<string | null>(() => user?.avatarUrl || null);
   const [mentorApplication, setMentorApplication] = useState<ProfessionalApplication | null>(null);
-  const [mentorRating, setMentorRating] = useState<{
-    averageRating: number;
-    ratingsCount: number;
-  } | null>(null);
+  const [mentorRating, setMentorRating] = useState<MentorReviewsResult | null>(null);
+  const [showOwnReviews, setShowOwnReviews] = useState(false);
 
   // Own public rating (average of member feedback) for the profile stats row.
   useEffect(() => {
@@ -2987,16 +2986,33 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Sessions</p>
               </button>
 
-              <div className="px-2 py-1">
-                <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums">
-                  {mentorRating && mentorRating.ratingsCount > 0
-                    ? mentorRating.averageRating.toFixed(1)
-                    : '—'}
+              <button
+                type="button"
+                onClick={() => {
+                  if (mentorRating && mentorRating.ratingsCount > 0) setShowOwnReviews(true);
+                }}
+                disabled={!mentorRating || mentorRating.ratingsCount === 0}
+                className="px-2 py-1 rounded-2xl hover:opacity-80 transition-opacity cursor-pointer disabled:cursor-default"
+                aria-label={
+                  mentorRating && mentorRating.ratingsCount > 0
+                    ? 'View your reviews'
+                    : 'No ratings yet'
+                }
+              >
+                <p className="font-display text-lg sm:text-xl font-bold text-[#0A131A] dark:text-white tabular-nums inline-flex items-center gap-1 justify-center">
+                  {mentorRating && mentorRating.ratingsCount > 0 ? (
+                    <>
+                      <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+                      {mentorRating.averageRating.toFixed(1)}
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </p>
                 <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">
                   Rating{mentorRating && mentorRating.ratingsCount > 0 ? ` · ${mentorRating.ratingsCount}` : ''}
                 </p>
-              </div>
+              </button>
 
               <button
                 type="button"
@@ -3009,6 +3025,90 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5">Per Minute</p>
               </button>
             </div>
+
+            {/* Own reviews overlay (opened from the Rating stat) */}
+            {showOwnReviews && mentorRating && (
+              <div
+                className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Your reviews"
+                onClick={() => setShowOwnReviews(false)}
+              >
+                <div
+                  className="w-full max-w-md max-h-[85dvh] overflow-y-auto rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-5 shadow-xl"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                        Your reviews
+                      </h2>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
+                        <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+                        <span className="font-semibold tabular-nums">
+                          {mentorRating.averageRating.toFixed(1)}
+                        </span>
+                        · {mentorRating.ratingsCount}{' '}
+                        {mentorRating.ratingsCount === 1 ? 'rating' : 'ratings'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowOwnReviews(false)}
+                      aria-label="Close reviews"
+                      className="w-10 h-10 shrink-0 rounded-full border border-[#0A131A]/20 dark:border-white/15 flex items-center justify-center text-[#0A131A] dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    {mentorRating.reviews.map((review) => (
+                      <article
+                        key={review.id}
+                        className="rounded-2xl border border-[#0A131A]/12 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] p-4"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-[#0A131A] dark:text-white">
+                            {review.memberName}
+                          </p>
+                          <span
+                            className="flex items-center gap-0.5 shrink-0"
+                            aria-label={`${review.rating} of 5 stars`}
+                          >
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <Star
+                                key={star}
+                                className={`h-3.5 w-3.5 ${
+                                  star <= review.rating
+                                    ? 'fill-amber-400 text-amber-400'
+                                    : 'text-slate-300 dark:text-white/25'
+                                }`}
+                                aria-hidden="true"
+                              />
+                            ))}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-slate-400 tabular-nums">
+                          Session · {formatSessionTime(review.sessionAt ?? review.createdAt)}
+                        </p>
+                        {review.comment && (
+                          <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                            {review.comment}
+                          </p>
+                        )}
+                      </article>
+                    ))}
+                    {mentorRating.reviews.length === 0 && (
+                      <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                        No reviews yet.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Content Type Dropdown + 2-Col Mentor Content Grid */}
             <div className="space-y-3.5 pt-1">
