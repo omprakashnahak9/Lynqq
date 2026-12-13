@@ -12,7 +12,7 @@ import {
   type IceServerConfig,
 } from '../lib/consultations';
 import { SessionFeedbackForm } from './SessionFeedbackForm';
-import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, NotebookPen, ChevronDown, ChevronUp, Check, Loader2, X } from 'lucide-react';
+import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, NotebookPen, ChevronDown, ChevronUp, Check, Clock, Loader2, X } from 'lucide-react';
 
 interface MeetingRoomProps {
   consultation: Consultation;
@@ -110,6 +110,27 @@ export function MeetingRoom({
   const [cameraOff, setCameraOff] = useState(false);
   const [blackout, setBlackout] = useState(false);
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString());
+  const [nowTs, setNowTs] = useState(() => Date.now());
+  const liveSinceRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (status === 'live' && liveSinceRef.current === null) {
+      liveSinceRef.current = Date.now();
+    }
+  }, [status]);
+
+  const meetingAnchorMs = consultation.startedAt
+    ? new Date(consultation.startedAt).getTime()
+    : (liveSinceRef.current ?? nowTs);
+  const elapsedSeconds = Math.max(0, Math.floor((nowTs - meetingAnchorMs) / 1000));
+  const elapsedLabel = `${Math.floor(elapsedSeconds / 3600)}:${String(
+    Math.floor((elapsedSeconds % 3600) / 60),
+  ).padStart(2, '0')}:${String(elapsedSeconds % 60).padStart(2, '0')}`;
   const [billing, setBilling] = useState({
     billedMinutes: initialConsultation.billedMinutes,
     charge: initialConsultation.charge,
@@ -826,6 +847,15 @@ export function MeetingRoom({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {status === 'live' && (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tabular-nums text-white"
+              aria-label={`Meeting elapsed time ${elapsedLabel}`}
+            >
+              <Clock className="h-3.5 w-3.5 text-[#73EBFF]" aria-hidden="true" />
+              {elapsedLabel}
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-1 text-[11px] font-semibold tabular-nums text-emerald-300">
             {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
           </span>

@@ -61,6 +61,8 @@ export interface Consultation {
   };
   /** True once the member submitted the compulsory post-session feedback. */
   feedbackSubmitted?: boolean;
+  /** When the live meeting actually started (in-room timer anchor). */
+  startedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -60,6 +60,8 @@ export interface PublicConsultation {
   };
   /** True once the member has submitted the compulsory post-session feedback. */
   feedbackSubmitted: boolean;
+  /** When the live meeting actually started (drives the in-room timer). */
+  startedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -191,6 +193,7 @@ async function toPublicConsultation(
       generatedAt: doc.summary.generatedAt?.toISOString() ?? null,
     },
     feedbackSubmitted,
+    startedAt: (doc.startedAt ?? doc.memberJoinedAt)?.toISOString() ?? null,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };
