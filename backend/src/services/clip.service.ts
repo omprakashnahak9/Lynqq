@@ -117,7 +117,41 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
   let uploadPath: string | null = null;
 
   try {
-    if (isShort) {
+    // PRIMARY: Cloudinary trims during upload (their servers, seconds — no
+    // local download/encode on our throttled CPU). The stored asset is the
+    // trimmed segment only; the full private recording stays private.
+    let cloudUploaded: Awaited<ReturnType<typeof cloudinary.uploader.upload>> | null = null;
+    if (!isShort) {
+      try {
+        logger.info({ consultationId, start, clipLength }, 'Demo clip: Cloudinary upload transformation');
+        cloudUploaded = await cloudinary.uploader.upload(downloadUrl, {
+          folder: 'lynqq/demo-clips',
+          public_id: clipPublicId,
+          resource_type: 'video',
+          overwrite: true,
+          transformation: [
+            {
+              start_offset: start,
+              end_offset: start + clipLength,
+              width: 854,
+              crop: 'limit',
+              format: 'mp4',
+            },
+          ],
+        });
+        logger.info({ consultationId }, 'Demo clip: trimmed by Cloudinary');
+      } catch (cloudError) {
+        logger.warn(
+          { err: cloudError, consultationId },
+          'Demo clip Cloudinary trim failed; falling back to local ffmpeg',
+        );
+        cloudUploaded = null;
+      }
+    }
+
+    if (cloudUploaded) {
+      // Done — skip local processing entirely.
+    } else if (isShort) {
       logger.info({ consultationId, duration }, 'Demo clip: short recording, publishing whole file');
     } else {
       // PRIMARY fast path: stream-copy directly from the signed CDN URL.
@@ -176,8 +210,10 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
 
     // Short recordings skip local work entirely: Cloudinary copies from the
     // signed URL server-side. Longer clips upload the produced segment file.
-    const uploaded = isShort
-      ? await cloudinary.uploader.upload(downloadUrl, {
+    const uploaded =
+      cloudUploaded ??
+      (isShort
+        ? await cloudinary.uploader.upload(downloadUrl, {
           folder: 'lynqq/demo-clips',
           public_id: clipPublicId,
           resource_type: 'video',
@@ -188,7 +224,7 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
           public_id: clipPublicId,
           resource_type: 'video',
           overwrite: true,
-        });
+        }));
 
     const application = await ProfessionalApplication.findOne({
       userId: consultation.mentorId,

@@ -131,8 +131,18 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
       setIsConnected(false);
     });
 
+    // Socket.IO retries automatically (and via the interval below); logging
+    // every failed attempt flooded the console with "websocket error" noise
+    // whenever the server was asleep/restarting. Warn once per outage.
+    let connectErrorWarned = false;
     socket.on('connect_error', (error) => {
-      console.error('❌ Presence socket connection error:', error.message);
+      if (!connectErrorWarned) {
+        connectErrorWarned = true;
+        console.warn('Presence socket reconnecting…', error.message);
+      }
+    });
+    socket.on('connect', () => {
+      connectErrorWarned = false;
     });
 
     socket.on('instant-connect-notification', (data: InstantConnectNotification) => {
