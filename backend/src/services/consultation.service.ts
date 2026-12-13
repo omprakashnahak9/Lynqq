@@ -744,6 +744,7 @@ export type ConsultationChangeType =
   | 'recording'
   | 'recording-ready'
   | 'recording-failed'
+  | 'demo-clip-ready'
   | 'summary-updated';
 
 export interface ConsultationChange {
@@ -799,7 +800,7 @@ function notifyConsultationChanged(
   }
 }
 
-async function notifyConsultationChangedById(
+export async function notifyConsultationChangedById(
   consultationId: string,
   type: ConsultationChangeType,
 ): Promise<void> {

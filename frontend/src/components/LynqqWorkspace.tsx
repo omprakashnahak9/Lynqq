@@ -626,6 +626,15 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
   useEffect(() => {
     onConsultationUpdate((data) => {
+      // A new demo clip for this mentor: refresh counts + profile content live.
+      if (data.type === 'demo-clip-ready') {
+        void loadMentors({ silent: true });
+        if (data.mentorId) {
+          void fetchPosts({ author: data.mentorId, limit: 50 })
+            .then(({ items }) => mergePosts(items))
+            .catch(() => undefined);
+        }
+      }
       // Mentors can also decline/cancel from the requests list (REST), which
       // arrives here rather than as an instant-connect event — the waiting
       // loader must not stay stuck in that case.

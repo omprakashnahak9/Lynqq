@@ -676,10 +676,14 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   // change for this mentor (new booking, cancellation, session ended,
   // recording ready, summary done) — no manual page refresh needed.
   useEffect(() => {
-    onConsultationUpdate(() => {
+    onConsultationUpdate((data) => {
       void loadRequests({ silent: true });
       // A completed/ended session credits this mentor's wallet server-side.
       void loadWallet({ silent: true });
+      // New demo clip from the last session: refresh profile demos live.
+      if (data.type === 'demo-clip-ready') {
+        void loadPosts({ silent: true });
+      }
     });
     onWithdrawalUpdate(() => {
       // Admin approved/rejected our withdrawal — balance/history changed.

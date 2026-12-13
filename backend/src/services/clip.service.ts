@@ -7,6 +7,7 @@ import { v2 as cloudinary } from 'cloudinary';
 import { Consultation } from '../models/Consultation.js';
 import { Post } from '../models/Post.js';
 import { ProfessionalApplication } from '../models/ProfessionalApplication.js';
+import { notifyConsultationChangedById } from './consultation.service.js';
 import { signedRecordingUrl } from './recording.service.js';
 import { logger } from '../config/logger.js';
 // Importing the Cloudinary service applies the shared SDK configuration.
@@ -26,29 +27,12 @@ function runFfmpeg(args: string[]): Promise<void> {
   });
 }
 
-async function probeDurationSeconds(filePath: string): Promise<number> {
-  const stderr = await new Promise<string>((resolve) => {
-    execFile(ffmpegPath, ['-i', filePath], { timeout: 60_000 }, (_error, _stdout, err) => {
-      resolve(String(err ?? ''));
-    });
-  });
-  const match = stderr.match(/Duration:\s*(\d+):(\d+):([\d.]+)/);
-  if (!match) return 0;
-  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-}
-
 function formatDuration(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = Math.round(totalSeconds % 60);
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-/**
- * Cuts a short highlight (~60s) from a finished session recording and
- * publishes it as a profile demo video on the mentor's profile. Idempotent:
- * one clip per consultation. Failures are logged and swallowed — a clip
- * problem must never affect the session/summary flow.
- */
 async function setClipStatus(
   consultationId: string,
   status: 'processing' | 'ready' | 'failed',
@@ -65,6 +49,16 @@ async function setClipStatus(
   ).catch(() => undefined);
 }
 
+/**
+ * Publishes a short highlight (~60s) of a finished recording as a profile
+ * demo video on the mentor's profile. Idempotent: one clip per consultation.
+ *
+ * Fast path: FFmpeg reads the signed Cloudinary URL directly with input
+ * seeking (CDN range requests) and stream-copies the segment — no full
+ * download, no re-encode, finishes in seconds. Falls back to a local
+ * download + re-encode if URL streaming fails. Short (<15s) recordings are
+ * published whole via a Cloudinary-side copy (upload from URL).
+ */
 export async function generateDemoClip(consultationId: string): Promise<void> {
   logger.info({ consultationId }, 'Demo clip generation started');
   const consultation = await Consultation.findById(consultationId)
@@ -96,92 +90,105 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
   }
 
   await setClipStatus(consultationId, 'processing');
-  logger.info({ consultationId }, 'Demo clip: downloading recording');
   const downloadUrl = signedRecordingUrl(recording.publicId, recording.mimeType ?? 'video/webm');
-  if (!downloadUrl) return;
+  if (!downloadUrl) {
+    await setClipStatus(consultationId, 'failed', 'Recording URL unavailable.');
+    return;
+  }
+
+  // Browser-reported duration is authoritative here (MediaRecorder WebMs
+  // carry no duration header for ffprobe to read).
+  const duration = Number(recording.durationSeconds ?? 0);
+  const isShort = duration > 0 && duration < 15;
+  const clipLength = isShort
+    ? duration
+    : duration > 0
+      ? Math.min(DEMO_CLIP_MAX_SECONDS, duration)
+      : DEMO_CLIP_MAX_SECONDS;
+  const start = isShort
+    ? 0
+    : duration > 0
+      ? Math.min(Math.max(duration * 0.25, 0), Math.max(duration - clipLength, 0))
+      : 10;
 
   const stamp = Date.now();
+  const clipPath = path.join(tmpdir(), `lynqq-clip-${stamp}.webm`);
   const sourcePath = path.join(tmpdir(), `lynqq-clip-src-${stamp}.webm`);
-  const clipPath = path.join(tmpdir(), `lynqq-clip-${stamp}.mp4`);
+  let uploadPath: string | null = null;
+
   try {
-    const response = await fetch(downloadUrl);
-    if (!response.ok) {
-      logger.warn({ status: response.status, consultationId }, 'Could not download recording for demo clip');
-      await setClipStatus(consultationId, 'failed', `Recording download failed (${response.status}).`);
-      return;
-    }
-    await writeFile(sourcePath, Buffer.from(await response.arrayBuffer()));
-
-    const probedDuration = await probeDurationSeconds(sourcePath);
-    // Browser MediaRecorder WebMs usually carry no duration header, so the
-    // probe often reports 0/N/A for perfectly long recordings. Fall back to
-    // the duration the mentor browser reported at finalize time.
-    const recordedDuration = Number(recording.durationSeconds ?? 0);
-    const duration = probedDuration > 0 ? probedDuration : recordedDuration;
-    logger.info(
-      { consultationId, duration, probedDuration, recordedDuration },
-      'Demo clip: recording downloaded, probing duration',
-    );
-    // Very short recording (<15s): publish the whole recording as the demo
-    // as-is — no cutting/encoding at all.
-    const isShort = duration > 0 && duration < 15;
-    // Unknown duration: take the first 60s — ffmpeg simply stops at EOF if
-    // the file is shorter.
-    const clipLength = isShort
-      ? duration
-      : duration > 0
-        ? Math.min(DEMO_CLIP_MAX_SECONDS, duration)
-        : DEMO_CLIP_MAX_SECONDS;
-    // Start a quarter into the call (past greetings/setup), clamp to fit.
-    const start = isShort
-      ? 0
-      : duration > 0
-        ? Math.min(Math.max(duration * 0.25, 0), Math.max(duration - clipLength, 0))
-        : 0;
-
-    // Re-encode (ultrafast, downscaled) for a frame-accurate 60s cut:
-    // stream-copy cuts only land on keyframes and can overrun by ~10s.
-    // If the encoder is unavailable on this host, fall back to a stream-copy
-    // cut (less accurate boundary, still a usable demo clip).
-    let uploadPath = clipPath;
     if (isShort) {
       logger.info({ consultationId, duration }, 'Demo clip: short recording, publishing whole file');
-      uploadPath = sourcePath;
-    } else try {
-      await runFfmpeg([
-        '-ss', String(start),
-        '-i', sourcePath,
-        '-t', String(clipLength),
-        '-vf', 'scale=854:-2',
-        '-c:v', 'libx264',
-        '-preset', 'ultrafast',
-        '-crf', '28',
-        '-c:a', 'aac',
-        '-movflags', '+faststart',
-        '-y', clipPath,
-      ]);
-    } catch (encodeError) {
-      logger.warn(
-        { err: encodeError, consultationId },
-        'Demo clip re-encode failed; retrying with stream copy',
-      );
-      uploadPath = clipPath.replace(/\.mp4$/, '-copy.webm');
-      await runFfmpeg([
-        '-ss', String(start),
-        '-i', sourcePath,
-        '-t', String(clipLength),
-        '-c', 'copy',
-        '-avoid_negative_ts', 'make_zero',
-        '-y', uploadPath,
-      ]);
+    } else {
+      // PRIMARY fast path: stream-copy directly from the signed CDN URL.
+      // Input seeking + range requests mean we only transfer the segment.
+      try {
+        logger.info({ consultationId, start, clipLength }, 'Demo clip: stream-copy from CDN URL');
+        await runFfmpeg([
+          '-ss', String(start),
+          '-i', downloadUrl,
+          '-t', String(clipLength),
+          '-c', 'copy',
+          '-avoid_negative_ts', 'make_zero',
+          '-y', clipPath,
+        ]);
+        uploadPath = clipPath;
+      } catch (streamError) {
+        // FALLBACK: download locally and re-encode (frame-accurate), then
+        // stream-copy the local file if even the encoder is unavailable.
+        logger.warn(
+          { err: streamError, consultationId },
+          'Demo clip URL streaming failed; downloading locally',
+        );
+        const response = await fetch(downloadUrl);
+        if (!response.ok) {
+          throw new Error(`Recording download failed (${response.status}).`);
+        }
+        await writeFile(sourcePath, Buffer.from(await response.arrayBuffer()));
+        const mp4Path = clipPath.replace(/\.webm$/, '.mp4');
+        try {
+          await runFfmpeg([
+            '-ss', String(start),
+            '-i', sourcePath,
+            '-t', String(clipLength),
+            '-vf', 'scale=854:-2',
+            '-c:v', 'libx264',
+            '-preset', 'ultrafast',
+            '-crf', '28',
+            '-c:a', 'aac',
+            '-movflags', '+faststart',
+            '-y', mp4Path,
+          ]);
+          uploadPath = mp4Path;
+        } catch {
+          await runFfmpeg([
+            '-ss', String(start),
+            '-i', sourcePath,
+            '-t', String(clipLength),
+            '-c', 'copy',
+            '-avoid_negative_ts', 'make_zero',
+            '-y', clipPath,
+          ]);
+          uploadPath = clipPath;
+        }
+      }
     }
 
-    const uploaded = await cloudinary.uploader.upload(uploadPath, {
-      folder: 'lynqq/demo-clips',
-      public_id: clipPublicId,
-      resource_type: 'video',
-      overwrite: true,
-    });
+    // Short recordings skip local work entirely: Cloudinary copies from the
+    // signed URL server-side. Longer clips upload the produced segment file.
+    const uploaded = isShort
+      ? await cloudinary.uploader.upload(downloadUrl, {
+          folder: 'lynqq/demo-clips',
+          public_id: clipPublicId,
+          resource_type: 'video',
+          overwrite: true,
+        })
+      : await cloudinary.uploader.upload(uploadPath ?? clipPath, {
+          folder: 'lynqq/demo-clips',
+          public_id: clipPublicId,
+          resource_type: 'video',
+          overwrite: true,
+        });
 
     const application = await ProfessionalApplication.findOne({
       userId: consultation.mentorId,
@@ -209,6 +216,8 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
       videoDuration: formatDuration(clipLength),
     });
     await setClipStatus(consultationId, 'ready');
+    // Live-refresh both dashboards so the new demo appears without a reload.
+    await notifyConsultationChangedById(consultationId, 'demo-clip-ready').catch(() => undefined);
     logger.info(
       { consultationId, mentorId: String(consultation.mentorId), clipLength: Math.round(clipLength) },
       'Demo clip published to mentor profile',
@@ -221,6 +230,6 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
   } finally {
     await rm(sourcePath, { force: true }).catch(() => undefined);
     await rm(clipPath, { force: true }).catch(() => undefined);
-    await rm(clipPath.replace(/\.mp4$/, '-copy.webm'), { force: true }).catch(() => undefined);
+    await rm(clipPath.replace(/\.webm$/, '.mp4'), { force: true }).catch(() => undefined);
   }
 }
