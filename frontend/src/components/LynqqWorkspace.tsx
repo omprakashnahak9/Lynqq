@@ -1217,20 +1217,64 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     }
   };
 
-  // Live engagement toasts for the post author (like/comment/share/bookmark).
+  // Live engagement: counts update for EVERY viewer instantly; the author
+  // additionally gets a toast. New comments appear live in open panels.
   useEffect(() => {
-    onPostEngagement(({ type }) => {
-      setEngagementNotice(
-        type === 'like'
-          ? 'Someone liked your post.'
-          : type === 'comment'
-            ? 'Someone commented on your post.'
-            : type === 'share'
-              ? 'Someone shared your post.'
-              : 'Someone saved your post.',
+    onPostEngagement((event) => {
+      const { postId, type, counts, comment, commentId, postAuthorId, actorId } = event;
+      setPosts((prev) =>
+        prev.map((post) => {
+          if (post.id !== postId) return post;
+          let next = post;
+          if (counts) {
+            next = {
+              ...next,
+              likes: counts.likeCount,
+              commentCount: counts.commentCount,
+              shares: counts.shareCount,
+            };
+          }
+          if (type === 'comment' && comment && !next.comments.some((c) => c.id === comment.id)) {
+            next = {
+              ...next,
+              comments: [
+                ...next.comments,
+                {
+                  id: comment.id,
+                  authorId: comment.author.id,
+                  author: comment.author.name,
+                  text: comment.body,
+                  timeAgo: 'now',
+                  edited: false,
+                },
+              ],
+            };
+          }
+          if (type === 'comment-deleted' && commentId) {
+            next = {
+              ...next,
+              comments: next.comments.filter((c) => c.id !== commentId),
+            };
+          }
+          return next;
+        }),
       );
+      const isMine = postAuthorId ? postAuthorId === user?.id : false;
+      if (isMine && actorId !== user?.id) {
+        setEngagementNotice(
+          type === 'like'
+            ? 'Someone liked your post.'
+            : type === 'comment'
+              ? 'Someone commented on your post.'
+              : type === 'share'
+                ? 'Someone shared your post.'
+                : type === 'bookmark'
+                  ? 'Someone saved your post.'
+                  : '',
+        );
+      }
     });
-  }, [onPostEngagement]);
+  }, [onPostEngagement, user?.id]);
 
   useEffect(() => {
     if (!engagementNotice) return;

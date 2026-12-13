@@ -504,13 +504,17 @@ export function attachSocketServer(server: HttpServer): Server {
     logger.error({ err: error }, 'Failed to schedule session reminders at startup');
   });
 
-  // Post engagement: notify the author when someone likes/comments/shares
-  // or bookmarks their post.
+  // Post engagement: broadcast to EVERY signed-in viewer so like/comment/
+  // share counts update realtime everywhere; clients toast only the author.
   onPostEngagement((event) => {
-    notifyUser(event.postAuthorId, 'post-engagement', {
+    io?.of('/').emit('post-engagement', {
       postId: event.postId,
       type: event.type,
       actorId: event.actorId,
+      postAuthorId: event.postAuthorId,
+      counts: event.counts,
+      comment: event.comment,
+      commentId: event.commentId,
     });
   });
 

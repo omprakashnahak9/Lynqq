@@ -39,8 +39,27 @@ export interface MentorAvailableEvent {
 
 export interface PostEngagementEvent {
   postId: string;
-  type: 'like' | 'comment' | 'share' | 'bookmark';
+  type: 'like' | 'unlike' | 'comment' | 'comment-deleted' | 'share' | 'bookmark';
   actorId: string;
+  /** Post author id (broadcast to everyone; toasts fire only for the author). */
+  postAuthorId?: string;
+  /** Full updated counters for realtime count displays. */
+  counts?: {
+    likeCount: number;
+    commentCount: number;
+    shareCount: number;
+    bookmarkCount: number;
+  };
+  /** New comment payload for live insertion into open comment panels. */
+  comment?: {
+    id: string;
+    body: string;
+    createdAt: string;
+    editedAt: string | null;
+    author: { id: string; name: string; avatarUrl: string | null };
+  };
+  /** Deleted comment id for live removal. */
+  commentId?: string;
 }
 
 export interface MessageReceivedEvent {

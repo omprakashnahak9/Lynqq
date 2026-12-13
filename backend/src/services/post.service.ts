@@ -25,13 +25,30 @@ import { logger } from '../config/logger.js';
 
 /* ------------------------- engagement notifications ------------------------ */
 
-export type PostEngagementType = 'like' | 'unlike' | 'comment' | 'share' | 'bookmark';
+export type PostEngagementType =
+  | 'like'
+  | 'unlike'
+  | 'comment'
+  | 'comment-deleted'
+  | 'share'
+  | 'bookmark';
 
 export interface PostEngagement {
   type: PostEngagementType;
   postId: string;
   postAuthorId: string;
   actorId: string;
+  /** Full updated counters so every viewer can render realtime counts. */
+  counts?: {
+    likeCount: number;
+    commentCount: number;
+    shareCount: number;
+    bookmarkCount: number;
+  };
+  /** New comment body for live insertion into open comment panels. */
+  comment?: PublicPostComment;
+  /** Deleted comment id (type 'comment-deleted'). */
+  commentId?: string;
 }
 
 type PostEngagementListener = (event: PostEngagement) => void;
@@ -54,12 +71,14 @@ function emitEngagement(event: PostEngagement): void {
   }
 }
 
-/** Atomically adjusts a denormalized counter, never below zero. */
+type EngagementCounts = NonNullable<PostEngagement['counts']>;
+
+/** Atomically adjusts a denormalized counter, never below zero, and returns all counters. */
 async function bumpCounter(
   postId: string,
   field: 'likeCount' | 'bookmarkCount' | 'commentCount' | 'shareCount',
   delta: 1 | -1,
-): Promise<void> {
+): Promise<EngagementCounts> {
   if (delta === 1) {
     await Post.updateOne({ _id: postId }, { $inc: { [field]: 1 } });
   } else {
@@ -67,6 +86,14 @@ async function bumpCounter(
       { $set: { [field]: { $max: [{ $subtract: [`$${field}`, 1] }, 0] } } },
     ]);
   }
+  return currentCounts(postId);
+}
+
+async function currentCounts(postId: string): Promise<EngagementCounts> {
+  const doc = await Post.findById(postId)
+    .select('likeCount commentCount shareCount bookmarkCount')
+    .lean<EngagementCounts | null>();
+  return doc ?? { likeCount: 0, commentCount: 0, shareCount: 0, bookmarkCount: 0 };
 }
 
 export interface PostImageFile {
@@ -489,11 +516,18 @@ export async function toggleLike(
     { $pull: { likes: userIdValue } },
     { new: true },
   )
-    .select('likes')
-    .lean<{ likes: Types.ObjectId[] }>();
+    .select('likes author')
+    .lean<{ likes: Types.ObjectId[]; author: Types.ObjectId }>();
 
   if (unliked) {
-    await bumpCounter(postId, 'likeCount', -1);
+    const counts = await bumpCounter(postId, 'likeCount', -1);
+    emitEngagement({
+      type: 'unlike',
+      postId,
+      postAuthorId: String(unliked.author),
+      actorId: userId,
+      counts,
+    });
     return { liked: false, likeCount: unliked.likes.length };
   }
 
@@ -506,12 +540,13 @@ export async function toggleLike(
     .lean<{ likes: Types.ObjectId[]; author: Types.ObjectId }>();
 
   if (!liked) throw AppError.notFound('Post not found.');
-  await bumpCounter(postId, 'likeCount', 1);
+  const counts = await bumpCounter(postId, 'likeCount', 1);
   emitEngagement({
     type: 'like',
     postId,
     postAuthorId: String(liked.author),
     actorId: userId,
+    counts,
   });
   return { liked: true, likeCount: liked.likes.length };
 }
@@ -544,12 +579,13 @@ export async function toggleBookmark(
     .lean<{ bookmarks: Types.ObjectId[]; author: Types.ObjectId }>();
 
   if (!added) throw AppError.notFound('Post not found.');
-  await bumpCounter(postId, 'bookmarkCount', 1);
+  const counts = await bumpCounter(postId, 'bookmarkCount', 1);
   emitEngagement({
     type: 'bookmark',
     postId,
     postAuthorId: String(added.author),
     actorId: userId,
+    counts,
   });
   return { bookmarked: true, bookmarkCount: added.bookmarks.length };
 }
@@ -582,17 +618,10 @@ export async function addComment(
     .lean<{ author: Types.ObjectId }>();
 
   if (!updated) throw AppError.notFound('Post not found.');
-  await bumpCounter(postId, 'commentCount', 1);
-  emitEngagement({
-    type: 'comment',
-    postId,
-    postAuthorId: String(updated.author),
-    actorId: userId,
-  });
+  const counts = await bumpCounter(postId, 'commentCount', 1);
 
   const author = await User.findById(userId).select('name avatarUrl').lean();
-
-  return {
+  const newComment: PublicPostComment = {
     id: String(commentId),
     body,
     createdAt,
@@ -603,6 +632,16 @@ export async function addComment(
       avatarUrl: author?.avatarUrl ?? null,
     },
   };
+  emitEngagement({
+    type: 'comment',
+    postId,
+    postAuthorId: String(updated.author),
+    actorId: userId,
+    counts,
+    comment: newComment,
+  });
+
+  return newComment;
 }
 
 export async function deleteComment(
@@ -628,7 +667,15 @@ export async function deleteComment(
   if (result.modifiedCount === 0) {
     throw AppError.notFound('Comment not found.');
   }
-  await bumpCounter(postId, 'commentCount', -1);
+  const counts = await bumpCounter(postId, 'commentCount', -1);
+  emitEngagement({
+    type: 'comment-deleted',
+    postId,
+    postAuthorId: String(post.author),
+    actorId: userId,
+    counts,
+    commentId,
+  });
 }
 
 /** Records a share, bumps the counter and returns the canonical deep link. */
@@ -650,6 +697,7 @@ export async function sharePost(
     postId,
     postAuthorId: String(updated.author),
     actorId: userId,
+    counts: await currentCounts(postId),
   });
   const base = env.FRONTEND_URL.replace(/\/+$/, '');
   return { shareCount: updated.shareCount, url: `${base}/?post=${postId}` };
