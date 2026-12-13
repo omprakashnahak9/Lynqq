@@ -17,6 +17,8 @@ export interface ConsultationUpdateEvent {
   type: string;
   status: string;
   actorId?: string;
+  mentorId?: string;
+  memberId?: string;
 }
 
 export interface WithdrawalUpdateEvent {

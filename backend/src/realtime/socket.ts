@@ -434,6 +434,8 @@ export function attachSocketServer(server: HttpServer): Server {
       type: change.type,
       status: change.status,
       actorId: change.actorId,
+      mentorId: change.mentorId,
+      memberId: change.memberId,
     };
     notifyUser(change.memberId, 'consultation-updated', payload);
     notifyUser(change.mentorId, 'consultation-updated', payload);
