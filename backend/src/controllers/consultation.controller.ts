@@ -22,7 +22,7 @@ import {
 } from '../services/consultation.service.js';
 import { storeRecording } from '../services/recording.service.js';
 import { queueSummary } from '../services/summary.service.js';
-import { generateDemoClip } from '../services/clip.service.js';
+import { generateDemoClip, generateDemoClipFromFile } from '../services/clip.service.js';
 import {
   getSessionFeedback,
   submitSessionFeedback,
@@ -251,6 +251,20 @@ export async function finalizeClientRecording(req: Request, res: Response): Prom
     .trim()
     .toLowerCase();
   const filePath = clientCapturePath(consultationId);
+
+  // FAST demo clip: cut from the staged local file BEFORE storeRecording
+  // uploads (and deletes) it — stream-copy takes seconds, no download and
+  // no waiting for the full-recording upload to finish first.
+  const stagedSize = await stat(filePath)
+    .then((info) => info.size)
+    .catch(() => 0);
+  if (stagedSize > 0) {
+    await generateDemoClipFromFile(consultationId, filePath, body.durationSeconds ?? 0).catch(
+      (error) => {
+        logger.warn({ err: error, consultationId }, 'Demo clip from staged file failed; post-hoc path will retry');
+      },
+    );
+  }
 
   let stored;
   try {
