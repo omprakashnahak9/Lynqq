@@ -3665,58 +3665,55 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       {/* Book 1-on-1 Consultation Modal */}
       {bookingExpert && (
         <div
-          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#0A131A]/55 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-[#030408]/60 dark:bg-[#030408]/72 backdrop-blur-lg p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="booking-title"
         >
           <form
             onSubmit={handleConfirmBooking}
-            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-slate-800 p-6 shadow-xl space-y-5"
+            className="relative w-full sm:max-w-[432px] overflow-hidden rounded-t-[32px] sm:rounded-[32px] bg-white/92 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 border border-[#0A131A]/[0.09] dark:border-white/[0.12] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] p-6 shadow-[0_24px_64px_-12px_rgba(10,19,26,0.22)] dark:shadow-[0_32px_80px_-12px_rgba(0,0,0,0.78)] space-y-4"
           >
-            <div className="flex items-start justify-between gap-4">
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(85%_100%_at_50%_0%,rgba(0,112,255,0.11),transparent_78%)] dark:bg-[radial-gradient(85%_100%_at_50%_0%,rgba(28,88,245,0.26),transparent_78%)]"
+              aria-hidden="true"
+            />
+            <div className="relative flex items-start justify-between gap-4">
               <div>
-                <h2 id="booking-title" className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                <h2 id="booking-title" className="font-display text-[17px] font-bold tracking-[-0.02em] text-[#0A131A] dark:text-white">
                   Book 1-on-1 with {bookingExpert.name}
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <p className="text-xs text-[#0A131A]/60 dark:text-white/60 mt-0.5 tabular-nums">
                   {bookingExpert.role} · Rs {perMinuteRate(bookingExpert)}/min
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setBookingExpert(null)}
-                className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[40px] min-w-[40px] rounded-full bg-[#0A131A]/[0.055] dark:bg-white/[0.08] hover:bg-[#0A131A]/[0.1] dark:hover:bg-white/[0.14] flex items-center justify-center text-[#0A131A]/65 dark:text-white/70 active:scale-95 transition-all cursor-pointer"
                 aria-label="Close booking dialog"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="rounded-2xl border border-[#0070FF]/25 bg-[#0070FF]/8 px-4 py-3">
+            <div className="relative rounded-[22px] border border-[#0A131A]/[0.07] dark:border-white/[0.09] bg-[#0A131A]/[0.03] dark:bg-white/[0.045] px-4 py-3.5 space-y-1.5">
               <div className="flex items-baseline justify-between gap-3">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <span className="font-display text-sm font-semibold text-[#0A131A] dark:text-white">
                   Pay as you talk
                 </span>
-                <span className="font-display text-lg font-bold tabular-nums text-[#0070FF] dark:text-[#73EBFF]">
+                <span className="font-display text-sm font-bold tabular-nums text-[#0070FF] dark:text-[#73EBFF]">
                   Rs {perMinuteRate(bookingExpert)}/min
                 </span>
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                No fixed slot is charged. You are billed for every started minute you are in the
-                call, and it stops the moment you leave.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/70 dark:bg-white/[0.04] px-4 py-3">
-              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              <p className="text-xs leading-relaxed text-[#0A131A]/62 dark:text-white/62">
                 Instant session — {bookingExpert.name} has 5 minutes to accept. Billing starts
-                only when you are both in the meeting.
+                only when you are both in the meeting and stops the moment you leave.
               </p>
             </div>
 
-            <div>
-              <label htmlFor="booking-topic" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+            <div className="relative">
+              <label htmlFor="booking-topic" className="block text-xs font-semibold text-[#0A131A]/80 dark:text-white/80 mb-1.5">
                 Session topic
               </label>
               <input
@@ -3725,12 +3722,12 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 value={bookingTopic}
                 onChange={(e) => setBookingTopic(e.target.value)}
                 placeholder="e.g., Idea validation, fundraising feedback, GTM review"
-                className="w-full min-h-[44px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                className="w-full min-h-[46px] px-4 rounded-[20px] border border-[#0A131A]/[0.1] dark:border-white/[0.11] bg-[#0A131A]/[0.03] dark:bg-white/[0.05] text-sm text-[#0A131A] dark:text-white placeholder:text-[#0A131A]/42 dark:placeholder:text-white/38 focus:bg-white dark:focus:bg-[#0E162B] focus:outline-none focus:border-[#0070FF] dark:focus:border-[#73EBFF]/65 focus:ring-4 focus:ring-[#0070FF]/12 dark:focus:ring-[#73EBFF]/12 transition-all"
               />
             </div>
 
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#0A131A]/15 dark:border-white/[0.1] bg-white/70 dark:bg-white/[0.04] px-4 py-3">
-              <span className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+            <div className="relative flex items-center justify-between gap-3 rounded-[20px] border border-[#0A131A]/[0.07] dark:border-white/[0.09] bg-[#0A131A]/[0.03] dark:bg-white/[0.045] px-4 py-3">
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#0A131A]/65 dark:text-white/65">
                 <Wallet className="w-4 h-4" aria-hidden="true" />
                 Wallet balance
               </span>
@@ -3751,7 +3748,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
             {bookingError && (
               <div
                 role="alert"
-                className="flex items-start gap-2.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-3 text-xs font-medium text-rose-700 dark:text-rose-300"
+                className="relative flex items-start gap-2.5 rounded-[18px] border border-rose-500/25 bg-rose-500/[0.08] px-3.5 py-3 text-xs font-medium text-rose-700 dark:text-rose-300"
               >
                 <span className="flex-1 leading-relaxed">{bookingError}</span>
                 <button
@@ -3764,11 +3761,11 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               </div>
             )}
 
-            <div className="pt-1 flex items-center gap-2.5 pb-safe sm:pb-0">
+            <div className="relative pt-1 flex items-center gap-2.5 pb-safe sm:pb-0">
               <button
                 type="button"
                 onClick={() => setBookingExpert(null)}
-                className="min-h-[48px] px-5 rounded-full border border-[#0A131A]/35 dark:border-slate-700 text-sm font-medium text-[#0A131A] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[48px] px-5 rounded-full bg-[#0A131A]/[0.06] dark:bg-white/[0.08] hover:bg-[#0A131A]/[0.11] dark:hover:bg-white/[0.14] text-sm font-semibold text-[#0A131A]/85 dark:text-white/85 active:scale-[0.98] transition-all cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 inline mr-1" aria-hidden="true" />
                 Back
@@ -3776,7 +3773,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
               <button
                 type="submit"
                 disabled={bookingSubmitting}
-                className="flex-1 min-h-[48px] rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                className="flex-1 min-h-[48px] rounded-full bg-lynqq-cta-gradient ring-1 ring-inset ring-white/50 dark:ring-white/30 border border-[#0A131A]/15 dark:border-transparent text-[#0A131A] font-display text-sm font-semibold shadow-[0_8px_24px_rgba(91,140,255,0.25)] hover:brightness-105 active:scale-[0.985] transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
                 {bookingSubmitting ? 'Connecting…' : 'Connect now'}
               </button>
@@ -4439,15 +4436,15 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
 
       {/* Session + message toasts (always mounted, every tab) */}
       {(sessionNotice || messageToast || sessionReminder || mentorFreeToastId) && (
-        <div className="fixed inset-x-4 bottom-24 z-[90] mx-auto flex w-full max-w-md flex-col gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:mx-0 sm:w-80">
+        <div className="fixed inset-x-4 bottom-24 z-[90] mx-auto flex w-full max-w-md flex-col gap-2.5 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:mx-0 sm:w-[340px]">
           {mentorFreeToastId && (
             <div
               role="status"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/50 bg-[#0A131A] px-4 py-3 text-xs font-medium text-white shadow-xl"
+              className="flex items-center justify-between gap-3 rounded-[24px] border border-[#0A131A]/[0.1] dark:border-white/[0.13] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] bg-white/92 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 px-4 py-3 text-xs font-medium text-[#0A131A] dark:text-white shadow-[0_18px_46px_-10px_rgba(10,19,26,0.18)] dark:shadow-[0_22px_54px_-12px_rgba(0,0,0,0.7)]"
             >
-              <span>
+              <span className="leading-snug">
                 {experts.find((e) => e.id === mentorFreeToastId)?.name ?? 'A mentor you follow'} is
-                free now.
+                available now.
               </span>
               <button
                 type="button"
@@ -4457,7 +4454,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   if (expert) setBookingMentor(expert);
                   else setActiveTab('experts');
                 }}
-                className="shrink-0 rounded-full bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                className="shrink-0 rounded-full bg-lynqq-cta-gradient ring-1 ring-inset ring-white/40 border border-[#0A131A]/15 dark:border-transparent px-3.5 py-1.5 font-display text-xs font-semibold text-[#0A131A] hover:brightness-105 active:scale-95 transition-all cursor-pointer"
               >
                 Connect
               </button>
@@ -4465,7 +4462,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 type="button"
                 aria-label="Dismiss"
                 onClick={() => setMentorFreeToastId(null)}
-                className="shrink-0 cursor-pointer opacity-70 hover:opacity-100"
+                className="shrink-0 flex h-7 w-7 items-center justify-center rounded-full text-[#0A131A]/55 dark:text-white/60 hover:bg-[#0A131A]/[0.06] dark:hover:bg-white/[0.1] cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -4474,9 +4471,9 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
           {sessionReminder && (
             <div
               role="status"
-              className="flex items-center justify-between gap-3 rounded-2xl border border-[#0070FF]/50 bg-[#0A131A] px-4 py-3 text-xs font-medium text-white shadow-xl"
+              className="flex items-center justify-between gap-3 rounded-[24px] border border-[#0A131A]/[0.1] dark:border-white/[0.13] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] bg-white/92 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 px-4 py-3 text-xs font-medium text-[#0A131A] dark:text-white shadow-[0_18px_46px_-10px_rgba(10,19,26,0.18)] dark:shadow-[0_22px_54px_-12px_rgba(0,0,0,0.7)]"
             >
-              <span>
+              <span className="leading-snug">
                 {sessionReminder.kind === 'join-window-open'
                   ? sessionReminder.status === 'accepted'
                     ? 'Your session room is open — join now.'
@@ -4487,7 +4484,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleJoinReminderSession(sessionReminder.consultationId)}
-                  className="shrink-0 rounded-full bg-[#0070FF] px-3.5 py-1.5 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                  className="shrink-0 rounded-full bg-lynqq-cta-gradient ring-1 ring-inset ring-white/40 border border-[#0A131A]/15 dark:border-transparent px-3.5 py-1.5 font-display text-xs font-semibold text-[#0A131A] hover:brightness-105 active:scale-95 transition-all cursor-pointer"
                 >
                   Join
                 </button>
@@ -4496,7 +4493,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 type="button"
                 aria-label="Dismiss reminder"
                 onClick={() => setSessionReminder(null)}
-                className="shrink-0 cursor-pointer opacity-70 hover:opacity-100"
+                className="shrink-0 flex h-7 w-7 items-center justify-center rounded-full text-[#0A131A]/55 dark:text-white/60 hover:bg-[#0A131A]/[0.06] dark:hover:bg-white/[0.1] cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -4505,14 +4502,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
           {sessionNotice && (
             <div
               role="alert"
-              className="flex items-start justify-between gap-3 rounded-2xl border border-amber-500/50 bg-[#0A131A] px-4 py-3 text-xs font-medium text-amber-100 shadow-xl"
+              className="flex items-start justify-between gap-3 rounded-[24px] border border-[#0A131A]/[0.1] dark:border-white/[0.13] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] bg-white/92 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 px-4 py-3 text-xs font-medium text-[#0A131A] dark:text-white shadow-[0_18px_46px_-10px_rgba(10,19,26,0.18)] dark:shadow-[0_22px_54px_-12px_rgba(0,0,0,0.7)]"
             >
-              <span>{sessionNotice}</span>
+              <span className="leading-snug">{sessionNotice}</span>
               <button
                 type="button"
                 aria-label="Dismiss"
                 onClick={() => setSessionNotice('')}
-                className="shrink-0 cursor-pointer opacity-70 hover:opacity-100"
+                className="shrink-0 flex h-7 w-7 items-center justify-center rounded-full text-[#0A131A]/55 dark:text-white/60 hover:bg-[#0A131A]/[0.06] dark:hover:bg-white/[0.1] cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -4526,10 +4523,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 setMessageToast(null);
                 openDirectMessage(messageToast.expertId);
               }}
-              className="w-full rounded-2xl border border-[#0070FF]/40 bg-[#0A131A] px-4 py-3 text-left text-xs font-medium text-white shadow-xl cursor-pointer"
+              className="w-full rounded-[24px] border border-[#0A131A]/[0.1] dark:border-white/[0.13] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] bg-white/92 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 px-4 py-3 text-left text-xs font-medium text-[#0A131A] dark:text-white shadow-[0_18px_46px_-10px_rgba(10,19,26,0.18)] dark:shadow-[0_22px_54px_-12px_rgba(0,0,0,0.7)] hover:brightness-[1.02] active:scale-[0.99] transition-all cursor-pointer"
             >
-              <span className="block font-semibold">New message</span>
-              <span className="mt-0.5 block truncate text-white/70">{messageToast.text}</span>
+              <span className="block font-display font-semibold text-[#0070FF] dark:text-[#73EBFF]">New message</span>
+              <span className="mt-0.5 block truncate text-[#0A131A]/70 dark:text-white/70">{messageToast.text}</span>
             </button>
           )}
         </div>
@@ -4539,29 +4536,35 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       {/* Instant Connect waiting loader (mentor has 5 minutes to respond) */}
       {instantWaiting && (
         <div
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-[#030408]/60 dark:bg-[#030408]/72 backdrop-blur-lg p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Waiting for mentor to accept"
         >
-          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-6 text-center shadow-xl">
-            <Loader2 className="mx-auto h-10 w-10 animate-spin text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
-            <h2 className="mt-4 font-display text-lg font-bold text-[#0A131A] dark:text-white">
+          <div className="relative w-full max-w-sm overflow-hidden rounded-[30px] bg-white/92 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 border border-[#0A131A]/[0.09] dark:border-white/[0.12] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] p-6 text-center shadow-[0_24px_64px_-12px_rgba(10,19,26,0.22)] dark:shadow-[0_32px_80px_-12px_rgba(0,0,0,0.78)]">
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(85%_100%_at_50%_0%,rgba(0,112,255,0.11),transparent_78%)] dark:bg-[radial-gradient(85%_100%_at_50%_0%,rgba(28,88,245,0.26),transparent_78%)]"
+              aria-hidden="true"
+            />
+            <span className="relative mx-auto flex h-12 w-12 items-center justify-center rounded-[16px] bg-[#0070FF]/10 dark:bg-[#73EBFF]/12 ring-1 ring-[#0070FF]/20 dark:ring-[#73EBFF]/20">
+              <Loader2 className="h-6 w-6 animate-spin text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
+            </span>
+            <h2 className="relative mt-4 font-display text-lg font-bold tracking-[-0.02em] text-[#0A131A] dark:text-white">
               Waiting for {instantWaiting.mentorName}…
             </h2>
-            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            <p className="relative mt-1.5 text-sm text-[#0A131A]/62 dark:text-white/62">
               Your instant request expires in{' '}
-              <span className="font-semibold tabular-nums text-[#0A131A] dark:text-white">
+              <span className="font-semibold tabular-nums text-[#0070FF] dark:text-[#73EBFF]">
                 {Math.floor(instantSecondsLeft / 60)}:{String(instantSecondsLeft % 60).padStart(2, '0')}
               </span>
             </p>
-            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+            <p className="relative mt-2 text-xs leading-relaxed text-[#0A131A]/52 dark:text-white/50">
               If there is no response within 5 minutes, the request is declined automatically.
             </p>
             <button
               type="button"
               onClick={() => void handleCancelInstantWaiting()}
-              className="mt-5 min-h-[44px] w-full rounded-full border border-rose-500/40 text-rose-600 dark:text-rose-300 text-sm font-semibold hover:bg-rose-500/10 cursor-pointer"
+              className="relative mt-5 min-h-[46px] w-full rounded-full bg-rose-500/10 hover:bg-rose-500/16 border border-rose-500/25 text-rose-600 dark:text-rose-300 font-display text-sm font-semibold active:scale-[0.98] transition-all cursor-pointer"
             >
               Cancel request
             </button>
@@ -4572,37 +4575,41 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       {/* Instant Connect: mentor accepted — we are adding you to the meeting */}
       {instantAccepted && (
         <div
-          className="fixed inset-0 z-[86] flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-[86] flex items-center justify-center bg-[#030408]/60 dark:bg-[#030408]/72 backdrop-blur-lg p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Mentor accepted your request"
         >
-          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-6 text-center shadow-xl">
+          <div className="relative w-full max-w-sm overflow-hidden rounded-[30px] bg-white/92 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 border border-[#0A131A]/[0.09] dark:border-white/[0.12] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] p-6 text-center shadow-[0_24px_64px_-12px_rgba(10,19,26,0.22)] dark:shadow-[0_32px_80px_-12px_rgba(0,0,0,0.78)]">
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(85%_100%_at_50%_0%,rgba(0,112,255,0.11),transparent_78%)] dark:bg-[radial-gradient(85%_100%_at_50%_0%,rgba(28,88,245,0.26),transparent_78%)]"
+              aria-hidden="true"
+            />
             {instantAccepted.error ? (
               <>
-                <h2 className="font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                <h2 className="relative font-display text-lg font-bold tracking-[-0.02em] text-[#0A131A] dark:text-white">
                   Could not join the meeting
                 </h2>
-                <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+                <p className="relative mt-2 text-sm text-[#0A131A]/62 dark:text-white/62">
                   {instantAccepted.error}
                 </p>
                 <button
                   type="button"
                   onClick={() => setInstantAccepted(null)}
-                  className="mt-5 min-h-[44px] w-full rounded-full bg-[#0070FF] text-white text-sm font-semibold hover:bg-[#005fd6] cursor-pointer"
+                  className="relative mt-5 min-h-[46px] w-full rounded-full bg-lynqq-cta-gradient ring-1 ring-inset ring-white/45 border border-[#0A131A]/15 dark:border-transparent text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer"
                 >
                   Close
                 </button>
               </>
             ) : (
               <>
-                <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15">
-                  <Check className="h-6 w-6 text-emerald-500" aria-hidden="true" />
+                <span className="relative mx-auto flex h-12 w-12 items-center justify-center rounded-[16px] bg-lynqq-cta-gradient ring-1 ring-white/30 shadow-[0_8px_22px_rgba(91,140,255,0.26)]">
+                  <Check className="h-6 w-6 text-[#0A131A]" aria-hidden="true" />
                 </span>
-                <h2 className="mt-4 font-display text-lg font-bold text-[#0A131A] dark:text-white">
+                <h2 className="relative mt-4 font-display text-lg font-bold tracking-[-0.02em] text-[#0A131A] dark:text-white">
                   {instantAccepted.mentorName} accepted your request
                 </h2>
-                <p className="mt-2 flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-slate-400">
+                <p className="relative mt-2 flex items-center justify-center gap-2 text-sm text-[#0A131A]/62 dark:text-white/62">
                   <Loader2 className="h-4 w-4 animate-spin text-[#0070FF] dark:text-[#73EBFF]" aria-hidden="true" />
                   We are adding you to the meeting…
                 </p>
@@ -4615,29 +4622,29 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       {/* Instant Connect: mentor declined/expired — stays until dismissed */}
       {instantDeclined && (
         <div
-          className="fixed inset-0 z-[86] flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-[86] flex items-center justify-center bg-[#030408]/60 dark:bg-[#030408]/72 backdrop-blur-lg p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Request declined"
         >
-          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#0B1020] border border-[#0A131A]/20 dark:border-white/10 p-6 text-center shadow-xl">
-            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/15">
-              <X className="h-6 w-6 text-rose-500" aria-hidden="true" />
+          <div className="relative w-full max-w-sm overflow-hidden rounded-[30px] bg-white/92 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 border border-[#0A131A]/[0.09] dark:border-white/[0.12] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] p-6 text-center shadow-[0_24px_64px_-12px_rgba(10,19,26,0.22)] dark:shadow-[0_32px_80px_-12px_rgba(0,0,0,0.78)]">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-[16px] bg-rose-500/12 ring-1 ring-rose-500/20">
+              <X className="h-6 w-6 text-rose-500 dark:text-rose-400" aria-hidden="true" />
             </span>
-            <h2 className="mt-4 font-display text-lg font-bold text-[#0A131A] dark:text-white">
+            <h2 className="mt-4 font-display text-lg font-bold tracking-[-0.02em] text-[#0A131A] dark:text-white">
               {instantDeclined.message.includes('expired')
                 ? 'Request expired'
                 : instantDeclined.message.includes('cancelled')
                   ? 'Request cancelled'
                   : 'Request declined'}
             </h2>
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-2 text-sm text-[#0A131A]/62 dark:text-white/62">
               {instantDeclined.message}
             </p>
             <button
               type="button"
               onClick={() => setInstantDeclined(null)}
-              className="mt-5 min-h-[44px] w-full rounded-full bg-[#0070FF] text-white text-sm font-semibold hover:bg-[#005fd6] cursor-pointer"
+              className="mt-5 min-h-[46px] w-full rounded-full bg-lynqq-cta-gradient ring-1 ring-inset ring-white/45 border border-[#0A131A]/15 dark:border-transparent text-[#0A131A] font-display text-sm font-semibold hover:brightness-105 active:scale-[0.985] transition-all cursor-pointer"
             >
               Close
             </button>
@@ -4648,7 +4655,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       {/* Compulsory feedback for a completed session opened from the list */}
       {feedbackSession && (
         <div
-          className="fixed inset-0 z-[86] flex items-center justify-center bg-black/70 p-4"
+          className="fixed inset-0 z-[86] flex items-center justify-center bg-[#030408]/60 dark:bg-[#030408]/72 backdrop-blur-lg p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Rate your session"

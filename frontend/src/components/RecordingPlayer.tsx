@@ -73,29 +73,36 @@ export function RecordingPlayer({
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-black/85 p-4"
+      className="fixed inset-0 z-[85] flex items-center justify-center bg-[#030408]/82 backdrop-blur-xl p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Session recording"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl space-y-3"
+        className="relative w-full max-w-3xl overflow-hidden rounded-[30px] border border-white/[0.12] ring-1 ring-inset ring-white/[0.08] bg-[#0A1122]/90 backdrop-blur-2xl backdrop-saturate-150 p-4 sm:p-5 shadow-[0_32px_80px_-12px_rgba(0,0,0,0.82)] space-y-3.5"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between text-white">
-          <p className="text-sm font-semibold">Private session recording</p>
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[radial-gradient(85%_100%_at_50%_0%,rgba(28,88,245,0.22),transparent_78%)]"
+          aria-hidden="true"
+        />
+
+        <div className="relative flex items-center justify-between gap-3 px-1 text-white">
+          <p className="font-display text-sm font-bold tracking-[-0.015em]">
+            Private session recording
+          </p>
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-white/10 hover:bg-white/20 cursor-pointer"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 transition-all cursor-pointer"
             aria-label="Close recording"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-black select-none">
+        <div className="relative overflow-hidden rounded-[22px] border border-white/[0.1] bg-black select-none">
           <video
             key={src}
             src={src}
@@ -126,21 +133,21 @@ export function RecordingPlayer({
             ))}
           </div>
           {!ready && !failed && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/60 text-white">
-              <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" />
-              <span className="ml-2 text-sm">Loading recording…</span>
+            <div className="absolute inset-0 flex items-center justify-center bg-[#030408]/70 backdrop-blur-sm text-white">
+              <Loader2 className="h-7 w-7 animate-spin text-[#73EBFF]" aria-hidden="true" />
+              <span className="ml-2.5 text-sm font-medium">Loading recording…</span>
             </div>
           )}
           {failed && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/70 px-6 text-center text-sm text-rose-200">
+            <div className="absolute inset-0 flex items-center justify-center bg-[#030408]/80 px-6 text-center text-sm text-rose-200">
               This recording could not be loaded. Please close and try again in a moment.
             </div>
           )}
         </div>
 
-        <p className="text-center text-[11px] text-white/50">
-          Watermarked for {userEmail ?? 'your account'} · This recording is private to the session
-          participants. Downloading or redistributing it is not permitted.
+        <p className="relative text-center text-[11px] text-white/50">
+          Watermarked for {userEmail ?? 'your account'} · Private to session participants ·
+          Downloading or redistributing is not permitted
         </p>
       </div>
     </div>

@@ -728,8 +728,8 @@ export function MeetingRoom({
     <div
       className={
         compact
-          ? 'relative h-full w-full overflow-hidden rounded-2xl border border-white/[0.18] bg-[#070B16] shadow-[0_14px_36px_rgba(0,0,0,0.62)]'
-          : 'relative h-full w-full overflow-hidden rounded-3xl border border-white/[0.1] bg-[#070B16]'
+          ? 'relative h-full w-full overflow-hidden rounded-[22px] border border-white/[0.18] ring-1 ring-inset ring-white/[0.1] bg-[#070B16] shadow-[0_18px_44px_rgba(0,0,0,0.68)]'
+          : 'relative h-full w-full overflow-hidden rounded-[28px] border border-white/[0.11] ring-1 ring-inset ring-white/[0.06] bg-[#070B16] shadow-[0_18px_48px_rgba(0,0,0,0.45)]'
       }
     >
       <video
@@ -742,11 +742,11 @@ export function MeetingRoom({
         }`}
       />
       {cameraOff && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[radial-gradient(circle_at_50%_30%,rgba(22,72,216,0.28),rgba(7,11,22,0.98)_72%)] px-4 text-center">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[radial-gradient(circle_at_50%_28%,rgba(28,88,245,0.28),rgba(7,11,22,0.98)_72%)] px-4 text-center">
           <span
             className={`${
-              compact ? 'h-10 w-10 text-xs' : 'h-16 w-16 text-lg'
-            } flex items-center justify-center rounded-full bg-lynqq-cta-gradient font-display font-bold text-[#0A131A] shadow-[0_8px_24px_rgba(115,235,255,0.22)]`}
+              compact ? 'h-10 w-10 text-xs rounded-[14px]' : 'h-16 w-16 text-lg rounded-[22px]'
+            } flex items-center justify-center bg-lynqq-cta-gradient ring-1 ring-white/25 font-display font-bold text-[#0A131A] shadow-[0_10px_28px_rgba(115,235,255,0.22)]`}
             aria-hidden="true"
           >
             {initialsFor(userName)}
@@ -757,23 +757,24 @@ export function MeetingRoom({
 
       {/* Subtle bottom legibility scrim */}
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#030408]/80 via-[#030408]/25 to-transparent"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#030408]/75 via-[#030408]/20 to-transparent"
         aria-hidden="true"
       />
       <div
         className={`absolute ${
-          compact ? 'bottom-2 left-2.5 right-2.5' : 'bottom-3.5 left-4 right-4'
+          compact ? 'bottom-2.5 left-2.5 right-2.5' : 'bottom-3.5 left-3.5 right-3.5'
         } flex items-center justify-between gap-2`}
       >
-        <span className="truncate text-xs font-medium text-white/95 drop-shadow-xs">
-          {userName} <span className="text-white/60">(You)</span>
+        <span className="inline-flex max-w-[85%] items-center gap-1 truncate rounded-full border border-white/[0.1] bg-[#050914]/55 px-2.5 py-1 text-xs font-medium text-white/95 backdrop-blur-md">
+          <span className="truncate">{userName}</span>
+          <span className="shrink-0 text-white/55">(You)</span>
         </span>
         {muted && (
           <span
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500/85 text-white"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-rose-300/30 bg-[#FF3B30]/90 text-white backdrop-blur-md shadow-sm"
             aria-label="Microphone muted"
           >
-            <MicOff className="h-3 w-3" aria-hidden="true" />
+            <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
         )}
       </div>
@@ -787,18 +788,18 @@ export function MeetingRoom({
         key={peer.socketId}
         className={
           compact
-            ? 'relative h-full w-full overflow-hidden rounded-2xl border border-white/[0.18] bg-[#070B16] shadow-[0_14px_36px_rgba(0,0,0,0.62)]'
-            : 'relative h-full w-full overflow-hidden rounded-3xl border border-white/[0.1] bg-[#070B16]'
+            ? 'relative h-full w-full overflow-hidden rounded-[22px] border border-white/[0.18] ring-1 ring-inset ring-white/[0.1] bg-[#070B16] shadow-[0_18px_44px_rgba(0,0,0,0.68)]'
+            : 'relative h-full w-full overflow-hidden rounded-[28px] border border-white/[0.11] ring-1 ring-inset ring-white/[0.06] bg-[#070B16] shadow-[0_18px_48px_rgba(0,0,0,0.45)]'
         }
       >
         {stream ? (
           <RemoteVideo stream={stream} />
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(circle_at_50%_30%,rgba(22,72,216,0.26),rgba(7,11,22,0.98)_72%)] px-4 text-center">
+          <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(circle_at_50%_28%,rgba(28,88,245,0.28),rgba(7,11,22,0.98)_72%)] px-4 text-center">
             <span
               className={`${
-                compact ? 'h-10 w-10 text-xs' : 'h-16 w-16 text-lg'
-              } flex items-center justify-center rounded-full bg-lynqq-cta-gradient font-display font-bold text-[#0A131A]`}
+                compact ? 'h-10 w-10 text-xs rounded-[14px]' : 'h-16 w-16 text-lg rounded-[22px]'
+              } flex items-center justify-center bg-lynqq-cta-gradient ring-1 ring-white/25 font-display font-bold text-[#0A131A] shadow-[0_10px_28px_rgba(115,235,255,0.22)]`}
               aria-hidden="true"
             >
               {initialsFor(peer.name)}
@@ -813,18 +814,18 @@ export function MeetingRoom({
         )}
 
         <div
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#030408]/80 via-[#030408]/25 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#030408]/75 via-[#030408]/20 to-transparent"
           aria-hidden="true"
         />
         <div
           className={`absolute ${
-            compact ? 'bottom-2 left-2.5 right-2.5' : 'bottom-4 left-4 right-4'
+            compact ? 'bottom-2.5 left-2.5 right-2.5' : 'bottom-3.5 left-3.5 right-3.5'
           } flex items-center gap-2`}
         >
           <span
-            className={`truncate font-display ${
-              compact ? 'text-xs' : 'text-xs sm:text-sm'
-            } font-semibold text-white drop-shadow-xs`}
+            className={`truncate rounded-full border border-white/[0.1] bg-[#050914]/55 px-3 py-1 font-display backdrop-blur-md ${
+              compact ? 'text-xs' : 'text-xs sm:text-[13px]'
+            } font-semibold text-white`}
           >
             {peer.name}
           </span>
@@ -838,21 +839,25 @@ export function MeetingRoom({
       className="fixed inset-0 z-[80] flex flex-col bg-[#030408] text-white"
       style={{
         backgroundImage:
-          'radial-gradient(75% 38% at 50% 0%, rgba(22, 72, 216, 0.24) 0%, rgba(7, 15, 42, 0.12) 42%, rgba(3, 4, 8, 0) 76%)',
+          'radial-gradient(80% 42% at 50% 0%, rgba(22, 72, 216, 0.28) 0%, rgba(7, 19, 62, 0.14) 44%, rgba(3, 4, 8, 0) 78%)',
       }}
       onContextMenu={(event) => event.preventDefault()}
     >
       {/* Privacy Blackout Overlay */}
       {blackout && (
-        <div className="absolute inset-0 z-[90] flex items-center justify-center bg-[#030408]/98 px-6 text-center backdrop-blur-xl">
-          <div className="w-full max-w-sm rounded-3xl border border-white/[0.12] bg-[#0A1020]/95 p-7 shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
-            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#73EBFF]/12 text-[#73EBFF]">
+        <div className="absolute inset-0 z-[90] flex items-center justify-center bg-[#030408]/95 px-6 text-center backdrop-blur-2xl">
+          <div className="relative w-full max-w-sm overflow-hidden rounded-[32px] border border-white/[0.12] ring-1 ring-inset ring-white/[0.08] bg-[#0A1122]/90 p-7 backdrop-blur-2xl shadow-[0_32px_80px_-12px_rgba(0,0,0,0.82)]">
+            <div
+              className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(85%_100%_at_50%_0%,rgba(28,88,245,0.28),transparent_78%)]"
+              aria-hidden="true"
+            />
+            <span className="relative mx-auto flex h-12 w-12 items-center justify-center rounded-[16px] bg-[#73EBFF]/12 ring-1 ring-[#73EBFF]/25 text-[#73EBFF]">
               <ShieldCheck className="h-6 w-6" aria-hidden="true" />
             </span>
-            <p className="mt-4 font-display text-lg font-bold tracking-[-0.02em] text-white">
+            <p className="relative mt-4 font-display text-lg font-bold tracking-[-0.02em] text-white">
               Session hidden
             </p>
-            <p className="mt-1.5 text-sm leading-relaxed text-white/60">
+            <p className="relative mt-1.5 text-sm leading-relaxed text-white/60">
               This private consultation is watermarked and monitored. Return to this tab to
               continue.
             </p>
@@ -862,11 +867,11 @@ export function MeetingRoom({
 
       {/* Session Ended Overlay */}
       {status === 'ended' && (
-        <div className="absolute inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-[#030408]/95 px-5 py-8 backdrop-blur-xl">
+        <div className="absolute inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-[#030408]/92 px-5 py-8 backdrop-blur-2xl">
           <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            initial={{ opacity: 0, y: 14, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="flex w-full max-w-md flex-col items-center gap-4 text-center"
           >
             <div className="space-y-1.5">
@@ -886,9 +891,13 @@ export function MeetingRoom({
             </div>
 
             {isMentor ? (
-              <div className="w-full rounded-3xl border border-white/[0.12] bg-[#0A1020]/95 p-5 sm:p-6 text-left shadow-[0_24px_60px_rgba(0,0,0,0.65)] space-y-5">
+              <div className="relative w-full overflow-hidden rounded-[30px] border border-white/[0.12] ring-1 ring-inset ring-white/[0.08] bg-[#0A1122]/90 backdrop-blur-2xl p-5 sm:p-6 text-left shadow-[0_28px_72px_-12px_rgba(0,0,0,0.75)] space-y-5">
+                <div
+                  className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(85%_100%_at_50%_0%,rgba(28,88,245,0.24),transparent_78%)]"
+                  aria-hidden="true"
+                />
                 {/* Mentor Earnings Readout */}
-                <div className="text-center pb-4 border-b border-white/[0.08]">
+                <div className="relative text-center pb-4 border-b border-white/[0.08]">
                   <p className="text-xs font-medium text-white/55">Session earnings</p>
                   <p className="mt-1 font-display text-4xl font-bold tracking-[-0.03em] tabular-nums text-[#73EBFF]">
                     Rs {billing.charge.toFixed(2)}
@@ -946,7 +955,7 @@ export function MeetingRoom({
                   );
 
                   return (
-                    <div>
+                    <div className="relative">
                       <div className="space-y-2.5">
                         <Step
                           done={uploaded}
@@ -1014,6 +1023,7 @@ export function MeetingRoom({
               <SessionFeedbackForm
                 consultationId={initialConsultation.id}
                 mentorName={consultation.mentor.name}
+                surface="dark"
                 onSubmitted={() => {
                   setFeedbackDone(true);
                   void getConsultation(initialConsultation.id)
@@ -1043,7 +1053,7 @@ export function MeetingRoom({
                 onClick={onClose}
                 disabled={!isMentor && !feedbackDone}
                 title={!isMentor && !feedbackDone ? 'Please submit your feedback first' : undefined}
-                className="inline-flex min-h-[46px] items-center justify-center rounded-full bg-lynqq-cta-gradient px-8 font-display text-sm font-semibold text-[#0A131A] shadow-[0_6px_24px_rgba(115,235,255,0.22)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-lynqq-cta-gradient ring-1 ring-inset ring-white/35 px-9 font-display text-sm font-semibold text-[#0A131A] shadow-[0_8px_26px_rgba(115,235,255,0.22)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Done
               </button>
@@ -1053,7 +1063,7 @@ export function MeetingRoom({
       )}
 
       {/* Studio Top Bar */}
-      <header className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#060A16]/80 px-4 sm:px-6 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 backdrop-blur-xl shrink-0">
+      <header className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#060B18]/72 px-4 sm:px-6 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 backdrop-blur-2xl backdrop-saturate-150 shrink-0">
         <div className="flex min-w-0 items-center gap-3.5">
           <LynqqLogo className="hidden h-4 w-auto shrink-0 text-white/90 sm:block" />
           <span className="hidden h-5 w-px bg-white/[0.12] sm:block" aria-hidden="true" />
@@ -1107,10 +1117,10 @@ export function MeetingRoom({
             type="button"
             onClick={() => setShowNotes((current) => !current)}
             aria-pressed={showNotes}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold backdrop-blur-md transition-all active:scale-95 cursor-pointer whitespace-nowrap ${
               showNotes
-                ? 'border-[#73EBFF]/45 bg-[#73EBFF]/14 text-[#73EBFF]'
-                : 'border-white/[0.14] bg-white/[0.04] text-white/80 hover:bg-white/[0.09] hover:text-white'
+                ? 'border-[#73EBFF]/40 bg-[#73EBFF]/14 text-[#73EBFF]'
+                : 'border-white/[0.12] bg-white/[0.06] text-white/85 hover:bg-white/[0.12] hover:text-white'
             }`}
           >
             <NotebookPen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -1135,9 +1145,9 @@ export function MeetingRoom({
               {renderLocalPreview(false)}
 
               <div className="pointer-events-none absolute inset-x-4 top-4 sm:top-6 flex justify-center">
-                <div className="pointer-events-auto inline-flex max-w-md items-center gap-3 rounded-2xl border border-white/[0.14] bg-[#0A1020]/88 px-4 py-3 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
+                <div className="pointer-events-auto inline-flex max-w-md items-center gap-3 rounded-[24px] border border-white/[0.13] ring-1 ring-inset ring-white/[0.07] bg-[#0A1122]/82 px-4 py-3 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_18px_44px_rgba(0,0,0,0.58)]">
                   <span
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-lynqq-cta-gradient font-display text-xs font-bold text-[#0A131A]"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-lynqq-cta-gradient ring-1 ring-white/25 font-display text-xs font-bold text-[#0A131A]"
                     aria-hidden="true"
                   >
                     {initialsFor(counterpartName)}
@@ -1171,14 +1181,14 @@ export function MeetingRoom({
                 onClick={() => setSpotlightSelf((prev) => !prev)}
                 title="Swap main video"
                 aria-label="Swap main video and self-view"
-                className="absolute bottom-3.5 right-3.5 z-10 w-32 sm:w-48 lg:w-52 aspect-[4/3] rounded-2xl text-left transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#73EBFF]"
+                className="absolute bottom-3.5 right-3.5 z-10 w-32 sm:w-48 lg:w-52 aspect-[4/3] rounded-[22px] text-left transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#73EBFF]"
               >
                 {spotlightSelf ? renderRemoteTile(primaryPeer, true) : renderLocalPreview(true)}
               </button>
             </div>
           ) : (
             /* Side-by-side Split Grid (or 3+ participants) */
-            <div className="grid h-full w-full gap-3 sm:grid-cols-2">
+            <div className="grid h-full w-full gap-3.5 sm:grid-cols-2">
               {primaryPeer && renderRemoteTile(primaryPeer, false)}
               {extraPeers.map((peer) => renderRemoteTile(peer, false))}
               {renderLocalPreview(false)}
@@ -1186,7 +1196,7 @@ export function MeetingRoom({
           )}
 
           {/* Discreet deterrence watermark */}
-          <div className="pointer-events-none absolute top-3.5 left-4 z-10">
+          <div className="pointer-events-none absolute top-4 left-4 z-10">
             <span className="text-[10px] font-medium tracking-[0.14em] text-white/25 tabular-nums select-none">
               LYNQQ · {userId.slice(-6)} · {clock}
             </span>
@@ -1195,7 +1205,7 @@ export function MeetingRoom({
           {error && (
             <div
               role="alert"
-              className="absolute inset-x-4 bottom-4 z-20 mx-auto max-w-md rounded-2xl border border-rose-500/35 bg-[#1B0B14]/92 px-4 py-3 text-xs font-medium text-rose-100 backdrop-blur-md shadow-xl"
+              className="absolute inset-x-4 bottom-4 z-20 mx-auto max-w-md rounded-[22px] border border-rose-500/35 bg-[#1B0B14]/90 px-4 py-3 text-xs font-medium text-rose-100 backdrop-blur-xl shadow-xl"
             >
               {error}
             </div>
@@ -1209,11 +1219,15 @@ export function MeetingRoom({
               initial={{ opacity: 0, x: 16 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 16 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
               aria-label="Live session notes"
-              className="absolute inset-x-3 bottom-3 z-20 flex max-h-[52%] flex-col overflow-hidden rounded-3xl border border-white/[0.12] bg-[#0A1020]/95 shadow-[0_20px_54px_rgba(0,0,0,0.68)] backdrop-blur-xl lg:static lg:inset-auto lg:max-h-none lg:w-[340px] lg:shrink-0 lg:shadow-none"
+              className="absolute inset-x-3 bottom-3 z-20 flex max-h-[52%] flex-col overflow-hidden rounded-[28px] border border-white/[0.11] ring-1 ring-inset ring-white/[0.07] bg-[#0A1122]/84 shadow-[0_24px_60px_rgba(0,0,0,0.72)] backdrop-blur-2xl backdrop-saturate-150 lg:relative lg:inset-auto lg:max-h-none lg:w-[336px] lg:shrink-0 lg:shadow-[0_18px_44px_rgba(0,0,0,0.42)]"
             >
-              <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[radial-gradient(85%_100%_at_50%_0%,rgba(28,88,245,0.22),transparent_78%)]"
+                aria-hidden="true"
+              />
+              <div className="relative flex items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <p className="truncate font-display text-sm font-bold tracking-[-0.015em] text-white">
@@ -1239,28 +1253,28 @@ export function MeetingRoom({
                   type="button"
                   onClick={() => setShowNotes(false)}
                   aria-label="Hide session notes"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.07] text-white/65 transition-all hover:bg-white/[0.14] hover:text-white active:scale-95 cursor-pointer"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
               </div>
 
               {/* Compact Session Context Strip */}
-              <div className="border-b border-white/[0.07] bg-white/[0.02] px-5 py-3 text-xs">
+              <div className="relative border-b border-white/[0.07] bg-white/[0.025] px-5 py-3 text-xs">
                 <p className="font-medium text-white/90 truncate">{consultation.topic}</p>
                 <p className="mt-0.5 text-[11px] text-white/50 tabular-nums">
                   With {counterpartName} · Rs {billing.ratePerMinute}/min
                 </p>
               </div>
 
-              <div className="flex-1 overflow-y-auto px-5 py-4">
+              <div className="relative flex-1 overflow-y-auto px-5 py-4">
                 {agentNotes.length === 0 ? (
                   <div className="flex h-full min-h-[160px] flex-col items-center justify-center text-center px-2">
                     <span
-                      className="flex h-10 w-10 items-center justify-center rounded-full bg-[#73EBFF]/10 text-[#73EBFF]"
+                      className="flex h-11 w-11 items-center justify-center rounded-[15px] bg-[#73EBFF]/12 ring-1 ring-[#73EBFF]/20 text-[#73EBFF]"
                       aria-hidden="true"
                     >
-                      <NotebookPen className="h-4 w-4" />
+                      <NotebookPen className="h-4.5 w-4.5" />
                     </span>
                     <p className="mt-3 font-display text-xs font-semibold text-white/85">
                       {agentEffective
@@ -1281,7 +1295,7 @@ export function MeetingRoom({
                             : 'Takeaways stream here automatically once the call starts.'}
                     </p>
                     {!agentEffective && recordingState === 'failed' && recordingError && (
-                      <p className="mt-3 w-full break-words rounded-xl border border-rose-400/20 bg-rose-400/[0.06] px-3 py-2 text-left font-mono text-[10px] leading-relaxed text-rose-200/80">
+                      <p className="mt-3 w-full break-words rounded-[16px] border border-rose-400/20 bg-rose-400/[0.06] px-3 py-2 text-left font-mono text-[10px] leading-relaxed text-rose-200/80">
                         {recordingError.slice(0, 300)}
                       </p>
                     )}
@@ -1307,7 +1321,7 @@ export function MeetingRoom({
                 <div ref={notesEndRef} />
               </div>
 
-              <div className="border-t border-white/[0.08] px-5 py-3">
+              <div className="relative border-t border-white/[0.08] px-5 py-3">
                 <p className="text-[11px] leading-relaxed text-white/45">
                   Shared with both participants and saved with your transcript after the call.
                 </p>
@@ -1324,15 +1338,15 @@ export function MeetingRoom({
           {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
         </p>
 
-        <div className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-white/[0.12] bg-[#0A1020]/90 p-1.5 sm:p-2 backdrop-blur-xl shadow-[0_16px_44px_rgba(0,0,0,0.6)]">
+        <div className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-white/[0.13] ring-1 ring-inset ring-white/[0.08] bg-[#0A1122]/82 p-1.5 sm:p-2 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_20px_54px_rgba(0,0,0,0.68)]">
           <button
             type="button"
             onClick={toggleMute}
             aria-pressed={muted}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border px-3.5 sm:px-4 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer whitespace-nowrap ${
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border px-3.5 sm:px-4 text-xs font-semibold transition-all active:scale-[0.96] cursor-pointer whitespace-nowrap ${
               muted
-                ? 'border-rose-400/40 bg-rose-500/20 text-rose-100 hover:bg-rose-500/28'
-                : 'border-white/[0.1] bg-white/[0.06] text-white hover:bg-white/[0.12]'
+                ? 'border-rose-400/40 bg-rose-500/22 text-rose-100 hover:bg-rose-500/30'
+                : 'border-white/[0.1] bg-white/[0.07] text-white hover:bg-white/[0.13]'
             }`}
           >
             {muted ? (
@@ -1347,10 +1361,10 @@ export function MeetingRoom({
             type="button"
             onClick={toggleCamera}
             aria-pressed={cameraOff}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border px-3.5 sm:px-4 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer whitespace-nowrap ${
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border px-3.5 sm:px-4 text-xs font-semibold transition-all active:scale-[0.96] cursor-pointer whitespace-nowrap ${
               cameraOff
-                ? 'border-rose-400/40 bg-rose-500/20 text-rose-100 hover:bg-rose-500/28'
-                : 'border-white/[0.1] bg-white/[0.06] text-white hover:bg-white/[0.12]'
+                ? 'border-rose-400/40 bg-rose-500/22 text-rose-100 hover:bg-rose-500/30'
+                : 'border-white/[0.1] bg-white/[0.07] text-white hover:bg-white/[0.13]'
             }`}
           >
             {cameraOff ? (
@@ -1375,7 +1389,7 @@ export function MeetingRoom({
               title={
                 stageLayout === 'spotlight' ? 'Side-by-side view' : 'Spotlight view'
               }
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.06] px-3 sm:px-4 text-xs font-semibold text-white transition-all hover:bg-white/[0.12] active:scale-[0.97] cursor-pointer whitespace-nowrap"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.07] px-3 sm:px-4 text-xs font-semibold text-white transition-all hover:bg-white/[0.13] active:scale-[0.96] cursor-pointer whitespace-nowrap"
             >
               {stageLayout === 'spotlight' ? (
                 <Columns2 className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1393,7 +1407,7 @@ export function MeetingRoom({
           <button
             type="button"
             onClick={() => void handleLeave()}
-            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-rose-500 px-5 font-display text-xs sm:text-sm font-semibold text-white shadow-[0_6px_20px_rgba(244,63,94,0.32)] transition-all hover:bg-rose-600 active:scale-[0.97] cursor-pointer whitespace-nowrap"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#FF3B30] px-5 font-display text-xs sm:text-sm font-semibold text-white shadow-[0_6px_22px_rgba(255,59,48,0.34)] transition-all hover:bg-[#E5342A] active:scale-[0.96] cursor-pointer whitespace-nowrap"
           >
             <PhoneOff className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{isMentor ? 'End session' : 'Leave'}</span>

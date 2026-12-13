@@ -124,7 +124,7 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
 
   return (
     <div
-      className="fixed inset-x-3 top-[calc(1rem+env(safe-area-inset-top,0px))] z-[70] space-y-3 sm:inset-x-auto sm:right-6 sm:top-20 sm:w-full sm:max-w-[360px]"
+      className="fixed inset-x-3 top-[calc(0.85rem+env(safe-area-inset-top,0px))] z-[70] space-y-3 sm:inset-x-auto sm:right-6 sm:top-20 sm:w-full sm:max-w-[356px]"
       role="region"
       aria-label="Instant consultation requests"
     >
@@ -140,12 +140,18 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
           return (
             <motion.article
               key={notification.requestId}
-              initial={{ opacity: 0, y: -10, scale: 0.98 }}
+              initial={{ opacity: 0, y: -12, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.98 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="relative w-full overflow-hidden rounded-3xl border border-[#0A131A]/20 dark:border-white/[0.14] bg-white/95 dark:bg-[#0A1020]/94 backdrop-blur-xl p-4 sm:p-5 shadow-[0_16px_42px_rgba(10,19,26,0.14)] dark:shadow-[0_22px_52px_rgba(0,0,0,0.62)]"
+              exit={{ opacity: 0, y: -10, scale: 0.97 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="relative w-full overflow-hidden rounded-[28px] border border-[#0A131A]/[0.1] dark:border-white/[0.13] ring-1 ring-inset ring-white/80 dark:ring-white/[0.08] bg-white/90 dark:bg-[#0A1122]/88 backdrop-blur-2xl backdrop-saturate-150 p-4 sm:p-5 shadow-[0_20px_54px_-10px_rgba(10,19,26,0.18)] dark:shadow-[0_24px_64px_-12px_rgba(0,0,0,0.72)]"
             >
+              {/* Subtle LYNQQ ambient top halo */}
+              <div
+                className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[radial-gradient(85%_100%_at_50%_0%,rgba(0,112,255,0.1),transparent_78%)] dark:bg-[radial-gradient(85%_100%_at_50%_0%,rgba(28,88,245,0.24),transparent_78%)]"
+                aria-hidden="true"
+              />
+
               {/* Subtle top countdown progress hairline */}
               <div
                 className="absolute inset-x-0 top-0 h-[2.5px] bg-[#0A131A]/[0.06] dark:bg-white/[0.06]"
@@ -158,17 +164,17 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
               </div>
 
               {/* Clean unboxed metadata header */}
-              <div className="flex items-center justify-between gap-3 text-xs">
+              <div className="relative flex items-center justify-between gap-3 text-xs">
                 <span className="font-semibold text-[#0070FF] dark:text-[#73EBFF]">
                   Instant consultation
                 </span>
                 <span
                   className={`font-semibold tabular-nums whitespace-nowrap shrink-0 ${
                     isExpired
-                      ? 'text-slate-400 dark:text-slate-500'
+                      ? 'text-[#0A131A]/40 dark:text-white/40'
                       : isLowTime
                         ? 'text-amber-600 dark:text-amber-300'
-                        : 'text-[#0A131A]/65 dark:text-white/65'
+                        : 'text-[#0A131A]/60 dark:text-white/60'
                   }`}
                 >
                   {isExpired ? 'Expired' : `${formatCountdown(remaining)} left`}
@@ -176,9 +182,9 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
               </div>
 
               {/* Caller identity */}
-              <div className="mt-3.5 flex items-center gap-3">
+              <div className="relative mt-3.5 flex items-center gap-3">
                 <span
-                  className="w-11 h-11 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/15 dark:border-transparent text-[#0A131A] font-display text-sm font-bold flex items-center justify-center shrink-0"
+                  className="w-11 h-11 rounded-[15px] bg-lynqq-cta-gradient ring-1 ring-[#0A131A]/10 dark:ring-white/15 shadow-[0_6px_16px_rgba(91,140,255,0.22)] text-[#0A131A] font-display text-sm font-bold flex items-center justify-center shrink-0"
                   aria-hidden="true"
                 >
                   {initialsFor(notification.from.name)}
@@ -187,7 +193,7 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
                   <h3 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[#0A131A] dark:text-white truncate">
                     {notification.from.name}
                   </h3>
-                  <p className="mt-0.5 text-xs text-[#0A131A]/65 dark:text-white/65 truncate">
+                  <p className="mt-0.5 text-xs text-[#0A131A]/60 dark:text-white/60 truncate">
                     Wants to start a 1-on-1 video session
                   </p>
                 </div>
@@ -196,19 +202,19 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
               {requestError && (
                 <p
                   role="alert"
-                  className="mt-3 text-xs font-medium text-rose-600 dark:text-rose-300"
+                  className="relative mt-3 text-xs font-medium text-rose-600 dark:text-rose-300"
                 >
                   {requestError}
                 </p>
               )}
 
               {/* Actions */}
-              <div className="mt-4 flex items-center gap-2.5">
+              <div className="relative mt-4 flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => handleAccept(notification)}
                   disabled={isExpired || Boolean(busyAction)}
-                  className="flex-1 min-h-[44px] px-4 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] font-display text-xs sm:text-sm font-semibold shadow-[0_6px_20px_rgba(115,235,255,0.22)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                  className="flex-1 min-h-[44px] px-4 rounded-full bg-lynqq-cta-gradient ring-1 ring-inset ring-white/50 dark:ring-white/30 border border-[#0A131A]/15 dark:border-transparent text-[#0A131A] font-display text-xs sm:text-sm font-semibold shadow-[0_6px_20px_rgba(91,140,255,0.24)] dark:shadow-[0_6px_22px_rgba(115,235,255,0.2)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
                 >
                   <Video className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>{busyAction === 'accept' ? 'Joining…' : 'Accept'}</span>
@@ -217,7 +223,7 @@ export function InstantConnectNotifications({ onJoinCall }: InstantConnectNotifi
                   type="button"
                   onClick={() => handleDecline(notification)}
                   disabled={Boolean(busyAction)}
-                  className="min-h-[44px] px-5 rounded-full border border-[#0A131A]/20 dark:border-white/[0.14] bg-transparent hover:bg-[#0A131A]/[0.05] dark:hover:bg-white/[0.08] text-[#0A131A]/80 dark:text-white/80 font-display text-xs sm:text-sm font-semibold active:scale-[0.98] transition-all cursor-pointer inline-flex items-center justify-center whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
+                  className="min-h-[44px] px-5 rounded-full bg-[#0A131A]/[0.06] dark:bg-white/[0.08] hover:bg-[#0A131A]/[0.11] dark:hover:bg-white/[0.14] text-[#0A131A]/85 dark:text-white/85 font-display text-xs sm:text-sm font-semibold active:scale-[0.98] transition-all cursor-pointer inline-flex items-center justify-center whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
                 >
                   {busyAction === 'decline' ? 'Declining…' : 'Decline'}
                 </button>
