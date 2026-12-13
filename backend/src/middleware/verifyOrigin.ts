@@ -16,7 +16,19 @@ export function verifyOrigin(req: Request, _res: Response, next: NextFunction): 
     return;
   }
 
-  if (!env.allowedOrigins.includes(origin)) {
+  const requestHost = (req.header('x-forwarded-host') || req.header('host') || '')
+    .split(',')[0]
+    ?.trim();
+  let isSameOrigin = false;
+  if (requestHost) {
+    try {
+      isSameOrigin = new URL(origin).host === requestHost;
+    } catch {
+      isSameOrigin = false;
+    }
+  }
+
+  if (!isSameOrigin && !env.allowedOrigins.includes(origin)) {
     next(AppError.forbidden('Request origin is not allowed.'));
     return;
   }

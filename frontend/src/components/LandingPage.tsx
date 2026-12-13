@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {LogIn, Moon, Sun} from 'lucide-react';
+import {ArrowDown, ArrowUp, LogIn, Moon, Sun} from 'lucide-react';
 import type {ThemeMode} from '../App';
 import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
@@ -73,11 +73,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 }) => {
   const isDark = theme === 'dark';
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const footerWrapRef = useRef<HTMLDivElement | null>(null);
   const marqueeRef = useRef<HTMLDivElement | null>(null);
   const firstPhraseRef = useRef<HTMLSpanElement | null>(null);
   const lastPhraseRef = useRef<HTMLSpanElement | null>(null);
   const reduceMotion = usePrefersReducedMotion();
   const [progress, setProgress] = useState(0);
+  const [atFooter, setAtFooter] = useState(false);
   const [textOffsets, setTextOffsets] = useState<{startX: number; endX: number}>({
     startX: 520,
     endX: -940,
@@ -103,6 +105,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     };
 
     const updateProgress = () => {
+      const footerEl = footerWrapRef.current;
+      if (footerEl) {
+        setAtFooter(footerEl.getBoundingClientRect().top <= window.innerHeight - 24);
+      }
       const el = trackRef.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
@@ -249,6 +255,47 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Book 1-on-1 sessions with founders, operators and specialists — on your schedule.
             </p>
           </section>
+
+          {/* Persistent transparent glass scroll/swipe cue across the entire page until the footer enters view */}
+          <div
+            className={`pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+1.15rem)] z-30 flex justify-center px-4 transition-all duration-300 ease-out sm:bottom-6 ${
+              atFooter ? 'translate-y-3 opacity-0' : 'translate-y-0 opacity-100'
+            }`}
+            aria-hidden={atFooter}
+          >
+            <button
+              type="button"
+              tabIndex={atFooter ? -1 : 0}
+              onClick={() => {
+                window.scrollBy({
+                  top: Math.round(window.innerHeight * 0.85),
+                  behavior: reduceMotion ? 'auto' : 'smooth',
+                });
+              }}
+              aria-label="Scroll down to explore more"
+              className={`group inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#0A131A]/12 bg-white/25 px-4 py-2 text-[11px] font-medium tracking-[0.14em] uppercase text-[#0A131A]/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.65),0_8px_24px_rgba(10,19,26,0.08)] backdrop-blur-md backdrop-saturate-150 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] active:translate-y-0 dark:border-white/20 dark:bg-[#081022]/24 dark:text-white/90 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_28px_rgba(0,0,0,0.28)] dark:hover:bg-[#081022]/38 sm:px-4.5 sm:py-2 sm:text-[11.5px] ${
+                atFooter ? 'pointer-events-none' : 'pointer-events-auto'
+              }`}
+            >
+              {/* Mobile / touch gesture cue */}
+              <span className="inline-flex items-center gap-2 md:hidden">
+                <ArrowUp
+                  className="h-3.5 w-3.5 stroke-[1.85] text-[#0070FF] animate-[lynqq-nudge-up_1.8s_ease-in-out_infinite] dark:text-[#73EBFF]"
+                  aria-hidden="true"
+                />
+                <span className="dark:drop-shadow-[0_1px_6px_rgba(0,0,0,0.45)]">Swipe up</span>
+              </span>
+
+              {/* Desktop scroll gesture cue */}
+              <span className="hidden items-center gap-2 md:inline-flex">
+                <span className="dark:drop-shadow-[0_1px_6px_rgba(0,0,0,0.45)]">Scroll down</span>
+                <ArrowDown
+                  className="h-3.5 w-3.5 stroke-[1.85] text-[#0070FF] animate-[lynqq-nudge-down_1.8s_ease-in-out_infinite] dark:text-[#73EBFF]"
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+          </div>
 
           {/* SECTIONS 2, 3, AND 4: Single continuous fixed hand + video with scrolling background text */}
           <section
@@ -412,7 +459,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <JoinCrowdSection isDark={isDark} onJoin={onLogin} />
 
       {/* FOOTER: Monumental architectural footer with monospace nav grid & edge-to-edge LYNQQ mark */}
-      <LandingFooter isDark={isDark} onLogin={onLogin} />
+      <div ref={footerWrapRef} className="w-full">
+        <LandingFooter isDark={isDark} onLogin={onLogin} />
+      </div>
     </div>
   );
 };
@@ -538,7 +587,13 @@ interface ShowcaseConfig {
   reminderLines: [string, string, string];
   paragraphs: string[];
   setOnePortraits: [string, string];
+  setOnePortraitAlts: [string, string];
+  setOneCenterImage: string;
+  setOneCenterAlt: string;
   setTwoPortraits: [string, string];
+  setTwoPortraitAlts: [string, string];
+  setTwoRightImage: string;
+  setTwoRightAlt: string;
 }
 
 const SEEKER_SHOWCASE_CONFIG: ShowcaseConfig = {
@@ -557,8 +612,26 @@ const SEEKER_SHOWCASE_CONFIG: ShowcaseConfig = {
     'Goodbye, guesswork. Pick the exact expert you need, book an open slot in seconds, and walk away with a clear, actionable plan.',
     'It’s time for real talk. Skip cold DMs and generic advice—get honest, tailored answers from vetted experts who speak from real experience.',
   ],
-  setOnePortraits: ['/assets/why-lynqq-advisor-1.jpg', '/assets/why-lynqq-advisor-2.jpg'],
-  setTwoPortraits: ['/assets/why-lynqq-set2-advisor-1.jpg', '/assets/why-lynqq-set2-advisor-2.jpg'],
+  setOnePortraits: [
+    '/assets/seeker_video_session_1797164330373.jpg',
+    '/assets/seeker_breakthrough_mentor_1797164384444.jpg',
+  ],
+  setOnePortraitAlts: [
+    'Founder taking notes during a 1-on-1 video mentorship session',
+    'Verified operator sharing practical product and growth guidance',
+  ],
+  setOneCenterImage: '/assets/seeker_clarity_workspace_1797164331234.jpg',
+  setOneCenterAlt: 'Sunlit founder desk with open strategy notebook and laptop',
+  setTwoPortraits: [
+    '/assets/mentor_executive_studio_1797164332971.jpg',
+    '/assets/mentor_advisory_call_1797164333688.jpg',
+  ],
+  setTwoPortraitAlts: [
+    'Executive advisor ready for a 1-on-1 mentorship conversation',
+    'Venture and engineering leader advising during a focused session',
+  ],
+  setTwoRightImage: '/assets/mentor_schedule_freedom_1797164333198.jpg',
+  setTwoRightAlt: 'Calm workspace overlooking the city skyline prepared for a focused session',
 };
 
 const MENTOR_SHOWCASE_CONFIG: ShowcaseConfig = {
@@ -577,8 +650,26 @@ const MENTOR_SHOWCASE_CONFIG: ShowcaseConfig = {
     'Your calendar, your rules. Open the slots that fit your week, set your per-session pricing, and approve every booking request on your terms.',
     'Turn years of hard-won lessons into meaningful income. Connect directly with motivated founders and professionals who truly value your time.',
   ],
-  setOnePortraits: ['/assets/why-lynqq-set2-advisor-1.jpg', '/assets/why-lynqq-set2-advisor-2.jpg'],
-  setTwoPortraits: ['/assets/why-lynqq-advisor-1.jpg', '/assets/why-lynqq-advisor-2.jpg'],
+  setOnePortraits: [
+    '/assets/mentor_host_call_1797165258843.jpg',
+    '/assets/mentor_founder_advisor_1797165262617.jpg',
+  ],
+  setOnePortraitAlts: [
+    'Executive mentor hosting a paid 1-on-1 advisory video call from her sunlit studio',
+    'Seasoned founder and venture advisor ready to share real-world guidance on LYNQQ',
+  ],
+  setOneCenterImage: '/assets/mentor_calendar_control_1797165261310.jpg',
+  setOneCenterAlt: 'Walnut desk with leather planner, steel watch, and laptop reflecting mentor schedule control',
+  setTwoPortraits: [
+    '/assets/mentor_remote_freedom_1797165263678.jpg',
+    '/assets/mentor_senior_engineer_1797165262365.jpg',
+  ],
+  setTwoPortraitAlts: [
+    'Creative director mentoring on her own schedule from a sunlit studio window',
+    'Engineering leader sharing strategic product and architecture advice on a 1-on-1 call',
+  ],
+  setTwoRightImage: '/assets/mentor_payout_workspace_1797165266437.jpg',
+  setTwoRightAlt: 'Calm twilight desk overlooking the city skyline after a day of paid mentorship sessions',
 };
 
 /**
@@ -592,12 +683,13 @@ const EDITORIAL_CARD_CLASS =
 
 const EditorialCardRow: React.FC<{config: ShowcaseConfig}> = ({config}) => (
   <div className="mx-auto flex w-max items-stretch gap-4 sm:gap-5 lg:gap-6">
-    {/* Card 1 (Left half-card on load): Studio advisor portrait */}
-    <article className={`${EDITORIAL_CARD_CLASS} bg-[#7B92DB]`}>
+    {/* Card 1 (Left half-card on load): Editorial session portrait */}
+    <article className={`${EDITORIAL_CARD_CLASS} bg-[#0F1B38]`}>
       <img
         src={config.setOnePortraits[0]}
-        alt="Verified advisor on LYNQQ"
-        className="h-full w-full object-cover object-top"
+        alt={config.setOnePortraitAlts[0]}
+        referrerPolicy="no-referrer"
+        className="h-full w-full object-cover object-center"
         loading="lazy"
         draggable={false}
       />
@@ -644,23 +736,25 @@ const EditorialCardRow: React.FC<{config: ShowcaseConfig}> = ({config}) => (
       </div>
     </article>
 
-    {/* Card 3 (Dead center): 3D sculptural blue silk fold */}
-    <article className={`${EDITORIAL_CARD_CLASS} bg-[#ECF7FF]`}>
+    {/* Card 3 (Dead center): Editorial workspace & clarity centerpiece */}
+    <article className={`${EDITORIAL_CARD_CLASS} bg-[#0F1B38]`}>
       <img
-        src="/assets/why-lynqq-sculpture.jpg"
-        alt="Sculptural blue ribbon form"
+        src={config.setOneCenterImage}
+        alt={config.setOneCenterAlt}
+        referrerPolicy="no-referrer"
         className="h-full w-full object-cover object-center"
         loading="lazy"
         draggable={false}
       />
     </article>
 
-    {/* Card 4: Studio mentor portrait */}
-    <article className={`${EDITORIAL_CARD_CLASS} bg-[#9AAEEB]`}>
+    {/* Card 4: Editorial mentor/operator portrait */}
+    <article className={`${EDITORIAL_CARD_CLASS} bg-[#0F1B38]`}>
       <img
         src={config.setOnePortraits[1]}
-        alt="Startup mentor sharing 1-on-1 advice"
-        className="h-full w-full object-cover object-top"
+        alt={config.setOnePortraitAlts[1]}
+        referrerPolicy="no-referrer"
+        className="h-full w-full object-cover object-center"
         loading="lazy"
         draggable={false}
       />
@@ -688,13 +782,14 @@ const EditorialCardRow: React.FC<{config: ShowcaseConfig}> = ({config}) => (
         </p>
       </div>
 
-      {/* Bottom cropped sculptural strip echoing reference Card 5 */}
-      <div className="relative h-[88px] w-full overflow-hidden bg-[#82B7F8] sm:h-[104px]">
+      {/* Bottom cropped editorial strip echoing Card 3 */}
+      <div className="relative h-[88px] w-full overflow-hidden bg-[#0F1B38] sm:h-[104px]">
         <img
-          src="/assets/why-lynqq-sculpture.jpg"
+          src={config.setOneCenterImage}
           alt=""
           aria-hidden="true"
-          className="h-full w-full scale-[2.2] object-cover object-center opacity-95"
+          referrerPolicy="no-referrer"
+          className="h-full w-full object-cover object-center opacity-95"
           loading="lazy"
           draggable={false}
         />
@@ -807,12 +902,13 @@ const EditorialCardSetTwo: React.FC<{config: ShowcaseConfig}> = ({config}) => (
             <div className="h-px w-full bg-[#ECFF9B]/75" />
           </article>
 
-          {/* Card 2 (Inner left): Studio executive advisor portrait */}
-          <article className={`${EDITORIAL_CARD_CLASS} bg-[#68B7BF]`}>
+          {/* Card 2 (Inner left): Editorial executive advisor portrait */}
+          <article className={`${EDITORIAL_CARD_CLASS} bg-[#0F1B38]`}>
             <img
               src={config.setTwoPortraits[0]}
-              alt="Executive advisor smiling on LYNQQ"
-              className="h-full w-full object-cover object-top"
+              alt={config.setTwoPortraitAlts[0]}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover object-center"
               loading="lazy"
               draggable={false}
             />
@@ -824,22 +920,24 @@ const EditorialCardSetTwo: React.FC<{config: ShowcaseConfig}> = ({config}) => (
             aria-hidden="true"
           />
 
-          {/* Card 3 (Inner right): Studio founder portrait */}
-          <article className={`${EDITORIAL_CARD_CLASS} bg-[#186882]`}>
+          {/* Card 3 (Inner right): Editorial specialist portrait */}
+          <article className={`${EDITORIAL_CARD_CLASS} bg-[#0F1B38]`}>
             <img
               src={config.setTwoPortraits[1]}
-              alt="Verified specialist ready for 1-on-1 sessions"
-              className="h-full w-full object-cover object-top"
+              alt={config.setTwoPortraitAlts[1]}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover object-center"
               loading="lazy"
               draggable={false}
             />
           </article>
 
-          {/* Card 4 (Far right): Iridescent lavender pearl & glass sculpture */}
-          <article className={`${EDITORIAL_CARD_CLASS} bg-[#9FB8EE]`}>
+          {/* Card 4 (Far right): Editorial workspace still life */}
+          <article className={`${EDITORIAL_CARD_CLASS} bg-[#0F1B38]`}>
             <img
-              src="/assets/why-lynqq-set2-sculpture.jpg"
-              alt="Iridescent 3D glass wave sculpture"
+              src={config.setTwoRightImage}
+              alt={config.setTwoRightAlt}
+              referrerPolicy="no-referrer"
               className="h-full w-full object-cover object-center"
               loading="lazy"
               draggable={false}

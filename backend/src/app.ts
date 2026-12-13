@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import cors, { type CorsOptions } from 'cors';
@@ -29,6 +32,25 @@ import { apiRouter } from './routes/index.js';
 import { rankingRouter } from './routes/ranking.routes.js';
 import { AppError } from './utils/AppError.js';
 
+function isAllowedOrigin(origin: string): boolean {
+  if (env.allowedOrigins.includes(origin)) return true;
+  if (!env.isProduction) {
+    try {
+      const parsed = new URL(origin);
+      if (
+        parsed.hostname === 'localhost' ||
+        parsed.hostname === '127.0.0.1' ||
+        parsed.hostname.endsWith('.run.app')
+      ) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 const corsOptions: CorsOptions = {
   credentials: true,
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -36,13 +58,24 @@ const corsOptions: CorsOptions = {
   exposedHeaders: ['X-Request-Id', 'RateLimit', 'RateLimit-Policy'],
   maxAge: 600,
   origin(origin, callback) {
-    if (!origin || env.allowedOrigins.includes(origin)) {
+    if (!origin || isAllowedOrigin(origin)) {
       callback(null, true);
       return;
     }
     callback(AppError.forbidden('Request origin is not allowed.'));
   },
 };
+
+function resolveFrontendDistDir(): string | null {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.resolve(currentDir, '../../..', 'frontend/dist'),
+    path.resolve(currentDir, '../..', 'frontend/dist'),
+    path.resolve(process.cwd(), 'frontend/dist'),
+    path.resolve(process.cwd(), '../frontend/dist'),
+  ];
+  return candidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ?? null;
+}
 
 export function createApp(): express.Express {
   const app = express();
@@ -53,16 +86,11 @@ export function createApp(): express.Express {
 
   app.use(
     helmet({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'none'"],
-          baseUri: ["'none'"],
-          frameAncestors: ["'none'"],
-          formAction: ["'none'"],
-        },
-      },
-      crossOriginResourcePolicy: { policy: 'same-site' },
-      crossOriginOpenerPolicy: { policy: 'same-origin' },
+      contentSecurityPolicy: false,
+      frameguard: false,
+      crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      crossOriginOpenerPolicy: false,
       referrerPolicy: { policy: 'no-referrer' },
       hsts: env.isProduction
         ? { maxAge: 31_536_000, includeSubDomains: true, preload: true }
@@ -117,6 +145,18 @@ export function createApp(): express.Express {
 
   app.use('/api/v1', apiRouter);
   app.use('/api/rankings', rankingRouter);
+
+  const frontendDistDir = resolveFrontendDistDir();
+  if (frontendDistDir) {
+    app.use(express.static(frontendDistDir));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/') || req.path === '/api') {
+        next();
+        return;
+      }
+      res.sendFile(path.join(frontendDistDir, 'index.html'));
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

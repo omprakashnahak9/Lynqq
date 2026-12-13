@@ -20,13 +20,14 @@ const csv = z
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 
     DATABASE_URL: z
       .string()
-      .min(1, 'DATABASE_URL is required')
+      .trim()
+      .default('')
       .refine(
-        (value) => value.startsWith('mongodb://') || value.startsWith('mongodb+srv://'),
+        (value) => !value || value.startsWith('mongodb://') || value.startsWith('mongodb+srv://'),
         'DATABASE_URL must be a mongodb:// or mongodb+srv:// connection string',
       ),
 
@@ -85,7 +86,7 @@ const envSchema = z
 
     // Recording agent. Playwright drives a headless browser that joins the room
     // as a recorder. Install Chrome/Edge or set the executable/channel.
-    RECORDER_ENABLED: booleanString(true),
+    RECORDER_ENABLED: booleanString(false),
     RECORDER_BROWSER_CHANNEL: z.string().trim().optional(),
     RECORDER_BROWSER_EXECUTABLE: z.string().trim().optional(),
     RECORDER_MAX_MINUTES: z.coerce.number().int().min(1).max(240).default(90),
@@ -162,6 +163,7 @@ const envSchema = z
 
     if (
       value.NODE_ENV === 'production' &&
+      value.DATABASE_URL &&
       value.DATABASE_URL.startsWith('mongodb://localhost')
     ) {
       ctx.addIssue({

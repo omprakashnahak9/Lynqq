@@ -4,8 +4,15 @@ import { env } from './env.js';
 import { logger } from './logger.js';
 
 mongoose.set('strictQuery', true);
+mongoose.set('bufferCommands', false);
 
 export async function connectDatabase(uri: string = env.DATABASE_URL): Promise<void> {
+  if (!uri) {
+    console.warn('⚠️  MongoDB DATABASE_URL not configured — running without database connection');
+    logger.warn('MongoDB DATABASE_URL not configured — running in offline mode');
+    return;
+  }
+
   // Some Windows setups report 127.0.0.1 as Node's resolver, which breaks
   // `mongodb+srv://` SRV lookups even though the OS resolver works. Setting
   // DNS_SERVERS points c-ares at a working resolver without touching the OS.
@@ -23,19 +30,25 @@ export async function connectDatabase(uri: string = env.DATABASE_URL): Promise<v
   }
 
   console.log(`🔗 Connecting to MongoDB...`);
-  await mongoose.connect(uri, {
-    autoIndex: !env.isProduction,
-    serverSelectionTimeoutMS: 10_000,
-    maxPoolSize: 20,
-    minPoolSize: 2,
-  });
+  try {
+    await mongoose.connect(uri, {
+      autoIndex: !env.isProduction,
+      serverSelectionTimeoutMS: 3_000,
+      maxPoolSize: 20,
+      minPoolSize: 2,
+    });
 
-  const { host, name } = mongoose.connection;
-  console.log(`✅ MongoDB connected to: ${host}/${name}`);
-  logger.info({ host, database: name }, 'MongoDB connected');
+    const { host, name } = mongoose.connection;
+    console.log(`✅ MongoDB connected to: ${host}/${name}`);
+    logger.info({ host, database: name }, 'MongoDB connected');
+  } catch (error) {
+    console.warn('⚠️  MongoDB not connected — some features may not work');
+    logger.warn({ err: error }, 'MongoDB connection failed — continuing in offline mode');
+  }
 }
 
 export async function disconnectDatabase(): Promise<void> {
+  if (mongoose.connection.readyState === 0) return;
   await mongoose.connection.close(false);
   logger.info('MongoDB connection closed');
 }

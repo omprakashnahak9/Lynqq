@@ -1,5 +1,6 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
+import { isDatabaseReady } from '../config/database.js';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Consultation } from '../models/Consultation.js';
@@ -208,7 +209,13 @@ async function authenticateSocket(socket: Socket): Promise<SocketData> {
 export function attachSocketServer(server: HttpServer): Server {
   io = new Server(server, {
     cors: {
-      origin: env.allowedOrigins,
+      origin(origin, callback) {
+        if (!origin || env.allowedOrigins.includes(origin) || !env.isProduction) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error('Origin not allowed'));
+      },
       credentials: true,
     },
     maxHttpBufferSize: 1_000_000,
@@ -500,9 +507,11 @@ export function attachSocketServer(server: HttpServer): Server {
     notifyUser(reminder.memberId, 'session-reminder', payload);
     notifyUser(reminder.mentorId, 'session-reminder', payload);
   });
-  void scheduleAllSessionReminders().catch((error) => {
-    logger.error({ err: error }, 'Failed to schedule session reminders at startup');
-  });
+  if (isDatabaseReady()) {
+    void scheduleAllSessionReminders().catch((error) => {
+      logger.error({ err: error }, 'Failed to schedule session reminders at startup');
+    });
+  }
 
   // Post engagement: broadcast to EVERY signed-in viewer so like/comment/
   // share counts update realtime everywhere; clients toast only the author.

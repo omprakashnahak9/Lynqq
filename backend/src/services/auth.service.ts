@@ -247,12 +247,15 @@ export async function signup(
     );
 
     const code = await issuePendingVerificationCode(String(pending._id), meta.ip);
-    // Fire-and-forget: signup must return immediately even if SMTP is slow or
-    // unreachable (it hung for 14s+ on the free tier, aborting the request).
-    // The pending record stays valid; the user can resend the code anytime.
-    void sendVerificationCodeEmail(email, code).catch((error) => {
+    try {
+      await sendVerificationCodeEmail(email, code);
+    } catch (error) {
       logger.error({ err: error, email }, 'Verification code email delivery failed during signup');
-    });
+      await PendingSignup.deleteOne({ _id: pending._id });
+      throw AppError.serviceUnavailable(
+        'We could not send the verification code. Please try signing up again in a moment.',
+      );
+    }
 
     return { verificationRequired: true, email };
   }

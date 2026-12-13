@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
+import { AnimatePresence, motion } from 'motion/react';
 import { apiUrl, getAccessToken, refreshSession, socketBaseUrl } from '../lib/api';
 import { startClientCapture, type ClientCaptureHandle } from '../lib/clientCapture';
 import {
@@ -12,7 +13,21 @@ import {
   type IceServerConfig,
 } from '../lib/consultations';
 import { SessionFeedbackForm } from './SessionFeedbackForm';
-import { Mic, MicOff, PhoneOff, ShieldCheck, Video, VideoOff, NotebookPen, ChevronDown, ChevronUp, Check, Clock, Loader2, X } from 'lucide-react';
+import { LynqqLogo } from './LynqqLogo';
+import {
+  Check,
+  Columns2,
+  Loader2,
+  Maximize2,
+  Mic,
+  MicOff,
+  NotebookPen,
+  PhoneOff,
+  ShieldCheck,
+  Video,
+  VideoOff,
+  X,
+} from 'lucide-react';
 
 interface MeetingRoomProps {
   consultation: Consultation;
@@ -45,7 +60,19 @@ interface AgentNote {
   text: string;
 }
 
+type StageLayout = 'spotlight' | 'split';
+
 const FALLBACK_ICE: IceServerConfig[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+
+function initialsFor(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'LQ';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+}
 
 /**
  * Remote video that attaches its stream exactly once per stream object.
@@ -75,7 +102,10 @@ function RemoteVideo({ stream }: { stream: MediaStream }) {
 async function captureFetch(url: string, init: RequestInit): Promise<Response> {
   const withToken = (token: string | null): RequestInit => ({
     ...init,
-    headers: { ...(init.headers as Record<string, string> | undefined), Authorization: `Bearer ${token ?? ''}` },
+    headers: {
+      ...(init.headers as Record<string, string> | undefined),
+      Authorization: `Bearer ${token ?? ''}`,
+    },
   });
   let response = await fetch(url, withToken(getAccessToken()));
   if (response.status === 401) {
@@ -111,6 +141,8 @@ export function MeetingRoom({
   const [blackout, setBlackout] = useState(false);
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString());
   const [nowTs, setNowTs] = useState(() => Date.now());
+  const [stageLayout, setStageLayout] = useState<StageLayout>('spotlight');
+  const [spotlightSelf, setSpotlightSelf] = useState(false);
   const liveSinceRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -134,9 +166,16 @@ export function MeetingRoom({
       ? new Date(consultation.startedAt).getTime()
       : (liveSinceRef.current ?? nowTs);
   const elapsedSeconds = Math.max(0, Math.floor((nowTs - meetingAnchorMs) / 1000));
-  const elapsedLabel = `${Math.floor(elapsedSeconds / 3600)}:${String(
-    Math.floor((elapsedSeconds % 3600) / 60),
-  ).padStart(2, '0')}:${String(elapsedSeconds % 60).padStart(2, '0')}`;
+  const elapsedHours = Math.floor(elapsedSeconds / 3600);
+  const elapsedLabel =
+    elapsedHours > 0
+      ? `${elapsedHours}:${String(Math.floor((elapsedSeconds % 3600) / 60)).padStart(2, '0')}:${String(
+          elapsedSeconds % 60,
+        ).padStart(2, '0')}`
+      : `${String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:${String(
+          elapsedSeconds % 60,
+        ).padStart(2, '0')}`;
+
   const [billing, setBilling] = useState({
     billedMinutes: initialConsultation.billedMinutes,
     charge: initialConsultation.charge,
@@ -154,13 +193,16 @@ export function MeetingRoom({
     Boolean(initialConsultation.feedbackSubmitted),
   );
   // Live notes the recording agent streams into the room. Both participants
-  // see the same overlay, updating without a refresh.
+  // see the same panel, updating without a refresh.
   const [agentNotes, setAgentNotes] = useState<AgentNote[]>(
     initialConsultation.recording.notes ?? [],
   );
   const [agentPresent, setAgentPresent] = useState(false);
   const [captureActive, setCaptureActive] = useState(false);
-  const [showNotes, setShowNotes] = useState(true);
+  // Open side panel by default on desktop; keep mobile stage unobstructed until tapped.
+  const [showNotes, setShowNotes] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
   // Client-side capture agent (mentor browser): replaces the headless bot.
   const captureRef = useRef<ClientCaptureHandle | null>(null);
   const captureFinalizedRef = useRef(false);
@@ -219,7 +261,7 @@ export function MeetingRoom({
     socketRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
-  }, []);
+  }, [initialConsultation.id]);
 
   // Stable identity: an inline ref callback changes every render, making
   // React detach/reattach the node and restart the local preview (flicker).
@@ -227,6 +269,7 @@ export function MeetingRoom({
     localVideoRef.current = element;
     if (element && localStreamRef.current && element.srcObject !== localStreamRef.current) {
       element.srcObject = localStreamRef.current;
+      void element.play().catch(() => undefined);
     }
   }, []);
 
@@ -234,6 +277,7 @@ export function MeetingRoom({
     localStreamRef.current = stream;
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = stream;
+      void localVideoRef.current.play().catch(() => undefined);
     }
   }, []);
 
@@ -301,7 +345,10 @@ export function MeetingRoom({
         await entry.pc.setLocalDescription(offer);
         socketRef.current?.emit('signal', { to: peerId, description: offer });
       } catch (caught) {
-        console.warn('Could not create WebRTC offer', (caught instanceof Error ? caught.message : String(caught)));
+        console.warn(
+          'Could not create WebRTC offer',
+          caught instanceof Error ? caught.message : String(caught),
+        );
       }
     },
     [ensurePeer],
@@ -430,7 +477,10 @@ export function MeetingRoom({
               }
             }
           } catch (caught) {
-            console.warn('WebRTC signal failed', (caught instanceof Error ? caught.message : String(caught)));
+            console.warn(
+              'WebRTC signal failed',
+              caught instanceof Error ? caught.message : String(caught),
+            );
           }
         });
 
@@ -552,10 +602,7 @@ export function MeetingRoom({
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(
-      () => setClock(new Date().toLocaleTimeString()),
-      30_000,
-    );
+    const timer = window.setInterval(() => setClock(new Date().toLocaleTimeString()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -672,437 +719,692 @@ export function MeetingRoom({
   const agentEffective =
     status !== 'ended' && (agentPresent || captureActive || recordingState === 'recording');
 
+  const counterpartName = isMentor ? consultation.member.name : consultation.mentor.name;
+  const primaryPeer = peers[0] ?? null;
+  const extraPeers = peers.slice(1);
+  const useSpotlight = stageLayout === 'spotlight' && peers.length === 1;
+
+  const renderLocalPreview = (compact: boolean) => (
+    <div
+      className={
+        compact
+          ? 'relative h-full w-full overflow-hidden rounded-2xl border border-white/[0.18] bg-[#070B16] shadow-[0_14px_36px_rgba(0,0,0,0.62)]'
+          : 'relative h-full w-full overflow-hidden rounded-3xl border border-white/[0.1] bg-[#070B16]'
+      }
+    >
+      <video
+        ref={localVideoRefCallback}
+        autoPlay
+        muted
+        playsInline
+        className={`h-full w-full -scale-x-100 object-cover transition-opacity duration-200 ${
+          cameraOff ? 'opacity-0' : 'opacity-100'
+        }`}
+      />
+      {cameraOff && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[radial-gradient(circle_at_50%_30%,rgba(22,72,216,0.28),rgba(7,11,22,0.98)_72%)] px-4 text-center">
+          <span
+            className={`${
+              compact ? 'h-10 w-10 text-xs' : 'h-16 w-16 text-lg'
+            } flex items-center justify-center rounded-full bg-lynqq-cta-gradient font-display font-bold text-[#0A131A] shadow-[0_8px_24px_rgba(115,235,255,0.22)]`}
+            aria-hidden="true"
+          >
+            {initialsFor(userName)}
+          </span>
+          {!compact && <p className="text-xs font-medium text-white/60">Camera is off</p>}
+        </div>
+      )}
+
+      {/* Subtle bottom legibility scrim */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#030408]/80 via-[#030408]/25 to-transparent"
+        aria-hidden="true"
+      />
+      <div
+        className={`absolute ${
+          compact ? 'bottom-2 left-2.5 right-2.5' : 'bottom-3.5 left-4 right-4'
+        } flex items-center justify-between gap-2`}
+      >
+        <span className="truncate text-xs font-medium text-white/95 drop-shadow-xs">
+          {userName} <span className="text-white/60">(You)</span>
+        </span>
+        {muted && (
+          <span
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-rose-500/85 text-white"
+            aria-label="Microphone muted"
+          >
+            <MicOff className="h-3 w-3" aria-hidden="true" />
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderRemoteTile = (peer: PeerInfo, compact: boolean) => {
+    const stream = remoteStreams[peer.socketId];
+    return (
+      <div
+        key={peer.socketId}
+        className={
+          compact
+            ? 'relative h-full w-full overflow-hidden rounded-2xl border border-white/[0.18] bg-[#070B16] shadow-[0_14px_36px_rgba(0,0,0,0.62)]'
+            : 'relative h-full w-full overflow-hidden rounded-3xl border border-white/[0.1] bg-[#070B16]'
+        }
+      >
+        {stream ? (
+          <RemoteVideo stream={stream} />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(circle_at_50%_30%,rgba(22,72,216,0.26),rgba(7,11,22,0.98)_72%)] px-4 text-center">
+            <span
+              className={`${
+                compact ? 'h-10 w-10 text-xs' : 'h-16 w-16 text-lg'
+              } flex items-center justify-center rounded-full bg-lynqq-cta-gradient font-display font-bold text-[#0A131A]`}
+              aria-hidden="true"
+            >
+              {initialsFor(peer.name)}
+            </span>
+            {!compact && (
+              <p className="inline-flex items-center gap-2 text-xs font-medium text-white/65">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#73EBFF]" aria-hidden="true" />
+                Connecting video…
+              </p>
+            )}
+          </div>
+        )}
+
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#030408]/80 via-[#030408]/25 to-transparent"
+          aria-hidden="true"
+        />
+        <div
+          className={`absolute ${
+            compact ? 'bottom-2 left-2.5 right-2.5' : 'bottom-4 left-4 right-4'
+          } flex items-center gap-2`}
+        >
+          <span
+            className={`truncate font-display ${
+              compact ? 'text-xs' : 'text-xs sm:text-sm'
+            } font-semibold text-white drop-shadow-xs`}
+          >
+            {peer.name}
+          </span>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div
       className="fixed inset-0 z-[80] flex flex-col bg-[#030408] text-white"
+      style={{
+        backgroundImage:
+          'radial-gradient(75% 38% at 50% 0%, rgba(22, 72, 216, 0.24) 0%, rgba(7, 15, 42, 0.12) 42%, rgba(3, 4, 8, 0) 76%)',
+      }}
       onContextMenu={(event) => event.preventDefault()}
     >
+      {/* Privacy Blackout Overlay */}
       {blackout && (
-        <div className="absolute inset-0 z-[90] flex flex-col items-center justify-center gap-3 bg-black px-8 text-center">
-          <ShieldCheck className="h-10 w-10 text-[#73EBFF]" aria-hidden="true" />
-          <p className="font-display text-lg font-bold">Session hidden</p>
-          <p className="max-w-sm text-sm text-white/60">
-            This private session is watermarked and monitored. Return to this tab to continue.
-          </p>
-        </div>
-      )}
-
-      {status === 'ended' && (
-        <div className="absolute inset-0 z-[95] flex flex-col items-center justify-center gap-3 bg-black/95 px-8 text-center">
-          <p className="font-display text-lg font-bold">Session ended</p>
-          <p className="max-w-sm text-sm text-white/60">
-            {endedReason === 'wallet-empty'
-              ? 'Your wallet could not cover the next minute, so the session stopped.'
-              : endedReason === 'member-left'
-                ? 'The member left the session. Billing stopped at this point.'
-                : endedReason === 'mentor-left'
-                  ? 'The mentor ended the session. Billing stopped at this point.'
-                  : 'The recording will be saved privately. The summary appears on your session card when it is ready.'}
-          </p>
-          {isMentor && (
-            <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-white/[0.06] px-5 py-4 text-left">
-              {(() => {
-                const uploaded = recordingState === 'ready';
-                const clipping = uploaded && demoClipStatus === 'processing';
-                const clipDone = demoClipStatus === 'ready';
-                const clipFailed = demoClipStatus === 'failed';
-                const progress = clipDone ? 100 : uploaded ? (clipFailed ? 55 : 75) : 35;
-                const Step = ({
-                  done,
-                  active,
-                  failed: stepFailed,
-                  label,
-                }: {
-                  done: boolean;
-                  active: boolean;
-                  failed?: boolean;
-                  label: string;
-                }) => (
-                  <p
-                    className={`flex items-center gap-2 text-sm ${
-                      done
-                        ? 'text-emerald-300'
-                        : stepFailed
-                          ? 'text-rose-300'
-                          : active
-                            ? 'font-semibold text-white'
-                            : 'text-white/45'
-                    }`}
-                  >
-                    {done ? (
-                      <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    ) : stepFailed ? (
-                      <X className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    ) : active ? (
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <span className="h-4 w-4 shrink-0 rounded-full border border-current" aria-hidden="true" />
-                    )}
-                    {label}
-                  </p>
-                );
-                return (
-                  <>
-                    <div className="space-y-2">
-                      <Step
-                        done={uploaded}
-                        active={!uploaded}
-                        failed={recordingState === 'failed'}
-                        label={
-                          uploaded
-                            ? 'Recording uploaded'
-                            : recordingState === 'failed'
-                              ? 'Recording upload failed'
-                              : 'Uploading your recording…'
-                        }
-                      />
-                      <Step
-                        done={clipDone}
-                        active={clipping}
-                        failed={clipFailed}
-                        label={clipDone
-                          ? 'Clip added to your Demo Consulting Videos'
-                          : clipFailed
-                            ? 'Demo clip could not be created'
-                            : 'Clipping your highlight for Demo Consulting Videos…'}
-                      />
-                    </div>
-                    <div
-                      className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"
-                      role="progressbar"
-                      aria-valuenow={progress}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label="Recording and demo clip progress"
-                    >
-                      <div
-                        className={`h-full rounded-full transition-[width] duration-700 ${
-                          clipFailed ? 'bg-rose-400' : 'bg-gradient-to-r from-[#0070FF] to-[#73EBFF]'
-                        }`}
-                        style={{ width: `${progress}%` }}
-                      />
-                    </div>
-                    {clipFailed && (
-                      <p className="mt-2 text-xs text-white/50">
-                        Your recording is safe in your sessions — only the demo clip failed.
-                        {demoClipError ? (
-                          <span className="mt-1 block break-words font-mono text-[10px] leading-relaxed text-rose-200/70">
-                            {demoClipError.slice(0, 220)}
-                          </span>
-                        ) : null}
-                      </p>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-          )}
-          {isMentor ? (
-            <div className="w-full max-w-sm rounded-3xl border border-emerald-400/30 bg-emerald-400/10 px-6 py-5">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-300/80">
-                You earned
-              </p>
-              <p className="mt-1 text-4xl font-bold tabular-nums text-emerald-300">
-                Rs {billing.charge.toFixed(2)}
-              </p>
-              <p className="mt-2 text-xs text-emerald-200/70">
-                {billing.billedMinutes} min · Rs {billing.ratePerMinute}/min · credited to your
-                wallet
-              </p>
-            </div>
-          ) : (
-            <p className="text-sm font-semibold tabular-nums text-[#73EBFF]">
-              {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
-            </p>
-          )}
-          <p className="max-w-sm text-xs text-white/45">
-            The agent left the room. Its notes and the full transcript will be available on your
-            session card once processing finishes.
-          </p>
-          {!isMentor && !feedbackDone && (
-            <SessionFeedbackForm
-              consultationId={initialConsultation.id}
-              mentorName={consultation.mentor.name}
-              onSubmitted={() => {
-                setFeedbackDone(true);
-                void getConsultation(initialConsultation.id)
-                  .then((updated) => onEnded?.(updated))
-                  .catch(() => undefined);
-              }}
-            />
-          )}
-          {!isMentor && feedbackDone && (
-            <p className="text-sm font-semibold text-emerald-300">Thanks for your feedback!</p>
-          )}
-          {isMentor && !mentorProcessingDone ? (
-            <p className="mt-2 inline-flex items-center gap-2 text-sm text-white/60">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Finishing your recording &amp; demo clip…
-            </p>
-          ) : (
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={!isMentor && !feedbackDone}
-              title={!isMentor && !feedbackDone ? 'Please submit your feedback first' : undefined}
-              className="mt-2 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-xs font-bold text-[#0A131A] hover:bg-white/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Close
-            </button>
-          )}
-        </div>
-      )}
-
-      <header className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
-        <div className="min-w-0">
-          <h1 className="truncate font-display text-sm font-bold sm:text-base">
-            {consultation.topic}
-          </h1>
-          <p className="truncate text-xs text-white/55">
-            {consultation.mentor.name} · Rs {billing.ratePerMinute}/min ·{' '}
-            {consultationStatusLabel(consultation.status)}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {status === 'live' && (
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold tabular-nums text-white"
-              aria-label={`Meeting elapsed time ${elapsedLabel}`}
-            >
-              <Clock className="h-3.5 w-3.5 text-[#73EBFF]" aria-hidden="true" />
-              {elapsedLabel}
+        <div className="absolute inset-0 z-[90] flex items-center justify-center bg-[#030408]/98 px-6 text-center backdrop-blur-xl">
+          <div className="w-full max-w-sm rounded-3xl border border-white/[0.12] bg-[#0A1020]/95 p-7 shadow-[0_24px_64px_rgba(0,0,0,0.75)]">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#73EBFF]/12 text-[#73EBFF]">
+              <ShieldCheck className="h-6 w-6" aria-hidden="true" />
             </span>
-          )}
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-1 text-[11px] font-semibold tabular-nums text-emerald-300">
-            {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${
-              recordingState === 'recording'
-                ? 'bg-rose-500/15 text-rose-300'
-                : 'bg-white/10 text-white/70'
-            }`}
+            <p className="mt-4 font-display text-lg font-bold tracking-[-0.02em] text-white">
+              Session hidden
+            </p>
+            <p className="mt-1.5 text-sm leading-relaxed text-white/60">
+              This private consultation is watermarked and monitored. Return to this tab to
+              continue.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Session Ended Overlay */}
+      {status === 'ended' && (
+        <div className="absolute inset-0 z-[95] flex items-center justify-center overflow-y-auto bg-[#030408]/95 px-5 py-8 backdrop-blur-xl">
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="flex w-full max-w-md flex-col items-center gap-4 text-center"
           >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                recordingState === 'recording' ? 'animate-pulse bg-rose-400' : 'bg-white/50'
-              }`}
-            />
-            {recordingState === 'recording'
-              ? 'Recording'
-              : recordingState === 'processing'
-                ? 'Saving recording'
-                : 'Secure room'}
-          </span>
-          <span className="hidden rounded-full bg-white/5 px-3 py-1 text-[11px] text-white/60 sm:inline">
-            {clock}
-          </span>
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-[#73EBFF]">LYNQQ Session</p>
+              <h2 className="font-display text-2xl font-bold tracking-[-0.025em] text-white">
+                Session ended
+              </h2>
+              <p className="mx-auto max-w-sm text-sm leading-relaxed text-white/65">
+                {endedReason === 'wallet-empty'
+                  ? 'Your wallet could not cover the next minute, so the session stopped.'
+                  : endedReason === 'member-left'
+                    ? 'The member left the session. Billing stopped at this point.'
+                    : endedReason === 'mentor-left'
+                      ? 'The mentor ended the session. Billing stopped at this point.'
+                      : 'Your recording is saved privately. The summary will appear on your session card once ready.'}
+              </p>
+            </div>
+
+            {isMentor ? (
+              <div className="w-full rounded-3xl border border-white/[0.12] bg-[#0A1020]/95 p-5 sm:p-6 text-left shadow-[0_24px_60px_rgba(0,0,0,0.65)] space-y-5">
+                {/* Mentor Earnings Readout */}
+                <div className="text-center pb-4 border-b border-white/[0.08]">
+                  <p className="text-xs font-medium text-white/55">Session earnings</p>
+                  <p className="mt-1 font-display text-4xl font-bold tracking-[-0.03em] tabular-nums text-[#73EBFF]">
+                    Rs {billing.charge.toFixed(2)}
+                  </p>
+                  <p className="mt-1.5 text-xs text-white/55 tabular-nums">
+                    {billing.billedMinutes} min · Rs {billing.ratePerMinute}/min · Credited to
+                    wallet
+                  </p>
+                </div>
+
+                {/* Recording & Demo Clip Pipeline Progress */}
+                {(() => {
+                  const uploaded = recordingState === 'ready';
+                  const clipping = uploaded && demoClipStatus === 'processing';
+                  const clipDone = demoClipStatus === 'ready';
+                  const clipFailed = demoClipStatus === 'failed';
+                  const progress = clipDone ? 100 : uploaded ? (clipFailed ? 55 : 75) : 35;
+
+                  const Step = ({
+                    done,
+                    active,
+                    failed: stepFailed,
+                    label,
+                  }: {
+                    done: boolean;
+                    active: boolean;
+                    failed?: boolean;
+                    label: string;
+                  }) => (
+                    <p
+                      className={`flex items-center gap-2.5 text-xs sm:text-sm ${
+                        done
+                          ? 'text-[#73EBFF]'
+                          : stepFailed
+                            ? 'text-rose-300'
+                            : active
+                              ? 'font-medium text-white'
+                              : 'text-white/45'
+                      }`}
+                    >
+                      {done ? (
+                        <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      ) : stepFailed ? (
+                        <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      ) : active ? (
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#73EBFF]" aria-hidden="true" />
+                      ) : (
+                        <span
+                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-current"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{label}</span>
+                    </p>
+                  );
+
+                  return (
+                    <div>
+                      <div className="space-y-2.5">
+                        <Step
+                          done={uploaded}
+                          active={!uploaded}
+                          failed={recordingState === 'failed'}
+                          label={
+                            uploaded
+                              ? 'Recording uploaded'
+                              : recordingState === 'failed'
+                                ? 'Recording upload failed'
+                                : 'Uploading your recording…'
+                          }
+                        />
+                        <Step
+                          done={clipDone}
+                          active={clipping}
+                          failed={clipFailed}
+                          label={
+                            clipDone
+                              ? 'Clip added to Demo Consulting Videos'
+                              : clipFailed
+                                ? 'Demo clip could not be created'
+                                : 'Preparing highlight clip…'
+                          }
+                        />
+                      </div>
+
+                      <div
+                        className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/[0.08]"
+                        role="progressbar"
+                        aria-valuenow={progress}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label="Recording and demo clip progress"
+                      >
+                        <div
+                          className={`h-full rounded-full transition-[width] duration-700 ${
+                            clipFailed ? 'bg-rose-400' : 'bg-lynqq-cta-gradient'
+                          }`}
+                          style={{ width: `${progress}%` }}
+                        />
+                      </div>
+
+                      {clipFailed && (
+                        <p className="mt-2.5 text-xs leading-relaxed text-white/55">
+                          Your recording is safe in your sessions — only the demo clip failed.
+                          {demoClipError ? (
+                            <span className="mt-1 block break-words font-mono text-[10px] leading-relaxed text-rose-200/75">
+                              {demoClipError.slice(0, 220)}
+                            </span>
+                          ) : null}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+              <p className="text-sm font-semibold tabular-nums text-[#73EBFF]">
+                {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
+              </p>
+            )}
+
+            {!isMentor && !feedbackDone && (
+              <SessionFeedbackForm
+                consultationId={initialConsultation.id}
+                mentorName={consultation.mentor.name}
+                onSubmitted={() => {
+                  setFeedbackDone(true);
+                  void getConsultation(initialConsultation.id)
+                    .then((updated) => onEnded?.(updated))
+                    .catch(() => undefined);
+                }}
+              />
+            )}
+
+            {!isMentor && feedbackDone && (
+              <p className="text-sm font-semibold text-[#73EBFF]">Thanks for your feedback!</p>
+            )}
+
+            <p className="max-w-sm text-xs leading-relaxed text-white/45">
+              Notes and the full transcript will appear on your session card once processing
+              completes.
+            </p>
+
+            {isMentor && !mentorProcessingDone ? (
+              <p className="inline-flex items-center gap-2 text-xs font-medium text-white/65">
+                <Loader2 className="h-4 w-4 animate-spin text-[#73EBFF]" aria-hidden="true" />
+                Finishing your recording &amp; demo clip…
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={!isMentor && !feedbackDone}
+                title={!isMentor && !feedbackDone ? 'Please submit your feedback first' : undefined}
+                className="inline-flex min-h-[46px] items-center justify-center rounded-full bg-lynqq-cta-gradient px-8 font-display text-sm font-semibold text-[#0A131A] shadow-[0_6px_24px_rgba(115,235,255,0.22)] hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Done
+              </button>
+            )}
+          </motion.div>
+        </div>
+      )}
+
+      {/* Studio Top Bar */}
+      <header className="flex items-center justify-between gap-4 border-b border-white/[0.08] bg-[#060A16]/80 px-4 sm:px-6 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 backdrop-blur-xl shrink-0">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <LynqqLogo className="hidden h-4 w-auto shrink-0 text-white/90 sm:block" />
+          <span className="hidden h-5 w-px bg-white/[0.12] sm:block" aria-hidden="true" />
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-sm font-bold tracking-[-0.015em] text-white sm:text-[15px]">
+              {consultation.topic}
+            </h1>
+            <p className="mt-0.5 truncate text-xs text-white/55 tabular-nums">
+              {counterpartName} · Rs {billing.ratePerMinute}/min ·{' '}
+              {consultationStatusLabel(consultation.status)}
+            </p>
+          </div>
+        </div>
+
+        {/* Clean Unboxed Session Readout */}
+        <div className="flex shrink-0 items-center gap-3 sm:gap-4 text-xs tabular-nums">
+          <div className="flex items-center gap-2 text-white/80">
+            {recordingState === 'recording' ? (
+              <span className="inline-flex items-center gap-1.5 font-semibold text-rose-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-pulse" aria-hidden="true" />
+                <span className="hidden sm:inline">REC</span>
+              </span>
+            ) : (
+              <span className="hidden sm:inline-flex items-center gap-1 font-medium text-white/55">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#73EBFF]/80" aria-hidden="true" />
+                <span>{recordingState === 'processing' ? 'Saving' : 'Encrypted'}</span>
+              </span>
+            )}
+            <span className="hidden text-white/25 sm:inline" aria-hidden="true">
+              ·
+            </span>
+            {status === 'live' && (
+              <span
+                className="font-semibold text-white"
+                aria-label={`Meeting elapsed time ${elapsedLabel}`}
+              >
+                {elapsedLabel}
+              </span>
+            )}
+            {status === 'live' && (
+              <span className="hidden text-white/25 sm:inline" aria-hidden="true">
+                ·
+              </span>
+            )}
+            <span className="hidden font-semibold text-[#73EBFF] sm:inline">
+              {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={() => setShowNotes((current) => !current)}
             aria-pressed={showNotes}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#73EBFF]/15 px-3 py-1 text-[11px] font-semibold text-[#73EBFF] transition hover:bg-[#73EBFF]/25"
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              showNotes
+                ? 'border-[#73EBFF]/45 bg-[#73EBFF]/14 text-[#73EBFF]'
+                : 'border-white/[0.14] bg-white/[0.04] text-white/80 hover:bg-white/[0.09] hover:text-white'
+            }`}
           >
-            <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Agent notes</span>
+            <NotebookPen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">Notes</span>
             {agentNotes.length > 0 && (
-              <span className="rounded-full bg-[#73EBFF]/20 px-1.5 tabular-nums">
-                {agentNotes.length}
-              </span>
-            )}
-            {showNotes ? (
-              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="text-[11px] opacity-85 tabular-nums">({agentNotes.length})</span>
             )}
           </button>
         </div>
       </header>
 
-      <main className="relative flex-1 overflow-hidden p-3 sm:p-4">
-        <div className="grid h-full gap-3 sm:grid-cols-2">
-          <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-black">
-            <video
-              ref={localVideoRefCallback}
-              autoPlay
-              muted
-              playsInline
-              className="h-full w-full object-cover"
-            />
-            <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium">
-              {userName} (you)
-            </span>
-            {cameraOff && (
-              <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-sm text-white/60">
-                Camera off
-              </div>
-            )}
-          </div>
+      {/* Main Conversation Stage + Docked Notes Drawer */}
+      <main className="relative flex flex-1 min-h-0 gap-3.5 overflow-hidden p-3 sm:p-4 lg:p-5">
+        {/* Video Stage */}
+        <section
+          className="relative flex-1 min-w-0 min-h-0 overflow-hidden"
+          aria-label="Video conversation"
+        >
+          {peers.length === 0 ? (
+            /* Waiting for counterpart: local camera fills stage cleanly with refined waiting banner */
+            <div className="relative h-full w-full">
+              {renderLocalPreview(false)}
 
-          {peers.length === 0 && (
-            <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-6 text-center">
-              <span className="text-sm font-semibold text-white/80">
-                {status === 'connecting' ? 'Connecting to the secure room…' : 'Waiting for the other participant'}
-              </span>
-              <span className="text-xs text-white/50">
-                The automatic recording agent joins when the call begins.
-              </span>
+              <div className="pointer-events-none absolute inset-x-4 top-4 sm:top-6 flex justify-center">
+                <div className="pointer-events-auto inline-flex max-w-md items-center gap-3 rounded-2xl border border-white/[0.14] bg-[#0A1020]/88 px-4 py-3 backdrop-blur-xl shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
+                  <span
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-lynqq-cta-gradient font-display text-xs font-bold text-[#0A131A]"
+                    aria-hidden="true"
+                  >
+                    {initialsFor(counterpartName)}
+                  </span>
+                  <div className="min-w-0 text-left">
+                    <p className="truncate font-display text-xs sm:text-sm font-semibold text-white">
+                      {status === 'connecting'
+                        ? 'Connecting to secure room…'
+                        : `Waiting for ${counterpartName}`}
+                    </p>
+                    <p className="truncate text-[11px] text-white/55">
+                      {status === 'connecting'
+                        ? 'Preparing encrypted audio and video'
+                        : 'Session starts as soon as they join'}
+                    </p>
+                  </div>
+                  <Loader2
+                    className="h-4 w-4 shrink-0 animate-spin text-[#73EBFF]"
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : useSpotlight && primaryPeer ? (
+            /* 1-on-1 Spotlight Focus: Primary video fills stage, secondary floats in tap-to-swap PiP */
+            <div className="relative h-full w-full">
+              {spotlightSelf ? renderLocalPreview(false) : renderRemoteTile(primaryPeer, false)}
+
+              <button
+                type="button"
+                onClick={() => setSpotlightSelf((prev) => !prev)}
+                title="Swap main video"
+                aria-label="Swap main video and self-view"
+                className="absolute bottom-3.5 right-3.5 z-10 w-32 sm:w-48 lg:w-52 aspect-[4/3] rounded-2xl text-left transition-transform duration-150 hover:scale-[1.02] active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#73EBFF]"
+              >
+                {spotlightSelf ? renderRemoteTile(primaryPeer, true) : renderLocalPreview(true)}
+              </button>
+            </div>
+          ) : (
+            /* Side-by-side Split Grid (or 3+ participants) */
+            <div className="grid h-full w-full gap-3 sm:grid-cols-2">
+              {primaryPeer && renderRemoteTile(primaryPeer, false)}
+              {extraPeers.map((peer) => renderRemoteTile(peer, false))}
+              {renderLocalPreview(false)}
             </div>
           )}
 
-          {peers.map((peer) => {
-            const stream = remoteStreams[peer.socketId];
-            return (
-              <div
-                key={peer.socketId}
-                className="relative overflow-hidden rounded-2xl border border-white/10 bg-black"
-              >
-                {stream ? (
-                  <RemoteVideo stream={stream} />
-                ) : (
-                  <div className="flex h-full min-h-40 items-center justify-center text-xs text-white/50">
-                    Connecting video…
-                  </div>
-                )}
-                <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-medium">
-                  {peer.name}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+          {/* Discreet deterrence watermark */}
+          <div className="pointer-events-none absolute top-3.5 left-4 z-10">
+            <span className="text-[10px] font-medium tracking-[0.14em] text-white/25 tabular-nums select-none">
+              LYNQQ · {userId.slice(-6)} · {clock}
+            </span>
+          </div>
 
-        {showNotes && (
-          <aside className="absolute inset-x-3 bottom-3 z-20 flex max-h-[45%] flex-col overflow-hidden rounded-2xl border border-[#73EBFF]/20 bg-[#0A131A]/95 shadow-2xl backdrop-blur sm:inset-x-auto sm:bottom-auto sm:right-4 sm:top-4 sm:max-h-[calc(100%-2rem)] sm:w-[21rem]">
-            <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="relative flex h-2 w-2 shrink-0">
-                  {agentEffective && (
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#73EBFF]/70" />
-                  )}
-                  <span
-                    className={`relative inline-flex h-2 w-2 rounded-full ${
-                      agentEffective ? 'bg-[#73EBFF]'
-                        : recordingState === 'failed'
-                          ? 'bg-rose-400'
-                          : 'bg-white/35'
-                    }`}
-                  />
-                </span>
+          {error && (
+            <div
+              role="alert"
+              className="absolute inset-x-4 bottom-4 z-20 mx-auto max-w-md rounded-2xl border border-rose-500/35 bg-[#1B0B14]/92 px-4 py-3 text-xs font-medium text-rose-100 backdrop-blur-md shadow-xl"
+            >
+              {error}
+            </div>
+          )}
+        </section>
+
+        {/* Live Session Notes Drawer (Docked Side Panel on Desktop, Floating Sheet on Mobile) */}
+        <AnimatePresence initial={false}>
+          {showNotes && (
+            <motion.aside
+              initial={{ opacity: 0, x: 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 16 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              aria-label="Live session notes"
+              className="absolute inset-x-3 bottom-3 z-20 flex max-h-[52%] flex-col overflow-hidden rounded-3xl border border-white/[0.12] bg-[#0A1020]/95 shadow-[0_20px_54px_rgba(0,0,0,0.68)] backdrop-blur-xl lg:static lg:inset-auto lg:max-h-none lg:w-[340px] lg:shrink-0 lg:shadow-none"
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-bold">LYNQQ Agent</p>
-                  <p className="truncate text-[10px] text-white/55">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate font-display text-sm font-bold tracking-[-0.015em] text-white">
+                      Live Notes
+                    </p>
+                    {agentEffective && (
+                      <span className="text-[11px] font-semibold text-[#73EBFF]">· Live</span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 truncate text-xs text-white/55">
                     {agentEffective
-                      ? 'In the room · taking notes live'
+                      ? 'Capturing notes automatically'
                       : status === 'ended'
-                        ? 'Left the room · notes saved to your session'
+                        ? 'Saved to your session'
                         : recordingState === 'failed'
-                          ? 'Agent unavailable · recording could not start'
+                          ? 'Live notes unavailable'
                           : status === 'live'
-                            ? 'Agent connecting to the room…'
-                            : 'Joining the room…'}
+                            ? 'Connecting note-taker…'
+                            : 'Preparing note-taker…'}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setShowNotes(false)}
+                  aria-label="Hide session notes"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowNotes(false)}
-                className="rounded-full p-1.5 text-white/50 transition hover:bg-white/10 hover:text-white"
-                aria-label="Hide agent notes"
-              >
-                <ChevronDown className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
-              {agentNotes.length === 0 ? (
-                <p className="text-[11px] leading-relaxed text-white/45">
-                  {agentEffective
-                    ? 'Listening… notes appear here every few seconds, visible to both of you.'
-                    : status === 'ended'
-                      ? 'The call has ended. The recording is being processed.'
-                      : recordingState === 'failed'
-                        ? 'The recording agent could not start, so live notes are unavailable for this call.'
-                        : 'The agent will display the conversation notes here as soon as it connects.'}
-                  {!agentEffective && recordingState === 'failed' && recordingError && (
-                    <span className="mt-2 block break-words rounded-md border border-rose-400/20 bg-rose-400/5 px-2 py-1.5 font-mono text-[10px] leading-relaxed text-rose-200/80">
-                      {recordingError.slice(0, 300)}
-                    </span>
-                  )}
+              {/* Compact Session Context Strip */}
+              <div className="border-b border-white/[0.07] bg-white/[0.02] px-5 py-3 text-xs">
+                <p className="font-medium text-white/90 truncate">{consultation.topic}</p>
+                <p className="mt-0.5 text-[11px] text-white/50 tabular-nums">
+                  With {counterpartName} · Rs {billing.ratePerMinute}/min
                 </p>
-              ) : (
-                agentNotes.map((note, index) => (
-                  <div key={`${note.at}-${index}`} className="flex gap-2.5">
-                    <span className="mt-0.5 shrink-0 text-[10px] font-medium tabular-nums text-[#73EBFF]/70">
-                      {new Date(note.at).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-5 py-4">
+                {agentNotes.length === 0 ? (
+                  <div className="flex h-full min-h-[160px] flex-col items-center justify-center text-center px-2">
+                    <span
+                      className="flex h-10 w-10 items-center justify-center rounded-full bg-[#73EBFF]/10 text-[#73EBFF]"
+                      aria-hidden="true"
+                    >
+                      <NotebookPen className="h-4 w-4" />
                     </span>
-                    <p className="min-w-0 text-[11px] leading-relaxed text-white/80">
-                      {note.text}
+                    <p className="mt-3 font-display text-xs font-semibold text-white/85">
+                      {agentEffective
+                        ? 'Listening to your conversation'
+                        : status === 'ended'
+                          ? 'Processing session recording'
+                          : recordingState === 'failed'
+                            ? 'Live notes unavailable'
+                            : 'Waiting for session audio'}
                     </p>
+                    <p className="mt-1 max-w-[240px] text-xs leading-relaxed text-white/45">
+                      {agentEffective
+                        ? 'Key takeaways will appear here automatically and remain visible to both of you.'
+                        : status === 'ended'
+                          ? 'Your summary and transcript will appear on your session card.'
+                          : recordingState === 'failed'
+                            ? 'The note-taker could not connect for this call.'
+                            : 'Takeaways stream here automatically once the call starts.'}
+                    </p>
+                    {!agentEffective && recordingState === 'failed' && recordingError && (
+                      <p className="mt-3 w-full break-words rounded-xl border border-rose-400/20 bg-rose-400/[0.06] px-3 py-2 text-left font-mono text-[10px] leading-relaxed text-rose-200/80">
+                        {recordingError.slice(0, 300)}
+                      </p>
+                    )}
                   </div>
-                ))
-              )}
-              <div ref={notesEndRef} />
-            </div>
+                ) : (
+                  <div className="space-y-3.5">
+                    {agentNotes.map((note, index) => (
+                      <div
+                        key={`${note.at}-${index}`}
+                        className="border-b border-white/[0.06] pb-3 last:border-b-0 last:pb-0"
+                      >
+                        <span className="block text-[11px] font-medium tabular-nums text-[#73EBFF]/80">
+                          {new Date(note.at).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        <p className="mt-1 text-xs leading-relaxed text-white/85">{note.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div ref={notesEndRef} />
+              </div>
 
-            <p className="border-t border-white/10 px-4 py-2.5 text-[10px] leading-relaxed text-white/40">
-              Notes are shared with both participants and saved with the full transcript on
-              your session card after the call.
-            </p>
-          </aside>
-        )}
-
-        {/* Deterrence watermark: carries the participant id and a timestamp. */}
-        <div className="pointer-events-none absolute inset-0 flex items-end justify-end p-5">
-          <span className="rotate-[-12deg] text-[10px] font-semibold tracking-widest text-white/25">
-            LYNQQ · {userId.slice(-6)} · {clock}
-          </span>
-        </div>
-
-        {error && (
-          <div
-            role="alert"
-            className="absolute inset-x-4 bottom-4 rounded-2xl border border-rose-500/30 bg-rose-500/15 px-4 py-3 text-xs text-rose-100"
-          >
-            {error}
-          </div>
-        )}
+              <div className="border-t border-white/[0.08] px-5 py-3">
+                <p className="text-[11px] leading-relaxed text-white/45">
+                  Shared with both participants and saved with your transcript after the call.
+                </p>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
       </main>
 
-      <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-white/10 px-4 py-4 pb-safe">
-        <button
-          type="button"
-          onClick={toggleMute}
-          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 text-xs font-semibold hover:bg-white/10"
-        >
-          {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-          {muted ? 'Unmute' : 'Mute'}
-        </button>
-        <button
-          type="button"
-          onClick={toggleCamera}
-          className="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 text-xs font-semibold hover:bg-white/10"
-        >
-          {cameraOff ? <VideoOff className="h-4 w-4" /> : <Video className="h-4 w-4" />}
-          {cameraOff ? 'Start video' : 'Stop video'}
-        </button>
-        <button
-          type="button"
-          onClick={() => void handleLeave()}
-          className="inline-flex min-h-11 items-center gap-2 rounded-full bg-rose-500 px-5 text-xs font-bold text-white hover:bg-rose-600"
-        >
-          <PhoneOff className="h-4 w-4" />
-          {isMentor ? 'End & wrap up' : 'Leave session'}
-        </button>
-      </footer>
+      {/* Floating Studio Control Dock */}
+      <footer className="flex flex-col items-center gap-2 px-4 pt-1 pb-[calc(0.9rem+env(safe-area-inset-bottom,0px))] shrink-0">
+        {/* Compact mobile billing readout */}
+        <p className="text-[11px] font-medium tabular-nums text-white/60 sm:hidden">
+          {billing.billedMinutes} min · Rs {billing.charge.toFixed(2)}
+        </p>
 
-      <p className="px-4 pb-3 text-center text-[10px] leading-relaxed text-white/35">
-        This session is recorded by the LYNQQ agent for both participants and is watermarked with
-        your account id. Screen recording or sharing is not permitted.
-      </p>
+        <div className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-white/[0.12] bg-[#0A1020]/90 p-1.5 sm:p-2 backdrop-blur-xl shadow-[0_16px_44px_rgba(0,0,0,0.6)]">
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-pressed={muted}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border px-3.5 sm:px-4 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer whitespace-nowrap ${
+              muted
+                ? 'border-rose-400/40 bg-rose-500/20 text-rose-100 hover:bg-rose-500/28'
+                : 'border-white/[0.1] bg-white/[0.06] text-white hover:bg-white/[0.12]'
+            }`}
+          >
+            {muted ? (
+              <MicOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Mic className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">{muted ? 'Unmute' : 'Mute'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleCamera}
+            aria-pressed={cameraOff}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border px-3.5 sm:px-4 text-xs font-semibold transition-all active:scale-[0.97] cursor-pointer whitespace-nowrap ${
+              cameraOff
+                ? 'border-rose-400/40 bg-rose-500/20 text-rose-100 hover:bg-rose-500/28'
+                : 'border-white/[0.1] bg-white/[0.06] text-white hover:bg-white/[0.12]'
+            }`}
+          >
+            {cameraOff ? (
+              <VideoOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <Video className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className="hidden sm:inline">{cameraOff ? 'Start video' : 'Stop video'}</span>
+          </button>
+
+          {peers.length === 1 && (
+            <button
+              type="button"
+              onClick={() =>
+                setStageLayout((current) => (current === 'spotlight' ? 'split' : 'spotlight'))
+              }
+              aria-label={
+                stageLayout === 'spotlight'
+                  ? 'Switch to side-by-side view'
+                  : 'Switch to spotlight view'
+              }
+              title={
+                stageLayout === 'spotlight' ? 'Side-by-side view' : 'Spotlight view'
+              }
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.06] px-3 sm:px-4 text-xs font-semibold text-white transition-all hover:bg-white/[0.12] active:scale-[0.97] cursor-pointer whitespace-nowrap"
+            >
+              {stageLayout === 'spotlight' ? (
+                <Columns2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden md:inline">
+                {stageLayout === 'spotlight' ? 'Split' : 'Focus'}
+              </span>
+            </button>
+          )}
+
+          <span className="mx-0.5 h-6 w-px bg-white/[0.12]" aria-hidden="true" />
+
+          <button
+            type="button"
+            onClick={() => void handleLeave()}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-rose-500 px-5 font-display text-xs sm:text-sm font-semibold text-white shadow-[0_6px_20px_rgba(244,63,94,0.32)] transition-all hover:bg-rose-600 active:scale-[0.97] cursor-pointer whitespace-nowrap"
+          >
+            <PhoneOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{isMentor ? 'End session' : 'Leave'}</span>
+          </button>
+        </div>
+
+        <p className="hidden text-center text-[11px] text-white/35 sm:block">
+          Private session recorded and watermarked for both participants · Screen sharing or
+          recording is prohibited
+        </p>
+      </footer>
     </div>
   );
 }

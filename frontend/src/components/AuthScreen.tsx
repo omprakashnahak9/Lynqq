@@ -148,12 +148,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setView(next);
   };
 
-  const handleSocialAuth = (provider: 'google' | 'apple') => {
-    setErrorMsg(
-      `${provider === 'google' ? 'Google' : 'Apple'} sign-in isn't enabled yet. Please continue with your email address.`,
-    );
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
@@ -351,10 +345,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     ? 'bg-[#12151E]/90 border border-white/[0.1] text-white placeholder:text-white/45 focus:border-[#73EBFF]/65'
     : 'bg-white border border-[#0A131A]/45 text-[#0A131A] placeholder:text-[#0A131A]/55 shadow-xs focus:border-[#0070FF] focus:ring-2 focus:ring-[#0070FF]/15';
 
-  const socialSurfaceClass = isDark
-    ? 'bg-white/[0.08] border border-white/[0.12] text-white hover:bg-white/[0.14]'
-    : 'bg-white border border-[#0A131A]/45 text-[#0A131A] hover:bg-slate-50 hover:border-[#0A131A]/75 shadow-xs';
-
   return (
     <div
       className={`min-h-[100dvh] w-full flex flex-col justify-between overflow-y-auto transition-colors duration-200 ${
@@ -446,59 +436,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               `Enter the 6-digit code sent to ${email}. It expires in 10 minutes.`}
           </p>
         </div>
-
-        {/* Social Auth Buttons (Log In & Initial Sign Up) */}
-        {!adminOnly && (view === 'login' || view === 'signup-email') && (
-          <>
-            <div className="w-full grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => handleSocialAuth('google')}
-                className={`min-h-[50px] px-4 rounded-full inline-flex items-center justify-center gap-2.5 text-sm font-medium transition-colors cursor-pointer ${socialSurfaceClass}`}
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#EA4335"
-                    d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M3.5 7.4l3.2 2.3C7.6 7.5 9.6 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.3 14.6 2.4 12 2.4c-3.7 0-6.9 2.1-8.5 5z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M12 21.6c2.5 0 4.7-.8 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-3.8 0-5.1-2.5-5.4-3.7l-3.2 2.5c1.6 3 4.8 4.9 8.6 4.9z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M21.2 12.2c0-.6-.1-1.1-.2-1.6H12v3.9h5.4c-.3 1.3-1.1 2.4-2 3.1l2.9 2.4c1.7-1.6 2.9-4 2.9-7.8z"
-                  />
-                </svg>
-                <span>Google</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSocialAuth('apple')}
-                className={`min-h-[50px] px-4 rounded-full inline-flex items-center justify-center gap-2.5 text-sm font-medium transition-colors cursor-pointer ${socialSurfaceClass}`}
-              >
-                <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
-                </svg>
-                <span>Apple</span>
-              </button>
-            </div>
-
-            {/* Or Divider */}
-            <div className="w-full flex items-center gap-3 my-5">
-              <span className={`h-px flex-1 ${isDark ? 'bg-white/12' : 'bg-[#0A131A]/20'}`} />
-              <span className={`text-xs font-medium ${isDark ? 'text-white/65' : 'text-[#0A131A]/70'}`}>
-                Or
-              </span>
-              <span className={`h-px flex-1 ${isDark ? 'bg-white/12' : 'bg-[#0A131A]/20'}`} />
-            </div>
-          </>
-        )}
 
         {/* Form */}
         {view === 'verification-pending' ? (

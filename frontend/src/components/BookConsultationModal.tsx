@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { X, Video, Calendar, Clock, Zap, Loader2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, ChevronRight, Loader2, Video, X } from 'lucide-react';
+import { motion } from 'motion/react';
 import { bookConsultation } from '../lib/consultations';
 import { apiUrl, ApiError } from '../lib/api';
 
@@ -30,6 +31,16 @@ function errorText(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
+function initialsFor(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'LQ';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+}
+
 interface Mentor {
   id: string;
   name: string;
@@ -58,7 +69,6 @@ export function BookConsultationModal({
   mentor,
   isOpen,
   onClose,
-  onBooked,
   onInstantConnect,
 }: BookConsultationModalProps) {
   const [mode, setMode] = useState<BookingMode>('choose');
@@ -66,6 +76,7 @@ export function BookConsultationModal({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const perMinuteRate =
     mentor.perMinuteRate ??
@@ -81,14 +92,27 @@ export function BookConsultationModal({
       setTopic('');
       setError('');
       setErrors({});
+      setAvatarFailed(false);
     }
   }, [isOpen, mentor]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isLoading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isLoading, onClose]);
+
   if (!isOpen) return null;
 
-  const handleInstantConnect = async () => {
+  const handleInstantConnect = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     if (!topic.trim()) {
-      setError('Please enter a topic for the consultation');
+      setError('Please enter a topic for the consultation.');
       return;
     }
 
@@ -110,172 +134,253 @@ export function BookConsultationModal({
       onClose();
     } catch (err) {
       setErrors(fieldErrors(err));
-      setError(errorText(err, 'Failed to send instant connect request'));
+      setError(errorText(err, 'Failed to send instant connect request.'));
     } finally {
       setIsLoading(false);
     }
   };
 
+  const roleLine = [mentor.roleTitle, mentor.company ? `at ${mentor.company}` : '']
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#030408]/70 backdrop-blur-md p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="book-consultation-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !isLoading) {
+          onClose();
+        }
+      }}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 14, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+        className="w-full sm:max-w-[440px] max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[#0A131A]/18 dark:border-white/[0.14] bg-white/98 dark:bg-[#0A1020]/96 backdrop-blur-xl shadow-[0_24px_60px_rgba(10,19,26,0.22)] dark:shadow-[0_28px_70px_rgba(0,0,0,0.72)]"
+      >
+        {/* Mobile sheet grab handle */}
+        <div className="sm:hidden flex justify-center pt-3 shrink-0" aria-hidden="true">
+          <span className="w-10 h-1 rounded-full bg-[#0A131A]/15 dark:bg-white/15" />
+        </div>
+
         {/* Header */}
-        <div className="sticky top-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 p-6 flex items-start justify-between">
-          <div className="flex items-center gap-4">
-            {mentor.avatarUrl ? (
+        <header className="px-5 sm:px-6 pt-4 sm:pt-6 pb-4 border-b border-[#0A131A]/[0.08] dark:border-white/[0.08] flex items-center justify-between gap-3.5 shrink-0">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {mentor.avatarUrl && !avatarFailed ? (
               <img
                 src={apiUrl(mentor.avatarUrl)}
                 alt={mentor.name}
-                className="w-16 h-16 rounded-full object-cover"
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarFailed(true)}
+                className="w-13 h-13 rounded-full object-cover border border-[#0A131A]/12 dark:border-white/[0.14] shrink-0"
               />
             ) : (
-              <div className="w-16 h-16 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 flex items-center justify-center text-white text-2xl font-bold">
-                {mentor.name.charAt(0)}
-              </div>
+              <span
+                className="w-13 h-13 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/15 dark:border-transparent text-[#0A131A] font-display text-base font-bold flex items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                {initialsFor(mentor.name)}
+              </span>
             )}
-            <div>
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                Book with {mentor.name}
+            <div className="min-w-0">
+              <h2
+                id="book-consultation-title"
+                className="font-display text-lg font-bold tracking-[-0.02em] text-[#0A131A] dark:text-white truncate"
+              >
+                {mentor.name}
               </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                {mentor.roleTitle} at {mentor.company}
-              </p>
-              {mentor.isOnline && (
-                <div className="flex items-center gap-1.5 mt-1">
-                  <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                  <span className="text-xs text-green-600 dark:text-green-400 font-medium">
-                    Online now
-                  </span>
-                </div>
+              {roleLine && (
+                <p className="mt-0.5 text-xs text-[#0A131A]/65 dark:text-white/65 truncate">
+                  {roleLine}
+                </p>
               )}
+              <div className="mt-1 flex items-center gap-1.5 text-xs font-medium tabular-nums">
+                <span
+                  className={
+                    mentor.isOnline
+                      ? 'text-[#0070FF] dark:text-[#73EBFF]'
+                      : 'text-[#0A131A]/45 dark:text-white/45'
+                  }
+                >
+                  {mentor.isOnline ? 'Available now' : 'Offline'}
+                </span>
+                <span aria-hidden="true" className="text-[#0A131A]/25 dark:text-white/25">
+                  ·
+                </span>
+                <span className="text-[#0A131A]/70 dark:text-white/70">
+                  Rs {perMinuteRate}/min
+                </span>
+              </div>
             </div>
           </div>
+
           <button
+            type="button"
             onClick={onClose}
             disabled={isLoading}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 disabled:opacity-50"
+            aria-label="Close booking dialog"
+            className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center text-[#0A131A]/60 dark:text-white/60 hover:text-[#0A131A] dark:hover:text-white hover:bg-[#0A131A]/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
           >
-            <X className="w-6 h-6" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
-        </div>
+        </header>
 
-        {/* Content */}
-        <div className="p-6 space-y-6">
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 pb-safe sm:pb-6">
           {/* Choose Mode */}
           {mode === 'choose' && (
-            <div className="space-y-4">
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                Choose how you'd like to connect:
+            <div className="space-y-3.5">
+              <p className="text-xs font-medium text-[#0A131A]/60 dark:text-white/55">
+                Choose how you&apos;d like to connect
               </p>
 
-              {/* Instant Connect Option */}
-              {mentor.isOnline && (
+              {mentor.isOnline ? (
                 <button
+                  type="button"
                   onClick={() => setMode('instant')}
-                  className="w-full p-6 rounded-xl border-2 border-green-500 bg-green-50 dark:bg-green-900/20 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors text-left group"
+                  className="w-full text-left rounded-2xl border border-[#0A131A]/14 dark:border-white/[0.12] bg-[#F7F9FC] dark:bg-white/[0.04] hover:border-[#0070FF]/55 dark:hover:border-[#73EBFF]/45 hover:bg-[#0070FF]/[0.04] dark:hover:bg-[#73EBFF]/[0.06] p-4 sm:p-5 transition-all duration-150 cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
                 >
-                  <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-full bg-green-500 flex items-center justify-center flex-shrink-0">
-                      <Zap className="w-6 h-6 text-white" />
-                    </div>
-                    <div className="flex-1">
-                      <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        Instant Connect
-                        <span className="px-2 py-0.5 rounded-full bg-green-500 text-white text-xs font-medium">
-                          Available Now
-                        </span>
-                      </h3>
-                      <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                        Connect immediately if the mentor accepts your request. Perfect for urgent
-                        questions or when inspiration strikes.
-                      </p>
-                      <p className="text-xs text-green-700 dark:text-green-400 mt-2 font-medium">
-                        ⚡ Get notified instantly when mentor accepts
+                  <div className="flex items-start gap-3.5">
+                    <span
+                      className="w-11 h-11 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/15 dark:border-transparent text-[#0A131A] flex items-center justify-center shrink-0"
+                      aria-hidden="true"
+                    >
+                      <Video className="w-5 h-5" />
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[#0A131A] dark:text-white">
+                          Instant Connect
+                        </h3>
+                        <ChevronRight
+                          className="w-4 h-4 text-[#0A131A]/40 dark:text-white/40 group-hover:translate-x-0.5 group-hover:text-[#0070FF] dark:group-hover:text-[#73EBFF] transition-all shrink-0"
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-[#0A131A]/65 dark:text-white/65">
+                        Start a live 1-on-1 video session as soon as {mentor.name} accepts your
+                        request.
                       </p>
                     </div>
                   </div>
-                </button>
-              )}
 
+                  <div className="mt-4 pt-3 border-t border-[#0A131A]/[0.07] dark:border-white/[0.08] flex items-center justify-between gap-3 text-xs tabular-nums">
+                    <span className="font-medium text-[#0070FF] dark:text-[#73EBFF]">
+                      Notified right away
+                    </span>
+                    <span className="font-medium text-[#0A131A]/65 dark:text-white/65 whitespace-nowrap">
+                      Rs {perMinuteRate}/min · Pay as you talk
+                    </span>
+                  </div>
+                </button>
+              ) : (
+                <div className="rounded-2xl border border-[#0A131A]/12 dark:border-white/[0.1] bg-[#F7F9FC] dark:bg-white/[0.03] p-5 text-center space-y-1.5">
+                  <p className="font-display text-sm font-semibold text-[#0A131A] dark:text-white">
+                    {mentor.name} is currently offline
+                  </p>
+                  <p className="text-xs leading-relaxed text-[#0A131A]/60 dark:text-white/60">
+                    Instant Connect opens as soon as they come back online.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
           {/* Instant Connect Form */}
           {mode === 'instant' && (
-            <div className="space-y-4">
+            <form onSubmit={handleInstantConnect} className="space-y-4" noValidate>
               <button
-                onClick={() => setMode('choose')}
-                className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setErrors({});
+                  setMode('choose');
+                }}
+                disabled={isLoading}
+                className="inline-flex items-center gap-1.5 min-h-[32px] text-xs font-semibold text-[#0A131A]/65 dark:text-white/65 hover:text-[#0A131A] dark:hover:text-white transition-colors cursor-pointer disabled:opacity-50"
               >
-                ← Back to options
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Back to options</span>
               </button>
 
-              <div className="p-4 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800">
-                <div className="flex items-center gap-2 text-green-700 dark:text-green-400">
-                  <Zap className="w-5 h-5" />
-                  <p className="text-sm font-medium">
-                    {mentor.name} will receive an instant notification
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              {/* Unified Session Terms Summary */}
+              <div className="rounded-2xl border border-[#0A131A]/10 dark:border-white/[0.1] bg-[#F7F9FC] dark:bg-white/[0.04] p-4 space-y-1.5">
                 <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  <span className="font-display text-sm font-semibold text-[#0A131A] dark:text-white">
                     Pay as you talk
                   </span>
-                  <span className="text-base font-bold text-slate-900 dark:text-white tabular-nums">
+                  <span className="font-display text-sm font-bold text-[#0070FF] dark:text-[#73EBFF] tabular-nums whitespace-nowrap">
                     Rs {perMinuteRate}/min
                   </span>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  Billed for every started minute you are in the call. It stops the moment you leave.
+                <p className="text-xs leading-relaxed text-[#0A131A]/65 dark:text-white/65">
+                  {mentor.name} receives an instant notification. Billing starts when you join and
+                  stops the moment you leave.
                 </p>
               </div>
 
+              {/* Topic Field */}
               <div>
-                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                <label
+                  htmlFor="instant-connect-topic"
+                  className="block text-xs font-semibold text-[#0A131A]/85 dark:text-white/85 mb-2"
+                >
                   What would you like to discuss?
                 </label>
                 <textarea
+                  id="instant-connect-topic"
                   value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
+                  onChange={(event) => {
+                    setTopic(event.target.value);
+                    if (error) setError('');
+                  }}
                   placeholder="E.g., Need advice on product strategy for my startup..."
                   rows={3}
-                  aria-invalid={!!errors.topic}
-                  className={`w-full px-4 py-3 rounded-lg border bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 ${errors.topic ? 'border-red-500 focus:ring-red-500' : 'border-slate-300 dark:border-slate-600 focus:ring-green-500'}`}
+                  aria-invalid={Boolean(errors.topic)}
                   disabled={isLoading}
+                  className={`w-full px-4 py-3 rounded-2xl border text-sm leading-relaxed resize-none transition-colors focus:outline-none disabled:opacity-60 ${
+                    errors.topic
+                      ? 'bg-white dark:bg-[#12151E]/90 border-rose-500 text-[#0A131A] dark:text-white placeholder:text-[#0A131A]/45 dark:placeholder:text-white/40 focus:ring-2 focus:ring-rose-500/20'
+                      : 'bg-white dark:bg-[#12151E]/90 border-[#0A131A]/25 dark:border-white/[0.12] text-[#0A131A] dark:text-white placeholder:text-[#0A131A]/45 dark:placeholder:text-white/40 focus:border-[#0070FF] dark:focus:border-[#73EBFF]/65 focus:ring-2 focus:ring-[#0070FF]/15 dark:focus:ring-[#73EBFF]/15'
+                  }`}
                 />
               </div>
 
               {error && (
-                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-sm text-red-700 dark:text-red-400 whitespace-pre-line">
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-rose-500/25 bg-rose-500/[0.08] px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:text-rose-300 whitespace-pre-line"
+                >
                   {error}
                 </div>
               )}
 
               <button
-                onClick={handleInstantConnect}
+                type="submit"
                 disabled={isLoading || !topic.trim()}
-                className="w-full px-6 py-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full min-h-[48px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/25 dark:border-transparent text-[#0A131A] font-display text-sm font-semibold shadow-[0_6px_24px_rgba(115,235,255,0.22)] hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
               >
                 {isLoading ? (
                   <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    Sending request...
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                    <span>Sending request…</span>
                   </>
                 ) : (
                   <>
-                    <Zap className="w-5 h-5" />
-                    Send Instant Connect Request
+                    <Video className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Send Instant Request</span>
                   </>
                 )}
               </button>
-            </div>
+            </form>
           )}
-
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

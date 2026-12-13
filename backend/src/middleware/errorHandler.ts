@@ -23,12 +23,48 @@ export function notFoundHandler(req: Request, _res: Response, next: NextFunction
   next(AppError.notFound(`No route matches ${req.method} ${safePath(req)}.`));
 }
 
+function isDatabaseOfflineError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const name = error.name ?? '';
+  const msg = error.message ?? '';
+  return (
+    name === 'MongooseError' ||
+    name === 'MongoNetworkError' ||
+    name === 'MongoServerSelectionError' ||
+    name === 'MongoNotConnectedError' ||
+    msg.includes('buffering timed out') ||
+    msg.includes('Client must be connected') ||
+    msg.includes('before initial connection is complete')
+  );
+}
+
 export function errorHandler(
   error: unknown,
   req: Request,
   res: Response,
   _next: NextFunction,
 ): void {
+  if (isDatabaseOfflineError(error)) {
+    logger.warn({ requestId: req.id, path: safePath(req), method: req.method }, 'Database offline — returning graceful fallback');
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
+    if (req.method === 'GET') {
+      const cleanPath = safePath(req);
+      res.json({ data: cleanPath.endsWith('s') || cleanPath.endsWith('s/') ? [] : {} });
+      return;
+    }
+    res.status(503).json({
+      error: {
+        code: 'DATABASE_OFFLINE',
+        message: 'Service temporarily unavailable (database offline).',
+        requestId: req.id,
+      },
+    });
+    return;
+  }
+
   let normalized: AppError;
 
   if (error instanceof AppError) {

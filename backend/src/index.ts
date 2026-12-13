@@ -1,5 +1,5 @@
 import { createApp } from './app.js';
-import { connectDatabase, disconnectDatabase } from './config/database.js';
+import { connectDatabase, disconnectDatabase, isDatabaseReady } from './config/database.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { Consultation } from './models/Consultation.js';
@@ -9,36 +9,41 @@ import { WalletOrder } from './models/WalletOrder.js';
 import { attachSocketServer } from './realtime/socket.js';
 
 async function bootstrap(): Promise<void> {
-  console.log('🚀 Starting LYNQQ backend...');
-  console.log('📦 Connecting to MongoDB...');
+  console.log('🚀 Starting LYNQQ server...');
+  console.log('📦 Checking MongoDB connection...');
 
   await connectDatabase();
 
-  console.log('✅ MongoDB connected successfully!');
-  console.log('🔍 Creating database indexes...');
+  if (isDatabaseReady()) {
+    console.log('✅ MongoDB connected successfully!');
+    console.log('🔍 Creating database indexes...');
 
-  // Drop conflicting roomId index if it exists
-  try {
-    await Consultation.collection.dropIndex('roomId_1');
-    console.log('🗑️  Dropped old roomId index');
-  } catch (error) {
-    // Index doesn't exist, that's fine
+    // Drop conflicting roomId index if it exists
+    try {
+      await Consultation.collection.dropIndex('roomId_1');
+      console.log('🗑️  Dropped old roomId index');
+    } catch (error) {
+      // Index doesn't exist, that's fine
+    }
+
+    await Promise.all([
+      ProfessionalApplication.createIndexes(),
+      Wallet.createIndexes(),
+      WalletOrder.createIndexes(),
+      Consultation.createIndexes(),
+    ]);
+
+    console.log('✅ Indexes created');
+  } else {
+    console.log('ℹ️  Skipping database index setup (database offline)');
   }
 
-  await Promise.all([
-    ProfessionalApplication.createIndexes(),
-    Wallet.createIndexes(),
-    WalletOrder.createIndexes(),
-    Consultation.createIndexes(),
-  ]);
-
-  console.log('✅ Indexes created');
   console.log('🌐 Starting HTTP server...');
 
   const app = createApp();
-  const server = app.listen(env.PORT, () => {
-    console.log(`\n✅ LYNQQ API Server is running!`);
-    console.log(`📍 URL: http://localhost:${env.PORT}`);
+  const server = app.listen(env.PORT, '0.0.0.0', () => {
+    console.log(`\n✅ LYNQQ Server is running!`);
+    console.log(`📍 URL: http://0.0.0.0:${env.PORT}`);
     console.log(`🌍 Environment: ${env.NODE_ENV}`);
     console.log(`🔗 Allowed Origins: ${env.allowedOrigins.join(', ')}`);
     console.log(`\n🎉 Server ready to accept connections!\n`);

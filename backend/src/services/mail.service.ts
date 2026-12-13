@@ -28,11 +28,6 @@ function getTransporter(): Transporter | null {
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
       secure: env.SMTP_SECURE,
-      // Bound every phase: on throttled hosts a hanging SMTP handshake must
-      // fail in seconds, never stall the request that triggered the email.
-      connectionTimeout: 8_000,
-      greetingTimeout: 8_000,
-      socketTimeout: 15_000,
       ...(env.SMTP_USER && env.SMTP_PASS
         ? { auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } }
         : {}),
