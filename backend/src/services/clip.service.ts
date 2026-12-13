@@ -18,6 +18,17 @@ const ffmpegPath: string = require('@ffmpeg-installer/ffmpeg').path as string;
 
 export const DEMO_CLIP_MAX_SECONDS = 60;
 
+/** LYNQQ watermark baked into the demo asset at upload time (bottom-right). */
+const WATERMARK_TRANSFORM = {
+  overlay: 'text:arial_30:LYNQQ',
+  gravity: 'south_east',
+  x: 16,
+  y: 14,
+  opacity: 75,
+  width: 220,
+  crop: 'scale',
+};
+
 function runFfmpeg(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile(ffmpegPath, args, { timeout: 3 * 60 * 1000 }, (error) => {
@@ -61,34 +72,9 @@ interface ClipContext {
 async function publishDemoPost(ctx: ClipContext, uploaded: { secure_url: string }): Promise<void> {
   const { consultationId, mentorId, topic, clipPublicId, clipLength } = ctx;
 
-  // Permanent LYNQQ watermark burned into the demo clip (bottom-right).
-  let demoVideoUrl = uploaded.secure_url;
-  try {
-    const watermarked = await cloudinary.uploader.explicit(clipPublicId, {
-      type: 'upload',
-      eager_async: false,
-      eager: [
-        {
-          overlay: 'text:arial_30:LYNQQ',
-          gravity: 'south_east',
-          x: 16,
-          y: 14,
-          opacity: 75,
-          width: 220,
-          crop: 'scale',
-          format: 'mp4',
-        },
-      ],
-    });
-    const eagerUrl = (watermarked as { eager?: Array<{ secure_url?: string }> }).eager?.[0]
-      ?.secure_url;
-    if (eagerUrl) demoVideoUrl = eagerUrl;
-  } catch (watermarkError) {
-    logger.warn(
-      { err: watermarkError, consultationId },
-      'Demo clip watermark failed; publishing unwatermarked clip',
-    );
-  }
+  // The LYNQQ watermark is baked in at upload time (WATERMARK_TRANSFORM on
+  // every demo upload), so the stored asset itself is watermarked.
+  const demoVideoUrl = uploaded.secure_url;
 
   const application = await ProfessionalApplication.findOne({
     userId: mentorId,
@@ -221,6 +207,7 @@ export async function generateDemoClipFromFile(
         public_id: `consultation_${consultationId}`,
         resource_type: 'video',
         overwrite: true,
+        transformation: [WATERMARK_TRANSFORM],
       });
     } else {
       await cutSegment(sourcePath, clipPath, start, clipLength);
@@ -230,6 +217,7 @@ export async function generateDemoClipFromFile(
         public_id: `consultation_${consultationId}`,
         resource_type: 'video',
         overwrite: true,
+        transformation: [WATERMARK_TRANSFORM],
       });
     }
     await publishDemoPost(
@@ -303,6 +291,7 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
         public_id: `consultation_${consultationId}`,
         resource_type: 'video',
         overwrite: true,
+        transformation: [WATERMARK_TRANSFORM],
       });
     } else {
       try {
@@ -320,6 +309,7 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
               crop: 'limit',
               format: 'mp4',
             },
+            WATERMARK_TRANSFORM,
           ],
         });
         logger.info({ consultationId, elapsedMs: Date.now() - startedAt }, 'Demo clip: trimmed by Cloudinary');
@@ -334,6 +324,7 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
           public_id: `consultation_${consultationId}`,
           resource_type: 'video',
           overwrite: true,
+          transformation: [WATERMARK_TRANSFORM],
         });
       }
     }
