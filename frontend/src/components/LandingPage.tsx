@@ -301,7 +301,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <section
             ref={trackRef}
             aria-label="App showcase"
-            className="relative h-[520dvh] w-full rounded-b-[26px] sm:rounded-b-[36px] lg:rounded-b-[44px]"
+            className="relative h-[360dvh] w-full rounded-b-[26px] sm:rounded-b-[36px] lg:rounded-b-[44px]"
           >
             {/* Scroll anchors for sections 2, 3, and 4 */}
             <div
@@ -455,12 +455,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* SECTION 8: Why mentors choose LYNQQ? editorial showcase card */}
       <WhyChooseShowcaseSection config={MENTOR_SHOWCASE_CONFIG} isDark={isDark} />
 
-      {/* SECTION 9: Closing CTA card with Open Peeps walking crowd canvas */}
-      <JoinCrowdSection isDark={isDark} onJoin={onLogin} />
+      {/* CLOSING CTA + FOOTER: Single continuous atmospheric canvas blending Section 9 into the footer and LYNQQ wordmark */}
+      <div
+        className="relative isolate w-full overflow-hidden transition-colors duration-200"
+        style={{
+          background: isDark
+            ? 'radial-gradient(76% 30% at 50% 24%, rgba(28, 88, 245, 0.36) 0%, rgba(14, 48, 168, 0.16) 44%, rgba(3, 4, 8, 0) 76%), radial-gradient(95% 46% at 50% 100%, rgba(56, 130, 255, 0.56) 0%, rgba(22, 72, 216, 0.34) 44%, rgba(3, 4, 8, 0) 82%), linear-gradient(180deg, #030408 0%, #050C24 22%, #07143B 46%, #0B2266 74%, #133EB8 100%)'
+            : 'radial-gradient(76% 30% at 50% 24%, rgba(142, 192, 255, 0.42) 0%, rgba(198, 224, 255, 0.2) 44%, rgba(244, 247, 252, 0) 76%), radial-gradient(92% 46% at 50% 96%, rgba(124, 178, 255, 0.72) 0%, rgba(164, 198, 255, 0.42) 48%, rgba(244, 247, 252, 0) 84%), linear-gradient(180deg, #F4F7FC 0%, #EBF2FE 22%, #DDEAFF 48%, #C3D8FF 74%, #9BC4FF 100%)',
+        }}
+      >
+        {/* Animated walking crowd blended behind the LYNQQ wordmark */}
+        <WalkingCrowdCanvas isDark={isDark} />
 
-      {/* FOOTER: Monumental architectural footer with monospace nav grid & edge-to-edge LYNQQ mark */}
-      <div ref={footerWrapRef} className="w-full">
-        <LandingFooter isDark={isDark} onLogin={onLogin} />
+        {/* SECTION 9: Closing CTA flowing directly into the footer */}
+        <JoinCrowdSection onJoin={onLogin} />
+
+        {/* FOOTER: Monumental architectural footer sharing the same continuous canvas */}
+        <div ref={footerWrapRef} className="relative z-10 w-full">
+          <LandingFooter onLogin={onLogin} />
+        </div>
       </div>
     </div>
   );
@@ -1084,21 +1097,18 @@ interface CrowdPeep {
 const randomRange = (min: number, max: number) => min + Math.random() * (max - min);
 
 /**
- * Section 9: Closing rounded card inviting visitors to drop confusion and join LYNQQ,
- * anchored by the live Open Peeps walking crowd canvas along the bottom edge.
+ * Live Open Peeps walking crowd canvas used as an atmospheric blended layer
+ * behind the monumental LYNQQ wordmark in the landing footer.
  */
-const JoinCrowdSection: React.FC<{isDark: boolean; onJoin: () => void}> = ({
-  isDark,
-  onJoin,
-}) => {
-  const sectionRef = useRef<HTMLElement | null>(null);
+const WalkingCrowdCanvas: React.FC<{isDark: boolean}> = ({isDark}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const reduceMotion = usePrefersReducedMotion();
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const section = sectionRef.current;
-    if (!canvas || !section) return;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -1324,7 +1334,7 @@ const JoinCrowdSection: React.FC<{isDark: boolean; onJoin: () => void}> = ({
       },
       {threshold: 0.01}
     );
-    observer.observe(section);
+    observer.observe(container);
 
     const resizeObserver = new ResizeObserver(() => {
       resize();
@@ -1355,55 +1365,75 @@ const JoinCrowdSection: React.FC<{isDark: boolean; onJoin: () => void}> = ({
   }, [reduceMotion]);
 
   return (
-    <section
-      id="section-9"
-      ref={sectionRef}
-      aria-labelledby="section-9-heading"
-      className="relative w-full bg-[#F4F7FC] px-2 pb-8 pt-4 transition-colors duration-200 dark:bg-[#030408] sm:px-5 sm:pb-12 lg:px-9 lg:pb-16"
-    >
+    <>
       <div
-        className="relative mx-auto flex min-h-[600px] w-full flex-col justify-between overflow-hidden rounded-[26px] text-center shadow-[0_24px_70px_rgba(10,19,26,0.06)] ring-1 ring-[#0070FF]/[0.08] transition-colors duration-200 dark:shadow-[0_24px_70px_rgba(0,0,0,0.55)] dark:ring-white/[0.08] sm:min-h-[680px] sm:rounded-[36px] lg:min-h-[760px] lg:rounded-[44px]"
+        ref={containerRef}
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 bottom-0 h-[220px] w-full overflow-hidden transition-opacity duration-300 sm:h-[320px] lg:h-[430px] ${
+          isDark
+            ? 'opacity-[0.44] mix-blend-luminosity'
+            : 'opacity-[0.28] mix-blend-multiply'
+        }`}
         style={{
-          background: isDark
-            ? 'radial-gradient(84% 58% at 50% 0%, rgba(28, 88, 245, 0.46) 0%, rgba(14, 48, 168, 0.2) 48%, rgba(7, 9, 14, 0) 82%), radial-gradient(92% 76% at 50% 100%, rgba(126, 198, 255, 0.36) 0%, rgba(22, 72, 216, 0.26) 48%, rgba(7, 9, 14, 0) 82%), linear-gradient(180deg, #0B1E54 0%, #070D1F 38%, #07090E 64%, #0C2366 100%)'
-            : 'radial-gradient(86% 60% at 50% 0%, rgba(142, 192, 255, 0.46) 0%, rgba(200, 225, 255, 0.2) 48%, rgba(255, 255, 255, 0) 82%), radial-gradient(90% 72% at 50% 100%, rgba(126, 198, 255, 0.42) 0%, rgba(186, 220, 255, 0.18) 52%, rgba(255, 255, 255, 0) 82%), linear-gradient(180deg, #E3EFFF 0%, #F7FAFF 36%, #FFFFFF 64%, #D8E9FF 100%)',
+          maskImage:
+            'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.14) 18%, rgba(0, 0, 0, 0.72) 48%, black 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.14) 18%, rgba(0, 0, 0, 0.72) 48%, black 100%)',
         }}
       >
+        <canvas
+          id="crowd-canvas"
+          ref={canvasRef}
+          aria-label="Animated crowd of people walking behind LYNQQ"
+          className="block h-full w-full"
+        />
+      </div>
+      {/* Soft atmospheric glaze starting at 0 opacity so there is zero horizontal seam above the walking crowd */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[220px] w-full sm:h-[320px] lg:h-[430px]"
+        style={{
+          background: isDark
+            ? 'linear-gradient(180deg, rgba(11, 34, 102, 0) 0%, rgba(11, 34, 102, 0.12) 42%, rgba(19, 62, 184, 0.3) 100%)'
+            : 'linear-gradient(180deg, rgba(198, 217, 255, 0) 0%, rgba(198, 217, 255, 0.12) 42%, rgba(155, 196, 255, 0.26) 100%)',
+        }}
+      />
+    </>
+  );
+};
 
-        {/* Catchy heading + concise subcopy + CTA */}
-        <div className="relative z-10 mx-auto flex max-w-[780px] flex-col items-center px-6 pt-16 sm:px-10 sm:pt-20 lg:pt-24">
-          <h2
-            id="section-9-heading"
-            className="font-display text-[clamp(2rem,4.6vw,3.85rem)] leading-[1.06] font-semibold tracking-[-0.04em] text-[#0A131A] [text-wrap:balance] dark:text-white"
-          >
-            Leave the confusion behind.
-            <span className="mt-1 block text-[#0070FF] dark:text-[#60A5FA]">
-              Step in with LYNQQ.
-            </span>
-          </h2>
+/**
+ * Section 9: Borderless closing CTA blended seamlessly into the continuous footer canvas.
+ */
+const JoinCrowdSection: React.FC<{onJoin: () => void}> = ({onJoin}) => {
+  return (
+    <section
+      id="section-9"
+      aria-labelledby="section-9-heading"
+      className="relative z-10 w-full px-6 pb-16 pt-12 text-center sm:px-10 sm:pb-20 sm:pt-16 lg:pb-24 lg:pt-20"
+    >
+      <div className="mx-auto flex max-w-[780px] flex-col items-center">
+        <h2
+          id="section-9-heading"
+          className="font-display text-[clamp(2rem,4.6vw,3.85rem)] leading-[1.06] font-semibold tracking-[-0.04em] text-[#0A131A] [text-wrap:balance] dark:text-white"
+        >
+          Leave the confusion behind.
+          <span className="mt-1 block text-[#0070FF] dark:text-[#60A5FA]">
+            Step in with LYNQQ.
+          </span>
+        </h2>
 
-          <p className="mt-5 max-w-[46ch] text-[15px] leading-[1.55] font-normal text-[#4B5563] [text-wrap:balance] dark:text-white/65 sm:text-[17px]">
-            Join thousands of builders, advice seekers, and verified mentors turning open questions into clear next moves.
-          </p>
+        <p className="mt-5 max-w-[46ch] text-[15px] leading-[1.55] font-normal text-[#4B5563] [text-wrap:balance] dark:text-white/68 sm:text-[17px]">
+          Join thousands of builders, advice seekers, and verified mentors turning open questions into clear next moves.
+        </p>
 
-          <button
-            type="button"
-            onClick={onJoin}
-            className="mt-8 inline-flex items-center justify-center rounded-full bg-[#0070FF] px-7 py-3.5 font-display text-[15px] font-semibold tracking-[-0.01em] text-white shadow-[0_14px_34px_rgba(0,112,255,0.32)] transition-all hover:-translate-y-0.5 hover:bg-[#005FE0] hover:shadow-[0_18px_40px_rgba(0,112,255,0.4)] active:translate-y-0 cursor-pointer"
-          >
-            Join LYNQQ now
-          </button>
-        </div>
-
-        {/* Full-width Open Peeps walking crowd canvas along the bottom edge */}
-        <div className="relative z-10 mt-6 h-[300px] w-full sm:h-[360px] lg:h-[420px]">
-          <canvas
-            id="crowd-canvas"
-            ref={canvasRef}
-            aria-label="Animated crowd of people walking across LYNQQ"
-            className="block h-full w-full"
-          />
-        </div>
+        <button
+          type="button"
+          onClick={onJoin}
+          className="mt-8 inline-flex items-center justify-center rounded-full bg-[#0070FF] px-7 py-3.5 font-display text-[15px] font-semibold tracking-[-0.01em] text-white shadow-[0_14px_34px_rgba(0,112,255,0.34)] transition-all hover:-translate-y-0.5 hover:bg-[#005FE0] hover:shadow-[0_18px_40px_rgba(0,112,255,0.44)] active:translate-y-0 cursor-pointer"
+        >
+          Join LYNQQ now
+        </button>
       </div>
     </section>
   );
@@ -1456,14 +1486,10 @@ const FOOTER_SOCIALS: Array<{label: string; href: string}> = [
 ];
 
 /**
- * Full-bleed monumental architectural footer modeled after the reference layout:
- * 3 monospace uppercase columns left, 4 spread social links right, generous
- * atmospheric sky/cobalt wash, legal bar, and edge-to-edge LYNQQ dot-matrix mark.
+ * Full-bleed monumental architectural footer sharing the continuous atmospheric
+ * canvas with Section 9 and the animated walking crowd behind the LYNQQ wordmark.
  */
-const LandingFooter: React.FC<{isDark: boolean; onLogin: () => void}> = ({
-  isDark,
-  onLogin,
-}) => {
+const LandingFooter: React.FC<{onLogin: () => void}> = ({onLogin}) => {
   const handleAnchorClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
     href?: string
@@ -1475,16 +1501,8 @@ const LandingFooter: React.FC<{isDark: boolean; onLogin: () => void}> = ({
   };
 
   return (
-    <footer
-      aria-label="Site footer"
-      className="relative w-full overflow-hidden transition-colors duration-200"
-      style={{
-        background: isDark
-          ? 'radial-gradient(95% 70% at 50% 100%, rgba(56, 130, 255, 0.56) 0%, rgba(22, 72, 216, 0.34) 44%, rgba(3, 4, 8, 0) 82%), linear-gradient(180deg, #030408 0%, #060D24 34%, #0B2266 72%, #133EB8 100%)'
-          : 'radial-gradient(92% 68% at 50% 96%, rgba(124, 178, 255, 0.72) 0%, rgba(164, 198, 255, 0.42) 48%, rgba(244, 247, 252, 0) 84%), linear-gradient(180deg, #F4F7FC 0%, #E9EFFC 28%, #C6D9FF 66%, #9BC4FF 100%)',
-      }}
-    >
-      <div className="mx-auto flex w-full flex-col px-4 pb-4 pt-14 sm:px-7 sm:pb-6 sm:pt-20 lg:px-10 lg:pb-8 lg:pt-24">
+    <footer aria-label="Site footer" className="relative w-full">
+      <div className="relative z-10 mx-auto flex w-full flex-col px-4 pb-4 pt-12 sm:px-7 sm:pb-6 sm:pt-16 lg:px-10 lg:pb-8 lg:pt-20">
         {/* Top row: 3 nav columns on the left, 4 spread social links on the right */}
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-8">
           <div className="grid grid-cols-3 gap-5 sm:gap-10 lg:col-span-6">
@@ -1543,7 +1561,7 @@ const LandingFooter: React.FC<{isDark: boolean; onLogin: () => void}> = ({
 
         {/* Generous atmospheric breathing space matching the reference footer */}
         <div className="mt-24 flex flex-col gap-3 sm:mt-36 sm:flex-row sm:items-center sm:justify-between lg:mt-44">
-          <p className="font-mono text-[11px] leading-none font-medium tracking-[0.08em] text-[#0A131A]/50 uppercase dark:text-white/55 sm:text-[12px]">
+          <p className="font-mono text-[11px] leading-none font-medium tracking-[0.08em] text-[#0A131A]/60 uppercase dark:text-white/65 sm:text-[12px]">
             © {new Date().getFullYear()} LYNQQ. ALL RIGHTS RESERVED.
           </p>
 
@@ -1565,11 +1583,11 @@ const LandingFooter: React.FC<{isDark: boolean; onLogin: () => void}> = ({
           </div>
         </div>
 
-        {/* Monumental edge-to-edge LYNQQ dot-matrix wordmark */}
+        {/* Monumental edge-to-edge LYNQQ dot-matrix wordmark floating cleanly in front of the crowd */}
         <div className="mt-5 w-full sm:mt-7 lg:mt-8">
           <LynqqLogo
             decorative
-            className="block h-auto w-full select-none text-[#06090F] dark:text-white"
+            className="block h-auto w-full select-none text-[#06090F] drop-shadow-[0_4px_20px_rgba(255,255,255,0.45)] dark:text-white dark:drop-shadow-[0_10px_34px_rgba(3,10,38,0.62)]"
           />
         </div>
       </div>
