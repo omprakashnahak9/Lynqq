@@ -122,16 +122,20 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
       { consultationId, duration, probedDuration, recordedDuration },
       'Demo clip: recording downloaded, probing duration',
     );
-    if (duration > 0 && duration < 5) {
-      await setClipStatus(consultationId, 'failed', 'Recording too short for a demo clip.');
-      return;
-    }
-    // Short recording: clip (almost) all of it. Unknown duration: take the
-    // first 60s — ffmpeg simply stops at EOF if the file is shorter.
-    const clipLength = duration > 0 ? Math.min(DEMO_CLIP_MAX_SECONDS, duration) : DEMO_CLIP_MAX_SECONDS;
+    // Very short recording (<15s): publish the whole recording as the demo
+    // as-is — no cutting/encoding at all.
+    const isShort = duration > 0 && duration < 15;
+    // Unknown duration: take the first 60s — ffmpeg simply stops at EOF if
+    // the file is shorter.
+    const clipLength = isShort
+      ? duration
+      : duration > 0
+        ? Math.min(DEMO_CLIP_MAX_SECONDS, duration)
+        : DEMO_CLIP_MAX_SECONDS;
     // Start a quarter into the call (past greetings/setup), clamp to fit.
-    const start =
-      duration > 0
+    const start = isShort
+      ? 0
+      : duration > 0
         ? Math.min(Math.max(duration * 0.25, 0), Math.max(duration - clipLength, 0))
         : 0;
 
@@ -140,7 +144,10 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
     // If the encoder is unavailable on this host, fall back to a stream-copy
     // cut (less accurate boundary, still a usable demo clip).
     let uploadPath = clipPath;
-    try {
+    if (isShort) {
+      logger.info({ consultationId, duration }, 'Demo clip: short recording, publishing whole file');
+      uploadPath = sourcePath;
+    } else try {
       await runFfmpeg([
         '-ss', String(start),
         '-i', sourcePath,
