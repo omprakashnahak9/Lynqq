@@ -617,6 +617,13 @@ export function MeetingRoom({
     return () => window.clearInterval(timer);
   }, [isMentor, status, recordingState, demoClipStatus, initialConsultation.id]);
 
+  // Mentor cannot close the ended overlay until the recording upload and
+  // demo-clip pipeline have both reached a terminal state.
+  const mentorProcessingDone =
+    recordingState === 'failed' ||
+    (recordingState === 'ready' &&
+      (demoClipStatus === 'ready' || demoClipStatus === 'failed'));
+
   // Agent presence: legacy recorder peer, this browser's capture (mentor), or
   // the server reporting an active recording (member side).
   const agentEffective =
@@ -779,15 +786,22 @@ export function MeetingRoom({
           {!isMentor && feedbackDone && (
             <p className="text-sm font-semibold text-emerald-300">Thanks for your feedback!</p>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={!isMentor && !feedbackDone}
-            title={!isMentor && !feedbackDone ? 'Please submit your feedback first' : undefined}
-            className="mt-2 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-xs font-bold text-[#0A131A] hover:bg-white/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            Close
-          </button>
+          {isMentor && !mentorProcessingDone ? (
+            <p className="mt-2 inline-flex items-center gap-2 text-sm text-white/60">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              Finishing your recording &amp; demo clip…
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={!isMentor && !feedbackDone}
+              title={!isMentor && !feedbackDone ? 'Please submit your feedback first' : undefined}
+              className="mt-2 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-xs font-bold text-[#0A131A] hover:bg-white/90 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Close
+            </button>
+          )}
         </div>
       )}
 
