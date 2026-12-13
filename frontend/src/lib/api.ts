@@ -265,7 +265,9 @@ function isColdStartRetryable(path: string, options: RequestOptions): boolean {
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   try {
-    return await doFetch<T>(path, options);
+    // Auth endpoints get a generous first-attempt budget: they are the calls
+    // most likely to land on a cold/sleeping server (signup after idle).
+    return await doFetch<T>(path, options, path.startsWith('/auth/') ? 45_000 : undefined);
   } catch (error) {
     // Cold start: the free-tier server was asleep and the first attempt timed
     // out (or the connection dropped while booting). Wait briefly and retry
