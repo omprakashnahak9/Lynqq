@@ -193,7 +193,11 @@ async function toPublicConsultation(
       generatedAt: doc.summary.generatedAt?.toISOString() ?? null,
     },
     feedbackSubmitted,
-    startedAt: (doc.startedAt ?? doc.memberJoinedAt)?.toISOString() ?? null,
+    // Anchor the in-room timer to memberJoinedAt — the same instant billing
+    // starts — so elapsed time and billed minutes always agree (the earlier
+    // `startedAt` is set by whoever REST-joins first, often the mentor
+    // waiting alone, which made the timer run ahead of the charges).
+    startedAt: (doc.memberJoinedAt ?? doc.startedAt)?.toISOString() ?? null,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };

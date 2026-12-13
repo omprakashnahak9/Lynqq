@@ -124,9 +124,15 @@ export function MeetingRoom({
     }
   }, [status]);
 
-  const meetingAnchorMs = consultation.startedAt
-    ? new Date(consultation.startedAt).getTime()
-    : (liveSinceRef.current ?? nowTs);
+  const [meetingStartedAt, setMeetingStartedAt] = useState<string | null>(
+    initialConsultation.startedAt ?? null,
+  );
+  const meetingStartedAtFetchedRef = useRef(false);
+  const meetingAnchorMs = meetingStartedAt
+    ? new Date(meetingStartedAt).getTime()
+    : consultation.startedAt
+      ? new Date(consultation.startedAt).getTime()
+      : (liveSinceRef.current ?? nowTs);
   const elapsedSeconds = Math.max(0, Math.floor((nowTs - meetingAnchorMs) / 1000));
   const elapsedLabel = `${Math.floor(elapsedSeconds / 3600)}:${String(
     Math.floor((elapsedSeconds % 3600) / 60),
@@ -440,6 +446,17 @@ export function MeetingRoom({
           'billing-update',
           (payload: { billedMinutes: number; charge: number; ratePerMinute: number }) => {
             setBilling(payload);
+            // First billing tick means the member joined and billing started:
+            // refresh the timer anchor from the server so elapsed time and
+            // billed minutes stay perfectly in step on both screens.
+            if (!meetingStartedAtFetchedRef.current) {
+              meetingStartedAtFetchedRef.current = true;
+              void getConsultation(initialConsultation.id)
+                .then((fresh) => {
+                  if (fresh.startedAt) setMeetingStartedAt(fresh.startedAt);
+                })
+                .catch(() => undefined);
+            }
           },
         );
 
