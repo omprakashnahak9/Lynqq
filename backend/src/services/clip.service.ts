@@ -18,14 +18,16 @@ const ffmpegPath: string = require('@ffmpeg-installer/ffmpeg').path as string;
 
 export const DEMO_CLIP_MAX_SECONDS = 60;
 
-/** LYNQQ watermark baked into the demo asset at upload time (bottom-right). */
+/**
+ * LYNQQ watermark baked into the demo asset at upload time: large, bold,
+ * white, centered in the frame so it is clearly visible while watching.
+ */
 const WATERMARK_TRANSFORM = {
-  overlay: 'text:arial_30:LYNQQ',
-  gravity: 'south_east',
-  x: 16,
-  y: 14,
-  opacity: 75,
-  width: 220,
+  overlay: 'text:arial_44_bold:LYNQQ',
+  gravity: 'center',
+  color: 'white',
+  opacity: 85,
+  width: 320,
   crop: 'scale',
 };
 
