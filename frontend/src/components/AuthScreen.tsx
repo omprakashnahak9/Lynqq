@@ -21,24 +21,40 @@ import type {PublicInfoPageId} from '../data/siteInfo';
 
 export type {AccountRole, AuthUser} from '../lib/auth';
 
-export const DEMO_ACCOUNTS = {
-  user: {
-    label: 'User',
-    name: 'Alex Morgan',
-    email: 'user@link.app',
-    password: 'User@1234',
-    role: 'user' as AccountRole,
-  },
-  mentor: {
-    label: 'Mentor',
-    name: 'Elena Rostova',
-    email: 'mentor@link.app',
-    password: 'Mentor@1234',
-    role: 'mentor' as AccountRole,
-    title: 'Product Advisor',
-    company: 'Stripe',
-  },
-};
+// Demo credentials exist ONLY in development builds. In production the
+// ternary folds to empty strings and the literals are eliminated from the
+// bundle — no demo passwords ever ship to real users.
+export const DEMO_ACCOUNTS = import.meta.env.DEV
+  ? {
+      user: {
+        label: 'User',
+        name: 'Alex Morgan',
+        email: 'user@link.app',
+        password: 'User@1234',
+        role: 'user' as AccountRole,
+      },
+      mentor: {
+        label: 'Mentor',
+        name: 'Elena Rostova',
+        email: 'mentor@link.app',
+        password: 'Mentor@1234',
+        role: 'mentor' as AccountRole,
+        title: 'Product Advisor',
+        company: 'Stripe',
+      },
+    }
+  : {
+      user: { label: 'User', name: '', email: '', password: '', role: 'user' as AccountRole },
+      mentor: {
+        label: 'Mentor',
+        name: '',
+        email: '',
+        password: '',
+        role: 'mentor' as AccountRole,
+        title: '',
+        company: '',
+      },
+    };
 
 function resolveRoleFromEmail(email: string): AccountRole {
   const normalized = email.trim().toLowerCase();
