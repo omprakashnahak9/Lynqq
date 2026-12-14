@@ -19,8 +19,24 @@ export const MAX_POST_IMAGE_BYTES = 6 * 1024 * 1024;
 export const MAX_POST_VIDEO_BYTES = 60 * 1024 * 1024;
 export const MAX_POST_VIDEO_SECONDS = 120;
 export const MAX_TOTAL_UPLOAD_BYTES = 100 * 1024 * 1024;
-export const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
-export const ALLOWED_POST_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+// 'image/jpg' is a common non-standard picker MIME for JPEGs; content is
+// verified by magic-byte sniffing regardless of the declared type.
+export const ALLOWED_AVATAR_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+] as const;
+export const ALLOWED_POST_IMAGE_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+] as const;
 export const ALLOWED_POST_VIDEO_TYPES = [
   'video/mp4',
   'video/webm',

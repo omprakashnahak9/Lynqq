@@ -5,8 +5,11 @@ export const MAX_APPLICATION_DOCUMENT_BYTES = 10 * 1024 * 1024;
 export const APPLICATION_DOCUMENT_TYPES = [
   'application/pdf',
   'image/jpeg',
+  'image/jpg',
   'image/png',
   'image/webp',
+  'image/heic',
+  'image/heif',
 ] as const;
 
 export const applicationUpload = multer({

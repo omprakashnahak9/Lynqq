@@ -7,7 +7,7 @@ import { AppError } from './AppError.js';
  * SVG/HTML polyglots fail closed (they match none of the binary signatures).
  */
 
-export type DetectedImage = 'jpeg' | 'png' | 'webp';
+export type DetectedImage = 'jpeg' | 'png' | 'webp' | 'heic';
 export type DetectedVideo = 'webm' | 'mp4';
 
 export function detectImageType(buffer: Buffer): DetectedImage | null {
@@ -27,6 +27,13 @@ export function detectImageType(buffer: Buffer): DetectedImage | null {
     buffer.toString('ascii', 8, 12) === 'WEBP'
   ) {
     return 'webp';
+  }
+  // HEIC/HEIF (iPhone photos): ISO-BMFF with an HEIF major brand.
+  if (buffer.length >= 12 && buffer.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = buffer.toString('ascii', 8, 12);
+    if (['heic', 'heix', 'heim', 'heis', 'mif1', 'mif2', 'msf1'].includes(brand)) {
+      return 'heic';
+    }
   }
   return null;
 }

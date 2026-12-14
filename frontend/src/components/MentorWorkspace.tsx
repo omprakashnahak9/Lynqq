@@ -3828,7 +3828,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                       continue;
                     }
                     if (file.type.startsWith('image/')) {
-                      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                      if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(file.type)) {
                         setPublishError('Images must be JPEG, PNG, or WebP.');
                         continue;
                       }
@@ -5067,3 +5067,4 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     </div >
   );
 };
+

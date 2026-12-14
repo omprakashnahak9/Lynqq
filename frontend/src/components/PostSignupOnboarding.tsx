@@ -134,7 +134,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
 
     setErrorMsg('');
 
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(file.type)) {
       setErrorMsg('Choose a JPEG, PNG, or WebP image.');
       e.target.value = '';
       return;
@@ -912,3 +912,4 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
     </div>
   );
 };
+

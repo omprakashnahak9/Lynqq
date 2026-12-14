@@ -91,9 +91,15 @@ export async function submitApplication(
           cloudinaryPublicId: uploaded.publicId,
           cloudinaryResourceType: uploaded.resourceType,
           // Format from sniffed content, never the declared MIME type.
+          // Sniffed 'jpeg'/'heic' both persist as 'jpg' (the stored enum;
+          // Cloudinary converts HEIC to a web-friendly format on delivery).
           fileFormat: detectPdf(file.buffer)
             ? 'pdf'
-            : ((detectImageType(file.buffer) ?? 'jpg') as IApplicationDocument['fileFormat']),
+            : detectImageType(file.buffer) === 'png'
+              ? 'png'
+              : detectImageType(file.buffer) === 'webp'
+                ? 'webp'
+                : 'jpg',
         };
       }),
   );
