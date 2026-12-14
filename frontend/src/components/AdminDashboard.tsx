@@ -85,14 +85,51 @@ interface AdminFeedback {
   createdAt: string;
 }
 
+interface AdminMonthlyRow {
+  month: number;
+  signups: number;
+  applications: number;
+  payoutAmount: number;
+  payoutCount: number;
+  feedbackCount: number;
+  sessionsCompleted: number;
+}
+
 interface AdminOverview {
   userCount: number;
+  mentorCount?: number;
+  memberCount?: number;
+  adminCount?: number;
+  emailVerifiedCount?: number;
   applicationCount: number;
   applicationsByStatus: {
     pending: number;
     approved: number;
     rejected: number;
   };
+  sessions?: {
+    total: number;
+    completed: number;
+    inProgress: number;
+    pending: number;
+    accepted: number;
+    cancelled: number;
+    declined: number;
+    revenue: number;
+  };
+  withdrawals?: {
+    pending: { count: number; amount: number };
+    approved: { count: number; amount: number };
+    rejected: { count: number; amount: number };
+  };
+  feedback?: {
+    total: number;
+    unreviewed: number;
+    flagged: number;
+    averageRating: number;
+  };
+  monthly?: AdminMonthlyRow[];
+  year?: number;
 }
 
 interface AdminUser extends AuthUser {
@@ -254,7 +291,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       const [nextOverview, nextUsers, nextApplications, nextWithdrawals, nextFeedback] =
         await Promise.all([
-          api.get<AdminOverview>('/admin/overview'),
+          api.get<AdminOverview>(`/admin/overview?year=${chartYear}`),
           api.get<PageResult<AdminUser>>(`/admin/users?page=${usersPage}&limit=25`),
           api.get<PageResult<AdminApplication>>(
             `/admin/applications?${applicationQuery.toString()}`,
@@ -272,7 +309,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [applicationsPage, statusFilter, usersPage]);
+  }, [applicationsPage, chartYear, statusFilter, usersPage]);
 
   useEffect(() => {
     void loadDashboard();
@@ -448,19 +485,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const pendingWithdrawals = withdrawals.filter((w) => w.status === 'pending');
     const approvedWithdrawals = withdrawals.filter((w) => w.status === 'approved');
     const rejectedWithdrawals = withdrawals.filter((w) => w.status === 'rejected');
-    const pendingPayoutSum = pendingWithdrawals.reduce((s, w) => s + w.amount, 0);
-    const approvedPayoutSum = approvedWithdrawals.reduce((s, w) => s + w.amount, 0);
-    const totalPayoutSum = withdrawals.reduce((s, w) => s + w.amount, 0);
+    // Server aggregates (all records) win over list-slice derivations.
+    const pendingPayoutSum =
+      overview?.withdrawals?.pending.amount ??
+      pendingWithdrawals.reduce((s, w) => s + w.amount, 0);
+    const approvedPayoutSum =
+      overview?.withdrawals?.approved.amount ??
+      approvedWithdrawals.reduce((s, w) => s + w.amount, 0);
+    const totalPayoutSum =
+      overview?.withdrawals
+        ? overview.withdrawals.pending.amount +
+          overview.withdrawals.approved.amount +
+          overview.withdrawals.rejected.amount
+        : withdrawals.reduce((s, w) => s + w.amount, 0);
 
     const unreviewedFeedback = feedback.filter((f) => !f.reviewed);
     const flaggedFeedback = feedback.filter((f) => f.rating <= 2 && !f.reviewed);
     const avgRating =
-      feedback.length > 0
-        ? feedback.reduce((s, f) => s + f.rating, 0) / feedback.length
-        : 0;
+      overview?.feedback && overview.feedback.total > 0
+        ? overview.feedback.averageRating
+        : feedback.length > 0
+          ? feedback.reduce((s, f) => s + f.rating, 0) / feedback.length
+          : 0;
 
-    const verifiedUsers = userItems.filter((u) => u.emailVerified).length;
-    const verifiedRatio = userItems.length > 0 ? verifiedUsers / userItems.length : 1;
+    const verifiedUsers =
+      overview?.emailVerifiedCount ?? userItems.filter((u) => u.emailVerified).length;
+    const verifiedRatio = totalUsers > 0 ? verifiedUsers / totalUsers : 1;
     const approvalRate = totalApps > 0 ? approvedApps / totalApps : 0;
     const payoutClearanceRate =
       withdrawals.length > 0
@@ -512,6 +562,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }),
     );
     feedback.forEach((f) => addMonth(f.createdAt, (b) => { b.feedbackCount += 1; }));
+
+    // Server monthly series (all records for the year) beats page slices.
+    if (overview?.monthly && overview.year === chartYear) {
+      for (const row of overview.monthly) {
+        const bucket = buckets[row.month - 1];
+        if (!bucket) continue;
+        bucket.signups = row.signups;
+        bucket.applications = row.applications;
+        bucket.payoutAmount = row.payoutAmount;
+        bucket.payoutCount = row.payoutCount;
+        bucket.feedbackCount = row.feedbackCount;
+      }
+    }
 
     // 4×7 Activity Heatmap from real timestamps
     const heatGrid: number[][] = Array.from({ length: 4 }, () => Array(7).fill(0));
@@ -842,9 +905,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       };
     }
     const items = users?.items ?? [];
-    const mentorCount = items.filter((u) => u.role === 'mentor').length;
-    const adminCount = items.filter((u) => u.role === 'admin').length;
-    const memberCount = Math.max(0, items.length - mentorCount - adminCount);
+    const mentorCount =
+      overview?.mentorCount ?? items.filter((u) => u.role === 'mentor').length;
+    const adminCount =
+      overview?.adminCount ?? items.filter((u) => u.role === 'admin').length;
+    const memberCount =
+      overview?.memberCount ??
+      Math.max(0, items.length - mentorCount - adminCount);
     return {
       title: 'Member roles',
       tip: 'Active accounts on LYNQQ grouped by role.',

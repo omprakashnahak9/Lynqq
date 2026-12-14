@@ -18,8 +18,12 @@ import {
   reviewWithdrawal,
 } from '../services/withdrawal.service.js';
 
-export async function overview(_req: Request, res: Response): Promise<void> {
-  sendData(res, await adminService.getOverview());
+export async function overview(req: Request, res: Response): Promise<void> {
+  const yearParam = Number.parseInt(String(req.query.year ?? ''), 10);
+  const year = Number.isFinite(yearParam) && yearParam >= 2000 && yearParam <= 2100
+    ? yearParam
+    : new Date().getFullYear();
+  sendData(res, await adminService.getOverview(year));
 }
 
 export async function users(req: Request, res: Response): Promise<void> {

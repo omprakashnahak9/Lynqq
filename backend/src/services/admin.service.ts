@@ -7,6 +7,9 @@ import {
   toPublicProfessionalApplication,
 } from '../models/ProfessionalApplication.js';
 import { User, toPublicUser } from '../models/User.js';
+import { Consultation } from '../models/Consultation.js';
+import { WithdrawalRequest } from '../models/WithdrawalRequest.js';
+import { SessionFeedback } from '../models/SessionFeedback.js';
 import { AppError } from '../utils/AppError.js';
 import { getApplicationDocumentUrl } from './cloudinary.service.js';
 
@@ -19,24 +22,185 @@ export interface AdminApplicationsQuery extends AdminPagination {
   status?: ApplicationStatus;
 }
 
-export async function getOverview() {
-  const [userCount, applicationCount, pendingApplications, approvedApplications, rejectedApplications] =
-    await Promise.all([
-      User.countDocuments(),
-      ProfessionalApplication.countDocuments(),
-      ProfessionalApplication.countDocuments({ status: 'Pending Approval' }),
-      ProfessionalApplication.countDocuments({ status: 'Approved' }),
-      ProfessionalApplication.countDocuments({ status: 'Rejected' }),
-    ]);
+interface MonthlyRow {
+  month: number;
+  signups: number;
+  applications: number;
+  payoutAmount: number;
+  payoutCount: number;
+  feedbackCount: number;
+  sessionsCompleted: number;
+}
+
+async function monthlySeries(year: number): Promise<MonthlyRow[]> {
+  const start = new Date(Date.UTC(year, 0, 1));
+  const end = new Date(Date.UTC(year + 1, 0, 1));
+  const inYear = (field: string) => ({ [field]: { $gte: start, $lt: end } });
+
+  const [signups, applications, payouts, feedback, sessions] = await Promise.all([
+    User.aggregate([
+      { $match: inYear('createdAt') },
+      { $group: { _id: { $month: '$createdAt' }, count: { $sum: 1 } } },
+    ]),
+    ProfessionalApplication.aggregate([
+      { $match: inYear('submittedAt') },
+      { $group: { _id: { $month: '$submittedAt' }, count: { $sum: 1 } } },
+    ]),
+    WithdrawalRequest.aggregate([
+      { $match: inYear('createdAt') },
+      {
+        $group: {
+          _id: { $month: '$createdAt' },
+          count: { $sum: 1 },
+          amountPaise: { $sum: '$amountPaise' },
+        },
+      },
+    ]),
+    SessionFeedback.aggregate([
+      { $match: inYear('createdAt') },
+      { $group: { _id: { $month: '$createdAt' }, count: { $sum: 1 } } },
+    ]),
+    Consultation.aggregate([
+      { $match: { status: 'completed', ...inYear('updatedAt') } },
+      { $group: { _id: { $month: '$updatedAt' }, count: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const byMonth = (rows: Array<{ _id: number; count: number }>) =>
+    new Map(rows.map((r) => [r._id, r.count]));
+  const signupMap = byMonth(signups as Array<{ _id: number; count: number }>);
+  const appMap = byMonth(applications as Array<{ _id: number; count: number }>);
+  const feedbackMap = byMonth(feedback as Array<{ _id: number; count: number }>);
+  const sessionMap = byMonth(sessions as Array<{ _id: number; count: number }>);
+  const payoutMap = new Map(
+    (payouts as Array<{ _id: number; count: number; amountPaise: number }>).map((r) => [
+      r._id,
+      { count: r.count, amount: Math.round(r.amountPaise) / 100 },
+    ]),
+  );
+
+  return Array.from({ length: 12 }, (_, idx) => {
+    const month = idx + 1;
+    const payout = payoutMap.get(month) ?? { count: 0, amount: 0 };
+    return {
+      month,
+      signups: signupMap.get(month) ?? 0,
+      applications: appMap.get(month) ?? 0,
+      payoutAmount: payout.amount,
+      payoutCount: payout.count,
+      feedbackCount: feedbackMap.get(month) ?? 0,
+      sessionsCompleted: sessionMap.get(month) ?? 0,
+    };
+  });
+}
+
+/**
+ * Full platform overview from real collections (never page slices):
+ * role counts, sessions + revenue, withdrawal totals, feedback health and
+ * a per-month series for the requested year (charts/heatmap inputs).
+ */
+export async function getOverview(year: number = new Date().getFullYear()) {
+  const [
+    userCount,
+    mentorCount,
+    memberCount,
+    adminCount,
+    emailVerifiedCount,
+    applicationCount,
+    pendingApplications,
+    approvedApplications,
+    rejectedApplications,
+    sessionRows,
+    revenueRow,
+    withdrawalRows,
+    feedbackTotal,
+    feedbackUnreviewed,
+    feedbackFlagged,
+    feedbackAvgRow,
+    monthly,
+  ] = await Promise.all([
+    User.countDocuments(),
+    User.countDocuments({ role: 'mentor' }),
+    User.countDocuments({ role: 'user' }),
+    User.countDocuments({ role: 'admin' }),
+    User.countDocuments({ emailVerified: true }),
+    ProfessionalApplication.countDocuments(),
+    ProfessionalApplication.countDocuments({ status: 'Pending Approval' }),
+    ProfessionalApplication.countDocuments({ status: 'Approved' }),
+    ProfessionalApplication.countDocuments({ status: 'Rejected' }),
+    Consultation.aggregate<{ _id: string; count: number }>([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
+    Consultation.aggregate<{ _id: null; totalPaise: number }>([
+      { $match: { status: 'completed' } },
+      { $group: { _id: null, totalPaise: { $sum: '$chargePaise' } } },
+    ]),
+    WithdrawalRequest.aggregate<{
+      _id: string;
+      count: number;
+      amountPaise: number;
+    }>([
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 },
+          amountPaise: { $sum: '$amountPaise' },
+        },
+      },
+    ]),
+    SessionFeedback.countDocuments(),
+    SessionFeedback.countDocuments({ reviewed: false }),
+    SessionFeedback.countDocuments({ reviewed: false, rating: { $lte: 2 } }),
+    SessionFeedback.aggregate<{ _id: null; avg: number }>([
+      { $group: { _id: null, avg: { $avg: '$rating' } } },
+    ]),
+    monthlySeries(year),
+  ]);
+
+  const sessionsByStatus = Object.fromEntries(sessionRows.map((r) => [r._id, r.count]));
+  const withdrawalsByStatus: Record<string, { count: number; amount: number }> = {};
+  for (const row of withdrawalRows) {
+    withdrawalsByStatus[row._id] = {
+      count: row.count,
+      amount: Math.round(row.amountPaise) / 100,
+    };
+  }
 
   return {
     userCount,
+    mentorCount,
+    memberCount,
+    adminCount,
+    emailVerifiedCount,
     applicationCount,
     applicationsByStatus: {
       pending: pendingApplications,
       approved: approvedApplications,
       rejected: rejectedApplications,
     },
+    sessions: {
+      total: Object.values(sessionsByStatus).reduce((s, n) => s + n, 0),
+      completed: sessionsByStatus['completed'] ?? 0,
+      inProgress: sessionsByStatus['in_progress'] ?? 0,
+      pending: sessionsByStatus['pending'] ?? 0,
+      accepted: sessionsByStatus['accepted'] ?? 0,
+      cancelled: sessionsByStatus['cancelled'] ?? 0,
+      declined: sessionsByStatus['declined'] ?? 0,
+      revenue: Math.round(revenueRow[0]?.totalPaise ?? 0) / 100,
+    },
+    withdrawals: {
+      pending: withdrawalsByStatus['pending'] ?? { count: 0, amount: 0 },
+      approved: withdrawalsByStatus['approved'] ?? { count: 0, amount: 0 },
+      rejected: withdrawalsByStatus['rejected'] ?? { count: 0, amount: 0 },
+    },
+    feedback: {
+      total: feedbackTotal,
+      unreviewed: feedbackUnreviewed,
+      flagged: feedbackFlagged,
+      averageRating: Math.round((feedbackAvgRow[0]?.avg ?? 0) * 10) / 10,
+    },
+    monthly,
+    year,
   };
 }
 
