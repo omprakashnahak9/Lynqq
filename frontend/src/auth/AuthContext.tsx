@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError, api, onSessionExpired, onSessionRefreshed, refreshSession, setAccessToken } from '../lib/api';
-import { ensurePushSubscription } from '../lib/push';
+import { ensurePushSubscription, requestNotificationPermissionSync } from '../lib/push';
 import type {
   AuthUser,
   ResendVerificationResult,
@@ -185,6 +185,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
+    // Fire the permission prompt while the tap is still fresh — after the
+    // network await below, mobile browsers would suppress it.
+    requestNotificationPermissionSync();
     const session = await api.post<SessionPayload>('/auth/login', { email, password });
     const next = applySession(session);
     void ensurePushSubscription({ requestPermission: true });
@@ -202,6 +205,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       phoneCountry: string;
       phoneNumber: string;
     }) => {
+      requestNotificationPermissionSync();
       const session = await api.post<SessionPayload | SignupVerificationRequired>(
         '/auth/signup',
         input,
@@ -221,6 +225,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const verifyEmail = useCallback(async (email: string, code: string) => {
+    requestNotificationPermissionSync();
     const session = await api.post<SessionPayload>(
       '/auth/verify-email',
       { email, code },

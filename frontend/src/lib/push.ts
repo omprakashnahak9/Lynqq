@@ -19,6 +19,22 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+/**
+ * Asks for notification permission synchronously, while the user's tap is
+ * still a valid user activation. MUST be called at the top of a click
+ * handler (login/signup) — after an `await` (e.g. the auth request,
+ * which can take seconds on a cold backend) browsers like Chrome/Android
+ * silently drop the prompt and permission stays 'default' forever.
+ */
+export function requestNotificationPermissionSync(): void {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'default') return;
+    void Notification.requestPermission();
+  } catch {
+    // Best-effort only.
+  }
+}
+
 export interface EnsurePushOptions {
   /** Prompt for permission when it is still 'default' (needs user gesture). */
   requestPermission?: boolean;

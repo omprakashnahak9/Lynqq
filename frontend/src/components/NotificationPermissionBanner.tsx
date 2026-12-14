@@ -1,5 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, BellOff, X } from 'lucide-react';
+import { Bell, BellOff, Smartphone, X } from 'lucide-react';
+
+/**
+ * iPhones/iPads only expose Web Push inside an installed (Home Screen)
+ * PWA — in a Safari tab `Notification`/`PushManager` simply do not exist,
+ * so no prompt can ever appear there.
+ */
+function isIosSafariTab(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent;
+  const isIos = /iPad|iPhone|iPod/.test(ua) || (ua.includes('Macintosh') && 'ontouchend' in window);
+  if (!isIos) return false;
+  const standalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return !standalone;
+}
 import { ensurePushSubscription } from '../lib/push';
 
 const SNOOZE_KEY = (userId: string) => `lynqq-notif-prompt-dismissed-at:${userId}`;
@@ -51,7 +67,62 @@ export function NotificationPermissionBanner({ userId }: { userId: string }) {
     void ensurePushSubscription({ requestPermission: false });
   }, [permission]);
 
-  if (permission === 'unsupported' || permission === 'granted' || dismissed) return null;
+  if (permission === 'granted' || dismissed) return null;
+
+  if (permission === 'unsupported') {
+    if (!isIosSafariTab()) return null;
+    return (
+      <div
+        role="alertdialog"
+        aria-label="Install LYNQQ to enable notifications"
+        className="fixed inset-x-3 bottom-3 z-[70] mx-auto max-w-md rounded-2xl border border-white/15 bg-[#101828] p-4 text-white shadow-2xl sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-96"
+        style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10">
+            <Smartphone className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Install LYNQQ for notifications</p>
+            <p className="mt-1 text-xs leading-relaxed text-white/70">
+              iPhone browsers can&apos;t send notifications from a tab. Tap Share → “Add to
+              Home Screen”, open LYNQQ from the new icon, and you&apos;ll be asked to allow
+              notifications there.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  window.localStorage.setItem(SNOOZE_KEY(userId), String(Date.now()));
+                } catch {
+                  // Ignore storage errors.
+                }
+                setDismissed(true);
+              }}
+              className="mt-3 rounded-full px-3 py-1.5 text-xs font-medium text-white/70 transition hover:bg-white/10 hover:text-white"
+            >
+              Remind me later
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss install prompt"
+            onClick={() => {
+              try {
+                window.localStorage.setItem(SNOOZE_KEY(userId), String(Date.now()));
+              } catch {
+                // Ignore storage errors.
+              }
+              setDismissed(true);
+            }}
+            className="shrink-0 rounded-full p-1 text-white/60 transition hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const dismiss = () => {
     try {
