@@ -16,6 +16,7 @@ import { MentorWorkspace } from './components/MentorWorkspace';
 import { AdminDashboard } from './components/AdminDashboard';
 import { RecorderPage } from './components/RecorderPage';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { NotificationPermissionBanner } from './components/NotificationPermissionBanner';
 import { PublicInfoPage } from './components/PublicInfoPage';
 import {
   PUBLIC_INFO_PATHS,
@@ -507,6 +508,10 @@ function AppShell() {
             onToggleTheme={toggleTheme}
           />
         ))}
+
+      {(screen === 'workspace' || screen === 'admin') && user?.id && (
+        <NotificationPermissionBanner userId={user.id} />
+      )}
 
       {screen === 'admin' && user?.role === 'admin' && (
         <AdminDashboard
