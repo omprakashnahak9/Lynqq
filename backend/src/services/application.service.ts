@@ -13,6 +13,7 @@ import {
   effectivePerMinutePaise,
 } from '../utils/pricing.js';
 import type { ProfessionalApplicationInput } from '../validators/application.validators.js';
+import { detectImageType, detectPdf } from '../utils/fileSignature.js';
 import { User } from '../models/User.js';
 
 export interface ApplicationFile {
@@ -89,7 +90,10 @@ export async function submitApplication(
           cloudinaryUrl: uploaded.url,
           cloudinaryPublicId: uploaded.publicId,
           cloudinaryResourceType: uploaded.resourceType,
-          fileFormat: MIME_FORMATS[file.mimetype]!,
+          // Format from sniffed content, never the declared MIME type.
+          fileFormat: detectPdf(file.buffer)
+            ? 'pdf'
+            : ((detectImageType(file.buffer) ?? 'jpg') as IApplicationDocument['fileFormat']),
         };
       }),
   );

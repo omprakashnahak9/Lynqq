@@ -4,6 +4,7 @@ import { v2 as cloudinary } from 'cloudinary';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { AppError } from '../utils/AppError.js';
+import { assertVideoFile } from '../utils/fileSignature.js';
 // Importing the Cloudinary service applies the shared SDK configuration, so
 // uploads from this module use the same credentials as every other upload.
 import './cloudinary.service.js';
@@ -40,6 +41,14 @@ export async function storeRecording(input: {
   if (info.size <= 0) {
     await rm(input.tempPath, { force: true });
     throw AppError.validation('The recording is empty.');
+  }
+
+  // Magic-byte sniffing: the declared recording MIME is client-controlled.
+  try {
+    await assertVideoFile(input.tempPath, 'The recording must be a WebM or MP4 video.');
+  } catch (error) {
+    await rm(input.tempPath, { force: true }).catch(() => undefined);
+    throw error;
   }
 
   if (!env.cloudinaryConfigured) {

@@ -2,6 +2,12 @@ import { v2 as cloudinary } from 'cloudinary';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { AppError } from '../utils/AppError.js';
+import {
+  assertImageBuffer,
+  assertVideoBuffer,
+  detectImageType,
+  detectPdf,
+} from '../utils/fileSignature.js';
 
 // Cloudinary folder created in the dashboard: Home / lynqq / profile pictures.
 export const AVATAR_FOLDER = 'lynqq/profile pictures';
@@ -68,6 +74,8 @@ export async function uploadAvatar(
       'Profile photo uploads are not configured. Add the Cloudinary credentials to the API environment.',
     );
   }
+  // Magic-byte sniffing: declared MIME is attacker-controlled.
+  assertImageBuffer(buffer, 'Profile photo must be a JPEG, PNG, or WebP image.');
 
   return new Promise<UploadedAvatar>((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
@@ -112,6 +120,7 @@ export async function uploadPostImage(
       'Post image uploads are not configured. Add the Cloudinary credentials to the API environment.',
     );
   }
+  assertImageBuffer(file.buffer, 'Post images must be JPEG, PNG, or WebP images.');
 
   return new Promise<UploadedAvatar>((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
@@ -154,6 +163,7 @@ export async function uploadPostVideo(
       'Video uploads are not configured. Add the Cloudinary credentials to the API environment.',
     );
   }
+  assertVideoBuffer(file.buffer, 'Post videos must be MP4 or WebM files.');
 
   return new Promise<UploadedPostVideo>((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
@@ -251,7 +261,13 @@ export async function uploadApplicationDocument(
     );
   }
 
-  const resourceType = file.mimetype === 'application/pdf' ? 'raw' : 'image';
+  // Decide resource type from actual content, not the declared MIME type.
+  const isPdf = detectPdf(file.buffer);
+  const isImage = detectImageType(file.buffer) !== null;
+  if (!isPdf && !isImage) {
+    throw AppError.validation('Application documents must be PDF, JPEG, PNG, or WebP files.');
+  }
+  const resourceType = isPdf ? 'raw' : 'image';
 
   return new Promise<UploadedApplicationDocument>((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(

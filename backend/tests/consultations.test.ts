@@ -556,7 +556,11 @@ describe('consultations: lifecycle', () => {
     const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const tempRecording = join(tmpdir(), `${id}-test.webm`);
-    await writeFile(tempRecording, Buffer.from('fake-webm-bytes'));
+    // Real EBML magic bytes so the upload passes content sniffing.
+    await writeFile(
+      tempRecording,
+      Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('fake-webm-bytes')]),
+    );
     try {
       const uploadResponse = await request(app)
         .post(`/api/v1/consultations/${id}/recording`)
