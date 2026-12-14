@@ -206,7 +206,12 @@ export function MeetingRoom({
   // Client-side capture agent (mentor browser): replaces the headless bot.
   const captureRef = useRef<ClientCaptureHandle | null>(null);
   const captureFinalizedRef = useRef(false);
-  const chunkUploadChainRef = useRef<Promise<unknown>>(Promise.resolve());
+  // Parallel chunk uploads: up to 3 in flight, each tagged with a sequence
+  // number (x-chunk-seq); the server appends parts in order.
+  const chunkSeqRef = useRef(0);
+  const chunkQueueRef = useRef<Array<{ seq: number; chunk: Blob }>>([]);
+  const chunkActiveRef = useRef(0);
+  const chunkPendingRef = useRef<Set<Promise<void>>>(new Set());
 
   const socketRef = useRef<Socket | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -233,6 +238,37 @@ export function MeetingRoom({
     };
   }, []);
 
+  const pumpChunkUploads = useCallback(() => {
+    const consultationId = initialConsultation.id;
+    while (chunkActiveRef.current < 3 && chunkQueueRef.current.length > 0) {
+      const item = chunkQueueRef.current.shift()!;
+      chunkActiveRef.current += 1;
+      const task = (async () => {
+        await captureFetch(apiUrl(`/consultations/${consultationId}/recording/chunk`), {
+          method: 'POST',
+          headers: {
+            'Content-Type': (item.chunk.type || 'video/webm').split(';')[0],
+            'x-chunk-seq': String(item.seq),
+          },
+          body: item.chunk,
+          signal: AbortSignal.timeout(30_000),
+        }).catch(() => undefined);
+      })().finally(() => {
+        chunkActiveRef.current -= 1;
+        chunkPendingRef.current.delete(task);
+        pumpChunkUploads();
+      });
+      chunkPendingRef.current.add(task);
+    }
+  }, [initialConsultation.id]);
+
+  const drainChunkUploads = useCallback(async () => {
+    while (chunkPendingRef.current.size > 0 || chunkQueueRef.current.length > 0) {
+      pumpChunkUploads();
+      await Promise.allSettled([...chunkPendingRef.current]);
+    }
+  }, [pumpChunkUploads]);
+
   const cleanup = useCallback(() => {
     // Stop client capture first and finalize the recording upload in the
     // background (chunks are already on the server; this ships the rest).
@@ -244,7 +280,7 @@ export function MeetingRoom({
       void capture
         .stop()
         .then(async ({ durationSeconds, mimeType }) => {
-          await chunkUploadChainRef.current.catch(() => undefined);
+          await drainChunkUploads();
           await captureFetch(apiUrl(`/consultations/${consultationId}/recording/finalize`), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -261,7 +297,7 @@ export function MeetingRoom({
     socketRef.current = null;
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
-  }, [initialConsultation.id]);
+  }, [initialConsultation.id, drainChunkUploads]);
 
   // Stable identity: an inline ref callback changes every render, making
   // React detach/reattach the node and restart the local preview (flicker).
@@ -556,16 +592,9 @@ export function MeetingRoom({
           (stream): stream is MediaStream => Boolean(stream),
         ),
       onChunk: (chunk) => {
-        chunkUploadChainRef.current = chunkUploadChainRef.current
-          .catch(() => undefined)
-          .then(async () => {
-            await captureFetch(apiUrl(`/consultations/${consultationId}/recording/chunk`), {
-              method: 'POST',
-              headers: { 'Content-Type': (chunk.type || 'video/webm').split(';')[0] },
-              body: chunk,
-              signal: AbortSignal.timeout(30_000),
-            }).catch(() => undefined);
-          });
+        chunkQueueRef.current.push({ seq: chunkSeqRef.current, chunk });
+        chunkSeqRef.current += 1;
+        pumpChunkUploads();
       },
       onLiveNote: (wav) => {
         void captureFetch(apiUrl(`/consultations/${consultationId}/live-notes/client`), {

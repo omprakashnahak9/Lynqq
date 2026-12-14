@@ -276,8 +276,11 @@ export function startClientCapture(options: ClientCaptureOptions): ClientCapture
     try {
       recorder = new MediaRecorder(new MediaStream(audioTrack ? [videoTrack, audioTrack] : [videoTrack]), {
         mimeType,
-        videoBitsPerSecond: 2_500_000,
-        audioBitsPerSecond: 128_000,
+        // Balanced profile: 720p talking-head video at 1.2 Mbps and
+        // 64 kbps speech audio ≈ 9 MB/min (was ~20 MB/min at 2.5 Mbps/128k),
+        // which roughly halves upload time without hurting intelligibility.
+        videoBitsPerSecond: 1_200_000,
+        audioBitsPerSecond: 64_000,
       });
     } catch (caught) {
       options.onError?.(caught instanceof Error ? caught.message : 'MediaRecorder is unavailable.');

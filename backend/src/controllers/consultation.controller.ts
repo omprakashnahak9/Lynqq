@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { appendFile, mkdir, rm, stat } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Consultation } from '../models/Consultation.js';
 import { env } from '../config/env.js';
@@ -192,6 +192,67 @@ function clientCapturePath(consultationId: string): string {
   return path.join(env.RECORDING_DIR, '.incoming', `client-${consultationId}.webm`);
 }
 
+function chunkPartPath(consultationId: string, seq: number): string {
+  return path.join(env.RECORDING_DIR, '.incoming', `client-${consultationId}.part-${seq}`);
+}
+
+// Parallel chunk uploads: parts land as separate files and are appended to
+// the staging WebM strictly in sequence order, so out-of-order arrival over
+// the network can never corrupt the recording. Writes per consultation are
+// serialized through a promise-chain lock.
+const chunkWriteChains = new Map<string, Promise<void>>();
+const nextChunkSeq = new Map<string, number>();
+const recordingAnnounced = new Set<string>();
+
+function withChunkLock<T>(consultationId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = chunkWriteChains.get(consultationId) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  chunkWriteChains.set(
+    consultationId,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return run;
+}
+
+async function flushContiguousChunks(consultationId: string): Promise<void> {
+  const filePath = clientCapturePath(consultationId);
+  let expected = nextChunkSeq.get(consultationId) ?? 0;
+  for (;;) {
+    const part = chunkPartPath(consultationId, expected);
+    let data: Buffer;
+    try {
+      data = await readFile(part);
+    } catch {
+      break;
+    }
+    await appendFile(filePath, data);
+    await rm(part, { force: true }).catch(() => undefined);
+    expected += 1;
+  }
+  nextChunkSeq.set(consultationId, expected);
+}
+
+/** Finalize safety net: append any leftover parts (e.g. a lost seq 0) in order. */
+async function flushRemainingChunkParts(consultationId: string): Promise<void> {
+  const dir = path.join(env.RECORDING_DIR, '.incoming');
+  const prefix = `client-${consultationId}.part-`;
+  const entries = await readdir(dir).catch(() => [] as string[]);
+  const seqs = entries
+    .filter((name) => name.startsWith(prefix))
+    .map((name) => Number(name.slice(prefix.length)))
+    .filter((n) => Number.isInteger(n) && n >= 0)
+    .sort((a, b) => a - b);
+  for (const seq of seqs) {
+    const part = chunkPartPath(consultationId, seq);
+    const data = await readFile(part).catch(() => null);
+    if (data) await appendFile(clientCapturePath(consultationId), data);
+    await rm(part, { force: true }).catch(() => undefined);
+  }
+}
+
 async function assertMentorCapture(consultationId: string, userId: string): Promise<void> {
   const doc = await Consultation.findById(consultationId).select('mentorId memberId').lean();
   if (!doc) throw AppError.notFound('Session not found.');
@@ -227,15 +288,29 @@ export async function uploadClientChunk(req: Request, res: Response): Promise<vo
 
   const filePath = clientCapturePath(consultationId);
   await mkdir(path.dirname(filePath), { recursive: true });
-  const existed = await stat(filePath)
-    .then((info) => info.size > 0)
-    .catch(() => false);
-  await appendFile(filePath, chunk);
-  if (!existed) {
-    logger.info({ consultationId, bytes: chunk.length }, 'Client recording chunk received (first)');
-    await markRecordingStarted(consultationId);
-    broadcastConsultation(consultationId, 'recording-state', { status: 'recording' });
-  }
+
+  // Optional sequence number (x-chunk-seq) enables parallel uploads: the
+  // part is stored separately and flushed in order under the write lock.
+  const seqHeader = Number(req.headers['x-chunk-seq'] ?? '');
+  const seq = Number.isInteger(seqHeader) && seqHeader >= 0 ? seqHeader : null;
+
+  await withChunkLock(consultationId, async () => {
+    if (seq !== null) {
+      await writeFile(chunkPartPath(consultationId, seq), chunk);
+      await flushContiguousChunks(consultationId);
+    } else {
+      await appendFile(filePath, chunk);
+    }
+    const size = await stat(filePath)
+      .then((info) => info.size)
+      .catch(() => 0);
+    if (size > 0 && !recordingAnnounced.has(consultationId)) {
+      recordingAnnounced.add(consultationId);
+      logger.info({ consultationId, bytes: chunk.length }, 'Client recording chunk received (first)');
+      await markRecordingStarted(consultationId);
+      broadcastConsultation(consultationId, 'recording-state', { status: 'recording' });
+    }
+  });
   sendData(res, { accepted: true }, 202);
 }
 
@@ -251,6 +326,15 @@ export async function finalizeClientRecording(req: Request, res: Response): Prom
     .trim()
     .toLowerCase();
   const filePath = clientCapturePath(consultationId);
+
+  // Drain any parallel-upload parts into the staging file (in sequence
+  // order) before the demo clip cut / Cloudinary upload reads it.
+  await withChunkLock(consultationId, async () => {
+    await flushContiguousChunks(consultationId);
+    await flushRemainingChunkParts(consultationId);
+  }).catch(() => undefined);
+  nextChunkSeq.delete(consultationId);
+  recordingAnnounced.delete(consultationId);
 
   // FAST demo clip: cut from the staged local file BEFORE storeRecording
   // uploads (and deletes) it — stream-copy takes seconds, no download and
