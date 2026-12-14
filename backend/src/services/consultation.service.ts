@@ -9,7 +9,7 @@ import { AppError } from '../utils/AppError.js';
 import { creditWallet, debitWallet, getWallet } from './wallet.service.js';
 import { effectivePerMinutePaise, MIN_BILLING_MINUTES, paiseToRupees } from '../utils/pricing.js';
 import { iceServers } from './meeting.service.js';
-import { signedRecordingUrl, storeRecording } from './recording.service.js';
+import { storeRecording } from './recording.service.js';
 
 export interface PublicParticipant {
   id: string;
@@ -144,13 +144,15 @@ async function toPublicConsultation(
   const billedMinutes =
     doc.billedMinutes || (legacyPrice > 0 ? legacyDuration : 0);
 
+  // SECURITY: browsers never receive the raw Cloudinary signed URL (anyone
+  // holding it could download the private recording for its full lifetime).
+  // Instead they get a session-bound media-token stream path; the backend
+  // proxies the bytes. Token TTL is 10 minutes and re-issued per read.
   let recordingUrl: string | null = null;
   if (doc.recording.status === 'ready' && doc.recording.publicId) {
-    // Recordings live only in Cloudinary; private assets need a freshly
-    // signed download URL on every read.
-    recordingUrl =
-      signedRecordingUrl(doc.recording.publicId, doc.recording.mimeType ?? 'video/webm') ??
-      doc.recording.url;
+    const { signMediaToken } = await import('./meeting.service.js');
+    const mediaToken = await signMediaToken(String(doc._id), viewerId);
+    recordingUrl = `/consultations/${String(doc._id)}/recording/stream?token=${mediaToken}`;
   }
 
   return {

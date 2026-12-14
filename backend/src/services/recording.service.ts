@@ -82,7 +82,9 @@ export function signedRecordingUrl(publicId: string, mimeType: string): string |
     return cloudinary.utils.private_download_url(publicId, format, {
       resource_type: 'video',
       type: 'private',
-      expires_at: Math.floor(Date.now() / 1000) + 60 * 60,
+      // Short-lived: this URL is only used server-side (stream proxy,
+      // summary/clip generation), never handed to browsers anymore.
+      expires_at: Math.floor(Date.now() / 1000) + 10 * 60,
     });
   } catch (error) {
     logger.warn({ err: error, publicId }, 'Could not sign recording URL');

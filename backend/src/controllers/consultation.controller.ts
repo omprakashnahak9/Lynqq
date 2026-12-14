@@ -20,7 +20,7 @@ import {
   rescheduleConsultation,
   type PublicConsultation,
 } from '../services/consultation.service.js';
-import { storeRecording } from '../services/recording.service.js';
+import { signedRecordingUrl, storeRecording } from '../services/recording.service.js';
 import { queueSummary } from '../services/summary.service.js';
 import { generateDemoClip, generateDemoClipFromFile } from '../services/clip.service.js';
 import {
@@ -392,6 +392,74 @@ export async function feedback(req: Request, res: Response): Promise<void> {
   });
   const result = await getSessionFeedback(consultationId);
   sendData(res, { feedback: result });
+}
+
+/**
+ * Recording playback proxy. Authenticated by the short-lived media token in
+ * the query (session-bound, 10 min TTL) — browsers never see the underlying
+ * Cloudinary signed URL. Forwards Range requests for seeking.
+ */
+export async function streamRecording(req: Request, res: Response): Promise<void> {
+  const consultationId = String(req.params.id ?? '');
+  const token = String(req.query.token ?? '');
+  if (!token) throw AppError.unauthorized('Missing playback token.');
+
+  const { verifyMediaToken } = await import('../services/meeting.service.js');
+  const claims = await verifyMediaToken(token);
+  if (claims.consultationId !== consultationId) {
+    throw AppError.unauthorized('Playback token is not valid for this recording.');
+  }
+
+  const consultation = await Consultation.findById(consultationId)
+    .select('memberId mentorId recording.status recording.publicId recording.mimeType')
+    .lean();
+  if (!consultation) throw AppError.notFound('Session not found.');
+  if (consultation.recording.status !== 'ready' || !consultation.recording.publicId) {
+    throw AppError.notFound('Recording is not available yet.');
+  }
+  const isParticipant =
+    String(consultation.memberId) === claims.userId ||
+    String(consultation.mentorId) === claims.userId;
+  if (!isParticipant) {
+    const user = await (await import('../models/User.js')).User.findById(claims.userId)
+      .select('role')
+      .lean<{ role: string } | null>();
+    if (!user || user.role !== 'admin') {
+      throw AppError.forbidden('You are not a participant in this session.');
+    }
+  }
+
+  const upstreamUrl = signedRecordingUrl(
+    consultation.recording.publicId,
+    consultation.recording.mimeType ?? 'video/webm',
+  );
+  if (!upstreamUrl) throw AppError.serviceUnavailable('Recording playback is unavailable.');
+
+  const headers: Record<string, string> = {};
+  const range = req.headers.range;
+  if (range) headers.Range = range;
+  const upstream = await fetch(upstreamUrl, { headers });
+  if (!upstream.ok && upstream.status !== 206) {
+    throw AppError.serviceUnavailable('Could not fetch the recording.');
+  }
+
+  res.status(upstream.status === 206 ? 206 : 200);
+  res.setHeader('Content-Type', upstream.headers.get('content-type') ?? 'video/webm');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'private, no-store');
+  const contentRange = upstream.headers.get('content-range');
+  if (contentRange) res.setHeader('Content-Range', contentRange);
+  const contentLength = upstream.headers.get('content-length');
+  if (contentLength) res.setHeader('Content-Length', contentLength);
+  res.setHeader('Content-Disposition', 'inline');
+
+  if (!upstream.body) {
+    res.end();
+    return;
+  }
+  const { Readable } = await import('node:stream');
+  const { pipeline } = await import('node:stream/promises');
+  await pipeline(Readable.fromWeb(upstream.body as never), res);
 }
 
 /** Enables recording on demand (admin only) for a live or upcoming session. */

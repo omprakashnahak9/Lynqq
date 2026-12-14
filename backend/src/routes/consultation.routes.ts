@@ -183,6 +183,14 @@ consultationRouter.post(
   asyncHandler(consultationController.uploadLiveNote),
 );
 
+// Recording playback proxy (media token in query, no session cookie needed
+// for <video> elements; token is session-bound with a 10-minute TTL).
+consultationRouter.get(
+  '/:id/recording/stream',
+  validate({ params: consultationIdSchema }),
+  asyncHandler(consultationController.streamRecording),
+);
+
 // Recording agent upload (recorder token, not a user token).
 consultationRouter.post(
   '/:id/recording',

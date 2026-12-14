@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { getConsultation } from '../lib/consultations';
+import { apiUrl } from '../lib/api';
 
 interface RecordingPlayerProps {
   consultationId: string;
@@ -38,16 +39,22 @@ export function RecordingPlayer({
   onClose,
   onRefreshed,
 }: RecordingPlayerProps) {
-  const [src, setSrc] = useState(initialUrl);
+  // recording.url is now a relative media-token stream path (never the raw
+  // Cloudinary signed URL) — resolve it against the API origin.
+  const resolveSrc = (value: string): string =>
+    /^https?:\/\//i.test(value) ? value : apiUrl(value);
+
+  const [src, setSrc] = useState(() => resolveSrc(initialUrl));
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const retriedRef = useRef(false);
 
   useEffect(() => {
-    setSrc(initialUrl);
+    setSrc(resolveSrc(initialUrl));
     setReady(false);
     setFailed(false);
     retriedRef.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialUrl, consultationId]);
 
   const handleError = () => {
@@ -60,7 +67,7 @@ export function RecordingPlayer({
     void getConsultation(consultationId)
       .then((fresh) => {
         if (fresh.recording.url) {
-          setSrc(fresh.recording.url);
+          setSrc(resolveSrc(fresh.recording.url));
           onRefreshed?.(fresh.recording.url);
         } else {
           setFailed(true);

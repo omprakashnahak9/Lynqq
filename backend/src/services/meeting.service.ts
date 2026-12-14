@@ -19,7 +19,7 @@ export interface MediaTokenClaims {
 
 const MEDIA_ISSUER = 'lynqq-media';
 const MEDIA_AUDIENCE = 'lynqq-recording';
-const MEDIA_TOKEN_TTL = '30m';
+const MEDIA_TOKEN_TTL = '10m';
 
 /** Signs a short-lived token that lets the recording agent join one room only. */
 export async function signRecorderToken(consultationId: string): Promise<string> {
