@@ -103,14 +103,28 @@ export function socketBaseUrl(): string {
 }
 
 
-function timeoutSignal(external?: AbortSignal): AbortSignal | undefined {
+function timeoutSignal(external?: AbortSignal, timeoutMs = REQUEST_TIMEOUT_MS): AbortSignal | undefined {
   if (typeof AbortSignal === 'undefined') return external;
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const timeout = AbortSignal.timeout(timeoutMs);
   if (!external) return timeout;
   if ('any' in AbortSignal) {
     return AbortSignal.any([external, timeout]);
   }
   return external;
+}
+
+// Wake the backend as soon as the app loads and keep it warm while open:
+// Render's free tier sleeps after inactivity, and the first real request
+// (often the boot-time session refresh) then exceeds client timeouts,
+// which used to dump returning users back at the login screen.
+if (typeof window !== 'undefined' && API_BASE) {
+  const pingHealth = () => {
+    void fetch(`${API_BASE.replace(/\/+$/, '')}/health`, {
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => undefined);
+  };
+  pingHealth();
+  window.setInterval(pingHealth, 4 * 60_000);
 }
 
 async function parseBody<T>(response: Response): Promise<T> {
@@ -138,7 +152,7 @@ interface ErrorEnvelope {
   };
 }
 
-async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
+async function doFetch<T>(path: string, options: RequestOptions, timeoutMs?: number): Promise<T> {
   const { method = 'GET', body, signal } = options;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const requestBody: BodyInit | undefined =
@@ -156,7 +170,7 @@ async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
       body: requestBody,
-      signal: timeoutSignal(signal),
+      signal: timeoutSignal(signal, timeoutMs),
     });
   } catch (error) {
     if ((error as Error)?.name === 'AbortError') {
@@ -196,29 +210,46 @@ async function doFetch<T>(path: string, options: RequestOptions): Promise<T> {
 }
 
 async function performRefresh(): Promise<SessionPayload | null> {
-  try {
-    const response = await fetch(url('/auth/refresh'), {
+  const attempt = async (timeoutMs: number): Promise<Response> =>
+    fetch(url('/auth/refresh'), {
       method: 'POST',
       credentials: 'include',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: '{}',
-      signal: timeoutSignal(),
+      signal: timeoutSignal(undefined, timeoutMs),
     });
 
-    if (!response.ok) {
+  let response: Response;
+  try {
+    response = await attempt(REQUEST_TIMEOUT_MS);
+  } catch {
+    // Cold/sleeping server: the boot-time refresh is exactly the request that
+    // used to fail and dump returning users at the login screen. The refresh
+    // cookie is still valid — retry once with a generous budget before
+    // giving up on the session.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      response = await attempt(60_000);
+    } catch {
       accessToken = null;
-      notifySessionExpired();
       return null;
     }
+  }
 
+  if (!response.ok) {
+    accessToken = null;
+    notifySessionExpired();
+    return null;
+  }
+
+  try {
     const payload = await parseBody<{ data: SessionPayload }>(response);
     const session = payload?.data;
     if (!session?.accessToken) {
       accessToken = null;
       return null;
     }
-
     accessToken = session.accessToken;
     sessionListeners.forEach((listener) => listener(session));
     return session;
@@ -238,10 +269,33 @@ export function refreshSession(): Promise<SessionPayload | null> {
   return refreshInFlight;
 }
 
+function isColdStartRetryable(path: string, options: RequestOptions): boolean {
+  if (options.retry === false) return false;
+  const method = (options.method ?? 'GET').toUpperCase();
+  // Safe to replay after a cold-start timeout: reads, auth entry points and
+  // consultation creation. Toggle-style POSTs are excluded (double-flip risk).
+  return method === 'GET' || path.startsWith('/auth/') || path === '/consultations';
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   try {
-    return await doFetch<T>(path, options);
+    // Auth endpoints get a generous first-attempt budget (cold server).
+    return await doFetch<T>(path, options, path.startsWith('/auth/') ? 45_000 : undefined);
   } catch (error) {
+    // Cold start: sleeping free-tier server timed out the first attempt.
+    // Wait briefly and retry once with a generous timeout.
+    const isColdStartError =
+      error instanceof ApiError && (error.code === 'TIMEOUT' || error.code === 'NETWORK_ERROR');
+    if (isColdStartError && isColdStartRetryable(path, options)) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      try {
+        return await doFetch<T>(path, options, 60_000);
+      } catch (retryError) {
+        if (!(retryError instanceof ApiError && retryError.status === 401)) throw retryError;
+        error = retryError;
+      }
+    }
+
     const canRetry =
       error instanceof ApiError &&
       error.status === 401 &&
