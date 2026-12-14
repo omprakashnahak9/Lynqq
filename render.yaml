@@ -62,6 +62,9 @@ services:
       # without it, together with the SMTP trio below).
       - key: REQUIRE_EMAIL_VERIFICATION
         value: "true"
+      # Preferred mail transport (HTTPS API — Render free blocks SMTP ports).
+      - key: RESEND_API_KEY
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_USER

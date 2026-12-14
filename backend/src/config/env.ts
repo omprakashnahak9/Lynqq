@@ -62,6 +62,9 @@ const envSchema = z
     // like Gmail reject a From that does not match the authenticated account,
     // which silently breaks summary/auth delivery).
     MAIL_FROM: z.string().optional(),
+    // Resend HTTP API (port 443) — primary transport when set, because
+    // Render's free tier blocks outbound SMTP ports. SMTP remains fallback.
+    RESEND_API_KEY: z.string().trim().optional(),
 
     // Cloudinary stores profile photos. Without these three values the avatar
     // endpoint responds 503 and the rest of the app keeps working.
@@ -182,16 +185,19 @@ const envSchema = z
       });
     }
 
+    // Either a full SMTP trio OR a Resend API key satisfies mail delivery.
+    // (Render free blocks outbound SMTP ports; Resend over HTTPS works.)
     if (
       value.NODE_ENV === 'production' &&
       value.REQUIRE_EMAIL_VERIFICATION &&
+      !value.RESEND_API_KEY &&
       (!value.SMTP_HOST || !value.SMTP_USER || !value.SMTP_PASS)
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['SMTP_HOST'],
         message:
-          'SMTP_HOST, SMTP_USER, and SMTP_PASS are required when production email verification is enabled',
+          'Configure RESEND_API_KEY (recommended) or SMTP_HOST/SMTP_USER/SMTP_PASS when production email verification is enabled',
       });
     }
 

@@ -43,7 +43,54 @@ interface MailPayload {
   html: string;
 }
 
+function fromAddress(): string {
+  return (
+    env.MAIL_FROM ??
+    (env.RESEND_API_KEY
+      ? 'LYNQQ <onboarding@resend.dev>'
+      : env.SMTP_USER
+        ? `LYNQQ <${env.SMTP_USER}>`
+        : 'LYNQQ <auth@lynqq.space>')
+  );
+}
+
+/**
+ * Primary transport: Resend HTTP API (HTTPS 443). Render's free tier blocks
+ * outbound SMTP ports, which made verification OTPs hang/fail silently.
+ */
+async function deliverViaResend(payload: MailPayload): Promise<void> {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from: fromAddress(),
+      to: [payload.to],
+      subject: payload.subject,
+      text: payload.text,
+      html: payload.html,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`Resend API failed (${response.status}): ${detail.slice(0, 300)}`);
+  }
+}
+
 async function deliver(payload: MailPayload): Promise<void> {
+  if (env.RESEND_API_KEY) {
+    try {
+      await deliverViaResend(payload);
+      return;
+    } catch (error) {
+      logger.error({ err: error, to: payload.to, subject: payload.subject }, 'Resend email delivery failed');
+      throw AppError.serviceUnavailable('Email delivery is temporarily unavailable. Please try again later.');
+    }
+  }
+
   const client = getTransporter();
   if (!client) {
     // Non-production environments can exercise auth email flows without SMTP.
@@ -58,9 +105,7 @@ async function deliver(payload: MailPayload): Promise<void> {
 
   try {
     await client.sendMail({
-      from:
-        env.MAIL_FROM ??
-        (env.SMTP_USER ? `LYNQQ <${env.SMTP_USER}>` : 'LYNQQ <auth@lynqq.space>'),
+      from: fromAddress(),
       to: payload.to,
       subject: payload.subject,
       text: payload.text,
