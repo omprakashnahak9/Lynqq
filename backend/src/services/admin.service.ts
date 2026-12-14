@@ -1,3 +1,7 @@
+import { randomBytes } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
 import type {
   ApplicationDocumentId,
   ApplicationStatus,
@@ -284,6 +288,86 @@ export async function reviewApplication(
   }
 
   return toPublicProfessionalApplication(application);
+}
+
+const ADMIN_EMAIL_DOMAIN = 'lynqq.com';
+const ADMIN_PREFIX_PATTERN = /^[a-z0-9][a-z0-9._-]{1,30}$/;
+
+/**
+ * Adds a new admin from an email prefix: account becomes
+ * `<prefix>@lynqq.com` with a freshly generated password (returned ONCE to
+ * the caller, shown by the dashboard for hand-off). If a non-admin account
+ * already owns that email it is promoted instead (no password generated).
+ */
+export async function createAdminAccount(
+  prefixRaw: string,
+  createdByAdminId: string,
+): Promise<{
+  admin: ReturnType<typeof toPublicUser>;
+  email: string;
+  generatedPassword: string | null;
+  promoted: boolean;
+}> {
+  const prefix = prefixRaw.trim().toLowerCase();
+  if (!ADMIN_PREFIX_PATTERN.test(prefix)) {
+    throw AppError.validation(
+      'Use 2–31 characters: letters, numbers, dots, underscores or hyphens (no spaces).',
+    );
+  }
+  const email = `${prefix}@${ADMIN_EMAIL_DOMAIN}`;
+
+  const existing = await User.findOne({ email }).select('+passwordHash').lean();
+  if (existing) {
+    if (existing.role === 'admin') {
+      throw AppError.conflict(`@${ADMIN_EMAIL_DOMAIN} account "${email}" is already an admin.`);
+    }
+    await User.updateOne(
+      { _id: existing._id },
+      { $set: { role: 'admin' }, $inc: { tokenVersion: 1 } },
+    );
+    logger.info(
+      { email, promotedUserId: String(existing._id), createdByAdminId },
+      'Existing account promoted to admin',
+    );
+    const promoted = await User.findById(existing._id).lean();
+    return {
+      admin: toPublicUser(promoted!),
+      email,
+      generatedPassword: null,
+      promoted: true,
+    };
+  }
+
+  const generatedPassword = randomBytes(18).toString('base64url').slice(0, 20);
+  const passwordHash = await bcrypt.hash(generatedPassword, env.BCRYPT_COST);
+  const displayName = prefix
+    .replace(/[._-]+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  const created = await User.create({
+    name: displayName || 'LYNQQ Admin',
+    email,
+    passwordHash,
+    provider: 'email',
+    role: 'admin',
+    emailVerified: true,
+  });
+  logger.info(
+    { email, adminId: String(created._id), createdByAdminId },
+    'Admin account created',
+  );
+  return {
+    admin: toPublicUser(created),
+    email,
+    generatedPassword,
+    promoted: false,
+  };
+}
+
+/** All admin accounts for the dashboard list. */
+export async function listAdmins() {
+  const admins = await User.find({ role: 'admin' }).sort({ createdAt: 1 }).lean();
+  return admins.map((admin) => toPublicUser(admin));
 }
 
 export async function getApplicationDocument(

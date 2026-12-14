@@ -61,6 +61,16 @@ export async function reviewWithdrawalRequest(req: Request, res: Response): Prom
   sendData(res, { withdrawal });
 }
 
+export async function listAdmins(_req: Request, res: Response): Promise<void> {
+  sendData(res, { admins: await adminService.listAdmins() });
+}
+
+export async function createAdmin(req: Request, res: Response): Promise<void> {
+  const prefix = String((req.body as { prefix?: unknown }).prefix ?? '');
+  const result = await adminService.createAdminAccount(prefix, req.auth!.userId);
+  sendData(res, result, 201);
+}
+
 export async function feedbackList(_req: Request, res: Response): Promise<void> {
   const { listFeedbackForAdmin } = await import('../services/feedback.service.js');
   sendData(res, { feedback: await listFeedbackForAdmin() });

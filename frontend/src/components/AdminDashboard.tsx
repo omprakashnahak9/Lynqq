@@ -23,6 +23,7 @@ import {
   Star,
   Sun,
   TriangleAlert,
+  UserPlus,
   Users,
   Wallet,
   X,
@@ -30,6 +31,7 @@ import {
 import type { ThemeMode } from '../App';
 import { ApiError, api } from '../lib/api';
 import type { AuthUser } from '../lib/auth';
+import { useAuth } from '../auth/AuthContext';
 import type { WithdrawalRequestDto } from '../lib/wallet';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import {
@@ -66,7 +68,7 @@ import {
   type MonthlyBucket,
 } from './admin/AdminAnalyticsCharts';
 
-type AdminSection = 'overview' | 'applications' | 'withdrawals' | 'users' | 'feedback';
+type AdminSection = 'overview' | 'applications' | 'withdrawals' | 'users' | 'feedback' | 'admins';
 type OverviewScope = 'all' | 'mentors' | 'payouts';
 type ApplicationStatus = 'Pending Approval' | 'Approved' | 'Rejected';
 type StatusFilter = 'All' | ApplicationStatus;
@@ -186,6 +188,7 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   withdrawals: 'Withdrawals',
   users: 'Users',
   feedback: 'Feedback',
+  admins: 'Admins',
 };
 
 function getErrorMessage(error: unknown): string {
@@ -248,6 +251,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [applications, setApplications] = useState<PageResult<AdminApplication> | null>(null);
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequestDto[]>([]);
   const [feedback, setFeedback] = useState<AdminFeedback[]>([]);
+  const [admins, setAdmins] = useState<AuthUser[]>([]);
+  const [newAdminPrefix, setNewAdminPrefix] = useState('');
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
+  const [generatedCred, setGeneratedCred] = useState<{
+    email: string;
+    password: string | null;
+    promoted: boolean;
+  } | null>(null);
+  const { user: currentUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [busyApplicationId, setBusyApplicationId] = useState<string | null>(null);
   const [busyWithdrawalId, setBusyWithdrawalId] = useState<string | null>(null);
@@ -289,7 +301,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       });
       if (statusFilter !== 'All') applicationQuery.set('status', statusFilter);
 
-      const [nextOverview, nextUsers, nextApplications, nextWithdrawals, nextFeedback] =
+      const [nextOverview, nextUsers, nextApplications, nextWithdrawals, nextFeedback, nextAdmins] =
         await Promise.all([
           api.get<AdminOverview>(`/admin/overview?year=${chartYear}`),
           api.get<PageResult<AdminUser>>(`/admin/users?page=${usersPage}&limit=25`),
@@ -298,12 +310,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           ),
           api.get<{ withdrawals: WithdrawalRequestDto[] }>('/admin/withdrawals'),
           api.get<{ feedback: AdminFeedback[] }>('/admin/feedback'),
+          api.get<{ admins: AuthUser[] }>('/admin/admins').catch(() => ({ admins: [] })),
         ]);
       setOverview(nextOverview);
       setUsers(nextUsers);
       setApplications(nextApplications);
       setWithdrawals(nextWithdrawals.withdrawals);
       setFeedback(nextFeedback.feedback);
+      setAdmins(nextAdmins.admins);
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
     } finally {
@@ -823,6 +837,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     { id: 'withdrawals' as const, label: 'Withdrawals', count: derived.pendingWithdrawals.length },
     { id: 'users' as const, label: 'Users' },
     { id: 'feedback' as const, label: 'Feedback', count: derived.unreviewedFeedback.length },
+    { id: 'admins' as const, label: 'Admins', count: admins.length || undefined },
   ];
 
   const adminDisplayName = adminUser?.name || 'LYNQQ Admin';
@@ -1006,6 +1021,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="la-dock-btn lg:hidden"
               >
                 <Star size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTo('admins')}
+                aria-current={section === 'admins' ? 'page' : undefined}
+                aria-label="Admins"
+                className="la-dock-btn lg:hidden"
+              >
+                <UserPlus size={18} aria-hidden="true" />
               </button>
 
               <span className="mx-1 my-2.5 w-px bg-[var(--la-line-2)] lg:hidden" aria-hidden="true" />
@@ -2085,6 +2109,135 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 {/* ════════════════════════════════════════════════════════
                    VIEW 5: FEEDBACK (Corbel Table + Quality Review SideSheet)
                    ════════════════════════════════════════════════════════ */}
+                {section === 'admins' && (
+                  <div className="flex flex-col gap-4">
+                    <section aria-label="Add admin" className={`rounded-3xl border p-5 sm:p-6 ${panelClass}`}>
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#0070ff]/15 text-[#0070ff]">
+                          <UserPlus className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <div>
+                          <h2 className="font-display text-lg font-bold">Add a new admin</h2>
+                          <p className={`text-sm ${mutedTextClass}`}>
+                            Type a prefix — the account email and a secure password are generated for you.
+                          </p>
+                        </div>
+                      </div>
+                      <form
+                        className="mt-4 flex flex-wrap items-center gap-2"
+                        onSubmit={async (event) => {
+                          event.preventDefault();
+                          const prefix = newAdminPrefix.trim().toLowerCase();
+                          if (!prefix) return;
+                          setCreatingAdmin(true);
+                          setErrorMessage('');
+                          try {
+                            const result = await api.post<{
+                              admin: AuthUser;
+                              email: string;
+                              generatedPassword: string | null;
+                              promoted: boolean;
+                            }>('/admin/admins', { prefix });
+                            setGeneratedCred({
+                              email: result.email,
+                              password: result.generatedPassword,
+                              promoted: result.promoted,
+                            });
+                            setNewAdminPrefix('');
+                            pushToast(
+                              result.promoted
+                                ? `${result.email} promoted to admin.`
+                                : `Admin created: ${result.email}`,
+                            );
+                            void loadDashboard();
+                          } catch (error) {
+                            setErrorMessage(getErrorMessage(error));
+                          } finally {
+                            setCreatingAdmin(false);
+                          }
+                        }}
+                      >
+                        <label className="inline-flex min-h-[44px] items-center overflow-hidden rounded-full border border-current/15 bg-white/60 dark:bg-white/[0.06] focus-within:border-[#0070ff]/60">
+                          <span className="pl-4 text-sm text-slate-400" aria-hidden="true">@</span>
+                          <input
+                            value={newAdminPrefix}
+                            onChange={(event) => setNewAdminPrefix(event.target.value)}
+                            placeholder="prefix"
+                            aria-label="Admin email prefix"
+                            autoComplete="off"
+                            className="w-36 bg-transparent px-1 text-sm font-medium outline-none placeholder:text-slate-400"
+                          />
+                          <span className="pr-4 text-sm font-semibold text-slate-500 dark:text-slate-300">
+                            @lynqq.com
+                          </span>
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={creatingAdmin || !newAdminPrefix.trim()}
+                          className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#0070ff] px-5 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <UserPlus className="h-4 w-4" aria-hidden="true" />
+                          {creatingAdmin ? 'Creating…' : 'Add Admin'}
+                        </button>
+                      </form>
+                      {generatedCred && (
+                        <div className="mt-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
+                          <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                            {generatedCred.promoted
+                              ? `${generatedCred.email} is now an admin (existing account promoted).`
+                              : 'Admin account created — save these credentials now:'}
+                          </p>
+                          {!generatedCred.promoted && generatedCred.password && (
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <code className="rounded-lg bg-black/70 px-3 py-2 font-mono text-sm text-white break-all">
+                                {generatedCred.email} / {generatedCred.password}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard
+                                    ?.writeText(`${generatedCred.email} / ${generatedCred.password}`)
+                                    .catch(() => undefined);
+                                }}
+                                className="inline-flex min-h-9 items-center rounded-full bg-emerald-500 px-4 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                              >
+                                Copy
+                              </button>
+                            </div>
+                          )}
+                          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                            Share the password securely — it will not be shown again.
+                          </p>
+                        </div>
+                      )}
+                    </section>
+
+                    <section aria-label="Current admins" className={`rounded-3xl border p-5 sm:p-6 ${panelClass}`}>
+                      <h2 className="font-display text-lg font-bold">Current admins</h2>
+                      <p className={`mt-1 text-sm ${mutedTextClass}`}>{admins.length} account{admins.length === 1 ? '' : 's'} with dashboard access</p>
+                      <div className="mt-4 space-y-3">
+                        {admins.map((admin) => (
+                          <div key={admin.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-current/10 px-4 py-3">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold truncate">
+                                {admin.name}
+                                {(admin.id === currentUser?.id || admin.id === adminUser?.id) && (
+                                  <span className="ml-2 rounded-full bg-[#0070ff]/15 px-2 py-0.5 text-[10px] font-bold text-[#0070ff]">You</span>
+                                )}
+                              </p>
+                              <p className={`text-xs truncate ${mutedTextClass}`}>{admin.email}</p>
+                            </div>
+                            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-300">Admin access</span>
+                          </div>
+                        ))}
+                        {!loading && admins.length === 0 && (
+                          <p className={`text-sm ${mutedTextClass}`}>No admins loaded yet.</p>
+                        )}
+                      </div>
+                    </section>
+                  </div>
+                )}
+
                 {section === 'feedback' && (
                   <div className="flex flex-col gap-4">
                     <section aria-label="Feedback figures" className="grid grid-cols-2 gap-4 max-sm:gap-2.5 xl:grid-cols-4">
