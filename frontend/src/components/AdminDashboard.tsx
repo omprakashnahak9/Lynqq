@@ -2111,14 +2111,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                    ════════════════════════════════════════════════════════ */}
                 {section === 'admins' && (
                   <div className="flex flex-col gap-4">
-                    <section aria-label="Add admin" className={`rounded-3xl border p-5 sm:p-6 ${panelClass}`}>
+                    <section aria-label="Add admin" className={`rounded-3xl border p-5 sm:p-6 border border-black/10 dark:border-white/10 bg-white/70 dark:bg-white/[0.04]`}>
                       <div className="flex items-center gap-3">
                         <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#0070ff]/15 text-[#0070ff]">
                           <UserPlus className="h-5 w-5" aria-hidden="true" />
                         </span>
                         <div>
                           <h2 className="font-display text-lg font-bold">Add a new admin</h2>
-                          <p className={`text-sm ${mutedTextClass}`}>
+                          <p className={`text-sm la-faint`}>
                             Type a prefix — the account email and a secure password are generated for you.
                           </p>
                         </div>
@@ -2212,9 +2212,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       )}
                     </section>
 
-                    <section aria-label="Current admins" className={`rounded-3xl border p-5 sm:p-6 ${panelClass}`}>
+                    <section aria-label="Current admins" className={`rounded-3xl border p-5 sm:p-6 border border-black/10 dark:border-white/10 bg-white/70 dark:bg-white/[0.04]`}>
                       <h2 className="font-display text-lg font-bold">Current admins</h2>
-                      <p className={`mt-1 text-sm ${mutedTextClass}`}>{admins.length} account{admins.length === 1 ? '' : 's'} with dashboard access</p>
+                      <p className={`mt-1 text-sm la-faint`}>{admins.length} account{admins.length === 1 ? '' : 's'} with dashboard access</p>
                       <div className="mt-4 space-y-3">
                         {admins.map((admin) => (
                           <div key={admin.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-current/10 px-4 py-3">
@@ -2225,13 +2225,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   <span className="ml-2 rounded-full bg-[#0070ff]/15 px-2 py-0.5 text-[10px] font-bold text-[#0070ff]">You</span>
                                 )}
                               </p>
-                              <p className={`text-xs truncate ${mutedTextClass}`}>{admin.email}</p>
+                              <p className={`text-xs truncate la-faint`}>{admin.email}</p>
                             </div>
                             <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-300">Admin access</span>
                           </div>
                         ))}
                         {!loading && admins.length === 0 && (
-                          <p className={`text-sm ${mutedTextClass}`}>No admins loaded yet.</p>
+                          <p className={`text-sm la-faint`}>No admins loaded yet.</p>
                         )}
                       </div>
                     </section>
@@ -2952,3 +2952,5 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     </MotionConfig>
   );
 };
+
+
