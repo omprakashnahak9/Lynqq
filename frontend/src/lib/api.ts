@@ -269,6 +269,17 @@ export function refreshSession(): Promise<SessionPayload | null> {
   return refreshInFlight;
 }
 
+let lastNetworkNotifyAt = 0;
+
+/** Asks the app shell to show a Retry toast (throttled, browser-only). */
+function notifyNetworkError(): void {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastNetworkNotifyAt < 20_000) return;
+  lastNetworkNotifyAt = now;
+  window.dispatchEvent(new CustomEvent('lynqq:network-error'));
+}
+
 function isColdStartRetryable(path: string, options: RequestOptions): boolean {
   if (options.retry === false) return false;
   const method = (options.method ?? 'GET').toUpperCase();
@@ -291,9 +302,19 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       try {
         return await doFetch<T>(path, options, 60_000);
       } catch (retryError) {
-        if (!(retryError instanceof ApiError && retryError.status === 401)) throw retryError;
+        if (!(retryError instanceof ApiError && retryError.status === 401)) {
+          if (
+            retryError instanceof ApiError &&
+            (retryError.code === 'TIMEOUT' || retryError.code === 'NETWORK_ERROR')
+          ) {
+            notifyNetworkError();
+          }
+          throw retryError;
+        }
         error = retryError;
       }
+    } else if (isColdStartError) {
+      notifyNetworkError();
     }
 
     const canRetry =

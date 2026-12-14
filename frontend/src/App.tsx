@@ -121,6 +121,23 @@ function AppShell() {
 
   const bootstrapped = useRef(false);
 
+  // Server-unreachable toast (dispatched by the API client after its own
+  // cold-start retry also fails). Retry reloads — by then the server is up.
+  const [showServerRetry, setShowServerRetry] = useState(false);
+  useEffect(() => {
+    let hideTimer: number | undefined;
+    const onNetworkError = () => {
+      setShowServerRetry(true);
+      window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => setShowServerRetry(false), 30_000);
+    };
+    window.addEventListener('lynqq:network-error', onNetworkError);
+    return () => {
+      window.removeEventListener('lynqq:network-error', onNetworkError);
+      window.clearTimeout(hideTimer);
+    };
+  }, []);
+
   // A returning user launching the installed app resumes their workspace,
   // unless they explicitly opened one of the public info/legal routes.
   useEffect(() => {
@@ -519,6 +536,32 @@ function AppShell() {
       )}
 
       <OfflineIndicator />
+
+      {showServerRetry && (
+        <div
+          role="alert"
+          className="fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 sm:bottom-6 z-[90] flex items-center gap-3 rounded-2xl border border-amber-500/40 bg-[#0B1020]/95 px-4 py-3 shadow-2xl backdrop-blur"
+        >
+          <p className="text-sm text-white/85">
+            Couldn&apos;t reach the server. It may be waking up.
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="min-h-[38px] shrink-0 rounded-full bg-[#0070FF] px-4 text-sm font-semibold text-white hover:brightness-110 cursor-pointer"
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowServerRetry(false)}
+            aria-label="Dismiss"
+            className="min-h-[38px] min-w-[38px] shrink-0 rounded-full text-white/60 hover:text-white cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </>
   );
 }
