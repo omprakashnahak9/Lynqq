@@ -1,8 +1,0 @@
-{
-  "name": "LYNQQ",
-  "description": "Expert-led social networking and mentorship PWA connecting you with verified professionals, founders, advisors, and industry leaders.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}
