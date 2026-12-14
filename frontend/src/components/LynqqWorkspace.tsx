@@ -1404,6 +1404,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       orderId: order.orderId,
       userName: profileName,
       userEmail: user?.email,
+      // Phone collected at signup (E.164) — autofills Razorpay's contact step.
+      userContact: user?.phone ?? undefined,
     });
 
     let snapshot;

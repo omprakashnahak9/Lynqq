@@ -5,6 +5,7 @@ import { logger } from '../config/logger.js';
 import { PendingSignup } from '../models/PendingSignup.js';
 import { User, toPublicUser, type PublicUser, type UserRole } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
+import { normalizePhone } from '../utils/phone.js';
 import { uploadAvatar as uploadAvatarToCloudinary } from './cloudinary.service.js';
 import { sendPasswordResetEmail, sendVerificationCodeEmail } from './mail.service.js';
 import {
@@ -213,7 +214,14 @@ async function issueSessionForUser(
 }
 
 export async function signup(
-  input: { name: string; email: string; password: string; role: 'user' | 'mentor' },
+  input: {
+    name: string;
+    email: string;
+    password: string;
+    role: 'user' | 'mentor';
+    phoneCountry: string;
+    phoneNumber: string;
+  },
   meta: RefreshMeta,
 ): Promise<AuthSession | SignupVerificationRequired> {
   const email = input.email.trim().toLowerCase();
@@ -221,6 +229,10 @@ export async function signup(
   if (existing) {
     throw AppError.conflict('An account with this email already exists.');
   }
+
+  // Country-wise validation + E.164 normalization (used for Razorpay prefill).
+  const phoneE164 = normalizePhone(input.phoneCountry, input.phoneNumber);
+  const phoneCountry = input.phoneCountry.trim().toUpperCase();
 
   const passwordHash = await bcrypt.hash(input.password, env.BCRYPT_COST);
 
@@ -234,6 +246,8 @@ export async function signup(
         $set: {
           name: input.name,
           passwordHash,
+          phoneE164,
+          phoneCountry,
           role: input.role,
           attempts: 0,
           codeExpiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_CODE_TTL_MS),
@@ -247,15 +261,11 @@ export async function signup(
     );
 
     const code = await issuePendingVerificationCode(String(pending._id), meta.ip);
-    try {
-      await sendVerificationCodeEmail(email, code);
-    } catch (error) {
+    // Fire-and-forget: signup must return immediately even if SMTP is slow or
+    // unreachable. The pending record stays valid; resend is available.
+    void sendVerificationCodeEmail(email, code).catch((error) => {
       logger.error({ err: error, email }, 'Verification code email delivery failed during signup');
-      await PendingSignup.deleteOne({ _id: pending._id });
-      throw AppError.serviceUnavailable(
-        'We could not send the verification code. Please try signing up again in a moment.',
-      );
-    }
+    });
 
     return { verificationRequired: true, email };
   }
@@ -268,6 +278,8 @@ export async function signup(
       passwordHash,
       provider: 'email',
       role: input.role,
+      phoneE164,
+      phoneCountry,
       emailVerified: false,
     });
   } catch (error) {
@@ -479,6 +491,8 @@ export async function verifyEmail(
         passwordHash: pending.passwordHash,
         provider: 'email',
         role: pending.role,
+        phoneE164: pending.phoneE164 ?? null,
+        phoneCountry: pending.phoneCountry ?? null,
         emailVerified: true,
         emailVerifiedAt: new Date(),
       });

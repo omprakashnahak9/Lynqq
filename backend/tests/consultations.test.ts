@@ -44,7 +44,7 @@ async function signup(role: 'user' | 'mentor' = 'user'): Promise<Session> {
   const email = nextEmail();
   const response = await agent
     .post('/api/v1/auth/signup')
-    .send({ name: 'Consult Tester', email, password, role })
+    .send({ name: 'Consult Tester', email, password, role, phoneCountry: 'IN', phoneNumber: '9876543210' })
     .expect(201);
 
   return {
@@ -952,3 +952,4 @@ describe('consultations: lifecycle', () => {
     assert.match(email.html, /Send deck by Friday/);
   });
 });
+

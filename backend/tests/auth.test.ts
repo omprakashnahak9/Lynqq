@@ -41,7 +41,7 @@ function refreshCookieFrom(response: Response): string {
 async function signup(agent = request.agent(app), email = nextEmail()) {
   const response = await agent
     .post('/api/v1/auth/signup')
-    .send({ name: 'Test Person', email, password, role: 'user' })
+    .send({ name: 'Test Person', email, password, role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210' })
     .expect(201);
 
   return {
@@ -77,7 +77,7 @@ describe('auth: signup', () => {
 
     const response = await agent
       .post('/api/v1/auth/signup')
-      .send({ name: 'Alex Morgan', email, password, role: 'user' })
+      .send({ name: 'Alex Morgan', email, password, role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210' })
       .expect(201);
 
     assert.equal(response.body.data.user.email, email);
@@ -103,7 +103,7 @@ describe('auth: signup', () => {
     try {
       const signupResponse = await request(app)
         .post('/api/v1/auth/signup')
-        .send({ name: 'Alex Morgan', email, password, role: 'user' })
+        .send({ name: 'Alex Morgan', email, password, role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210' })
         .expect(202);
 
       assert.deepEqual(signupResponse.body.data, {
@@ -166,18 +166,18 @@ describe('auth: signup', () => {
 
     await request(app)
       .post('/api/v1/auth/signup')
-      .send({ name: 'Someone', email, password, role: 'user' })
+      .send({ name: 'Someone', email, password, role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210' })
       .expect(409);
 
     const weak = await request(app)
       .post('/api/v1/auth/signup')
-      .send({ name: 'Someone', email: nextEmail(), password: 'abcdefgh', role: 'user' })
+      .send({ name: 'Someone', email: nextEmail(), password: 'abcdefgh', role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210' })
       .expect(422);
     assert.equal(weak.body.error.code, 'VALIDATION_ERROR');
 
     await request(app)
       .post('/api/v1/auth/signup')
-      .send({ name: 'Someone', email: nextEmail(), password, role: 'user', isAdmin: true })
+      .send({ name: 'Someone', email: nextEmail(), password, role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210', isAdmin: true })
       .expect(422);
 
     await request(app)
@@ -280,7 +280,7 @@ describe('auth: enforced email verification', () => {
     try {
       await request(app)
         .post('/api/v1/auth/signup')
-        .send({ name: 'OTP Person', email, password, role: 'user' })
+        .send({ name: 'OTP Person', email, password, role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210' })
         .expect(202);
 
       const { User } = await import('../src/models/User.js');
@@ -340,7 +340,7 @@ describe('auth: enforced email verification', () => {
     try {
       await request(app)
         .post('/api/v1/auth/signup')
-        .send({ name: 'OTP Person', email, password, role: 'user' })
+        .send({ name: 'OTP Person', email, password, role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210' })
         .expect(202);
 
       const { User } = await import('../src/models/User.js');
@@ -675,3 +675,5 @@ describe('admin API', () => {
       .expect(409);
   });
 });
+
+

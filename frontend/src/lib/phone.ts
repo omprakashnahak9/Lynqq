@@ -1,0 +1,92 @@
+/**
+ * Country-wise phone rules (mirrors backend/src/utils/phone.ts).
+ * lengths = valid national digit counts (trunk 0 stripped).
+ */
+export interface PhoneCountry {
+  iso: string;
+  name: string;
+  dialCode: string;
+  lengths: [number, number];
+  firstDigit?: RegExp;
+}
+
+export const PHONE_COUNTRIES: PhoneCountry[] = [
+  { iso: 'IN', name: 'India', dialCode: '+91', lengths: [10, 10], firstDigit: /^[6-9]/ },
+  { iso: 'US', name: 'United States', dialCode: '+1', lengths: [10, 10] },
+  { iso: 'CA', name: 'Canada', dialCode: '+1', lengths: [10, 10] },
+  { iso: 'GB', name: 'United Kingdom', dialCode: '+44', lengths: [10, 10] },
+  { iso: 'AE', name: 'UAE', dialCode: '+971', lengths: [9, 9] },
+  { iso: 'SA', name: 'Saudi Arabia', dialCode: '+966', lengths: [9, 9] },
+  { iso: 'QA', name: 'Qatar', dialCode: '+974', lengths: [8, 8] },
+  { iso: 'KW', name: 'Kuwait', dialCode: '+965', lengths: [8, 8] },
+  { iso: 'SG', name: 'Singapore', dialCode: '+65', lengths: [8, 8] },
+  { iso: 'AU', name: 'Australia', dialCode: '+61', lengths: [9, 9] },
+  { iso: 'DE', name: 'Germany', dialCode: '+49', lengths: [10, 11] },
+  { iso: 'FR', name: 'France', dialCode: '+33', lengths: [9, 9] },
+  { iso: 'PK', name: 'Pakistan', dialCode: '+92', lengths: [10, 10] },
+  { iso: 'BD', name: 'Bangladesh', dialCode: '+880', lengths: [10, 10] },
+  { iso: 'NP', name: 'Nepal', dialCode: '+977', lengths: [10, 10] },
+  { iso: 'LK', name: 'Sri Lanka', dialCode: '+94', lengths: [9, 9] },
+  { iso: 'MY', name: 'Malaysia', dialCode: '+60', lengths: [9, 10] },
+  { iso: 'ID', name: 'Indonesia', dialCode: '+62', lengths: [9, 13] },
+  { iso: 'PH', name: 'Philippines', dialCode: '+63', lengths: [10, 10] },
+  { iso: 'JP', name: 'Japan', dialCode: '+81', lengths: [10, 11] },
+  { iso: 'KR', name: 'South Korea', dialCode: '+82', lengths: [10, 11] },
+  { iso: 'CN', name: 'China', dialCode: '+86', lengths: [11, 11] },
+  { iso: 'BR', name: 'Brazil', dialCode: '+55', lengths: [10, 11] },
+  { iso: 'MX', name: 'Mexico', dialCode: '+52', lengths: [10, 10] },
+  { iso: 'ZA', name: 'South Africa', dialCode: '+27', lengths: [9, 9] },
+  { iso: 'NG', name: 'Nigeria', dialCode: '+234', lengths: [10, 10] },
+  { iso: 'KE', name: 'Kenya', dialCode: '+254', lengths: [9, 9] },
+];
+
+export function phoneCountryByIso(iso: string): PhoneCountry | undefined {
+  return PHONE_COUNTRIES.find((c) => c.iso === iso.toUpperCase());
+}
+
+/** Guess the user's country from browser locale, defaulting to India. */
+export function guessPhoneCountryIso(): string {
+  try {
+    const region = new URLSearchParams(window.location.search).get('country');
+    if (region && phoneCountryByIso(region)) return region.toUpperCase();
+    const locale = navigator.language || '';
+    const parts = locale.split('-');
+    const regionPart = parts.length > 1 ? parts[parts.length - 1].toUpperCase() : '';
+    if (regionPart && phoneCountryByIso(regionPart)) return regionPart;
+  } catch {
+    // Fall through to the default below.
+  }
+  return 'IN';
+}
+
+/** Returns a user-facing error string, or null when the number is valid. */
+export function validatePhoneNumber(countryIso: string, rawNumber: string): string | null {
+  const rule = phoneCountryByIso(countryIso);
+  if (!rule) return 'Select your country code.';
+  let digits = rawNumber.replace(/\D/g, '');
+  const dialDigits = rule.dialCode.replace('+', '');
+  if (digits.startsWith(dialDigits) && digits.length > rule.lengths[1]) {
+    digits = digits.slice(dialDigits.length);
+  }
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  const [min, max] = rule.lengths;
+  if (digits.length < min || digits.length > max) {
+    return `Enter a valid ${rule.name} phone number (${min === max ? min : `${min}–${max}`} digits).`;
+  }
+  if (rule.firstDigit && !rule.firstDigit.test(digits)) {
+    return `Enter a valid ${rule.name} phone number.`;
+  }
+  return null;
+}
+
+export function toE164Phone(countryIso: string, rawNumber: string): string | undefined {
+  const rule = phoneCountryByIso(countryIso);
+  if (!rule || validatePhoneNumber(countryIso, rawNumber)) return undefined;
+  let digits = rawNumber.replace(/\D/g, '');
+  const dialDigits = rule.dialCode.replace('+', '');
+  if (digits.startsWith(dialDigits) && digits.length > rule.lengths[1]) {
+    digits = digits.slice(dialDigits.length);
+  }
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  return `${rule.dialCode}${digits}`;
+}

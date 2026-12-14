@@ -9,6 +9,12 @@ import type {
   ResendVerificationResult,
   SignupVerificationRequired,
 } from '../lib/auth';
+import {
+  PHONE_COUNTRIES,
+  guessPhoneCountryIso,
+  phoneCountryByIso,
+  validatePhoneNumber,
+} from '../lib/phone';
 import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 import type {PublicInfoPageId} from '../data/siteInfo';
@@ -81,6 +87,8 @@ interface AuthScreenProps {
     email: string;
     password: string;
     role: AccountRole;
+    phoneCountry: string;
+    phoneNumber: string;
   }) => Promise<AuthUser | SignupVerificationRequired>;
   onResendVerificationEmail: (email: string) => Promise<ResendVerificationResult>;
   onVerifyEmail: (email: string, code: string) => Promise<AuthUser>;
@@ -116,6 +124,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [fullName, setFullName] = useState('');
+  const [phoneCountry, setPhoneCountry] = useState(() => guessPhoneCountryIso());
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [notice, setNotice] = useState('');
@@ -251,11 +261,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         return;
       }
 
+      const phoneProblem = validatePhoneNumber(phoneCountry, phoneNumber);
+      if (phoneProblem) {
+        setErrorMsg(phoneProblem);
+        return;
+      }
+
       const authUser = await onSignup({
         name: fullName.trim(),
         email: normalizedEmail,
         password,
         role: resolveRoleFromEmail(normalizedEmail),
+        phoneCountry,
+        phoneNumber: phoneNumber.trim(),
       });
       if ('verificationRequired' in authUser) {
         setEmail(authUser.email);
@@ -516,6 +534,49 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 placeholder="Full name"
                 className={`w-full min-h-[52px] px-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
               />
+            </div>
+          )}
+
+          {view === 'signup-password' && (
+            <div>
+              <label htmlFor="auth-phone" className="sr-only">
+                Phone number
+              </label>
+              <div className={`flex min-h-[52px] items-center rounded-full text-sm focus-within:outline-none transition-colors overflow-hidden ${inputSurfaceClass}`}>
+                <select
+                  aria-label="Country code"
+                  value={phoneCountry}
+                  onChange={(e) => setPhoneCountry(e.target.value)}
+                  className="h-full shrink-0 bg-transparent pl-4 pr-1 text-sm font-semibold outline-none cursor-pointer [&>option]:text-black"
+                >
+                  {PHONE_COUNTRIES.map((country) => (
+                    <option key={country.iso} value={country.iso}>
+                      {country.dialCode} {country.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-slate-400" aria-hidden="true">
+                  {phoneCountryByIso(phoneCountry)?.dialCode}
+                </span>
+                <input
+                  id="auth-phone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel-national"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="Phone number"
+                  className="min-w-0 flex-1 bg-transparent px-2.5 text-sm outline-none placeholder:opacity-60"
+                />
+              </div>
+              <p className="mt-1.5 px-2 text-[11px] opacity-60">
+                Used for payment autofill — {phoneCountryByIso(phoneCountry)?.name} numbers are{' '}
+                {phoneCountryByIso(phoneCountry)?.lengths[0] ===
+                phoneCountryByIso(phoneCountry)?.lengths[1]
+                  ? phoneCountryByIso(phoneCountry)?.lengths[0]
+                  : `${phoneCountryByIso(phoneCountry)?.lengths[0]}–${phoneCountryByIso(phoneCountry)?.lengths[1]}`}{' '}
+                digits.
+              </p>
             </div>
           )}
 

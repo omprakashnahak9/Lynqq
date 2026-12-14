@@ -17,6 +17,9 @@ export interface AuthUser {
   topics?: string[];
   language?: string | null;
   location?: string | null;
+  /** E.164 phone collected at signup (Razorpay prefill). */
+  phone?: string | null;
+  phoneCountry?: string | null;
   onboardingCompleted?: boolean;
   emailVerified?: boolean;
   isOnline?: boolean;

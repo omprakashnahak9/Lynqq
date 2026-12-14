@@ -31,6 +31,8 @@ interface AuthContextValue {
     email: string;
     password: string;
     role: 'user' | 'mentor';
+    phoneCountry: string;
+    phoneNumber: string;
   }) => Promise<AuthUser | SignupVerificationRequired>;
   resendVerificationEmail: (email: string) => Promise<ResendVerificationResult>;
   verifyEmail: (email: string, code: string) => Promise<AuthUser>;
@@ -147,7 +149,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signup = useCallback(
-    async (input: { name: string; email: string; password: string; role: 'user' | 'mentor' }) => {
+    async (input: {
+      name: string;
+      email: string;
+      password: string;
+      role: 'user' | 'mentor';
+      phoneCountry: string;
+      phoneNumber: string;
+    }) => {
       const session = await api.post<SessionPayload | SignupVerificationRequired>(
         '/auth/signup',
         input,

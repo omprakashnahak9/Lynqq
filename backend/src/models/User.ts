@@ -20,6 +20,9 @@ export interface IUser {
   topics: string[];
   language: string | null;
   location: string | null;
+  /** E.164 phone collected at signup (Razorpay prefill). Own account only. */
+  phoneE164: string | null;
+  phoneCountry: string | null;
   onboardingCompleted: boolean;
   emailVerified: boolean;
   emailVerifiedAt: Date | null;
@@ -102,6 +105,8 @@ const userSchema = new Schema<IUser>(
     },
     language: { type: String, default: null, trim: true, maxlength: 40 },
     location: { type: String, default: null, trim: true, maxlength: 120 },
+    phoneE164: { type: String, default: null, trim: true, maxlength: 20 },
+    phoneCountry: { type: String, default: null, trim: true, maxlength: 2 },
     onboardingCompleted: { type: Boolean, default: false },
     emailVerified: { type: Boolean, default: false },
     emailVerifiedAt: { type: Date, default: null },
@@ -147,6 +152,8 @@ export interface PublicUser {
   topics: string[];
   language: string | null;
   location: string | null;
+  phone: string | null;
+  phoneCountry: string | null;
   onboardingCompleted: boolean;
   emailVerified: boolean;
   isOnline: boolean;
@@ -169,6 +176,8 @@ type PublicUserSource = Pick<
   | 'topics'
   | 'language'
   | 'location'
+  | 'phoneE164'
+  | 'phoneCountry'
   | 'onboardingCompleted'
   | 'emailVerified'
   | 'isOnline'
@@ -192,6 +201,8 @@ export function toPublicUser(user: PublicUserSource): PublicUser {
     topics: user.topics ?? [],
     language: user.language ?? null,
     location: user.location ?? null,
+    phone: user.phoneE164 ?? null,
+    phoneCountry: user.phoneCountry ?? null,
     onboardingCompleted: user.onboardingCompleted ?? false,
     emailVerified: user.emailVerified,
     isOnline: user.isOnline ?? false,

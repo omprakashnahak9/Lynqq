@@ -88,7 +88,7 @@ async function seedConsultation(): Promise<Identities> {
     name: 'Socket Member',
     email: `socket.member.${suffix}@example.com`,
     provider: 'email',
-    role: 'user',
+    role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210',
     emailVerified: true,
     onboardingCompleted: true,
   });
@@ -98,7 +98,7 @@ async function seedConsultation(): Promise<Identities> {
     name: 'Socket Mentor',
     email: `socket.mentor.${suffix}@example.com`,
     provider: 'email',
-    role: 'mentor',
+    role: 'mentor', phoneCountry: 'IN', phoneNumber: '9876543210',
     emailVerified: true,
     onboardingCompleted: true,
   });
@@ -157,12 +157,12 @@ async function seedConsultation(): Promise<Identities> {
     mentorId: String(mentor._id),
     memberToken: await signAccessToken({
       userId: String(member._id),
-      role: 'user',
+      role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210',
       tokenVersion: member.tokenVersion,
     }),
     mentorToken: await signAccessToken({
       userId: String(mentor._id),
-      role: 'mentor',
+      role: 'mentor', phoneCountry: 'IN', phoneNumber: '9876543210',
       tokenVersion: mentor.tokenVersion,
     }),
   };
@@ -246,13 +246,13 @@ describe('meeting sockets', () => {
       name: 'Socket Stranger',
       email: `socket.stranger.${Date.now()}.${counter}@example.com`,
       provider: 'email',
-      role: 'user',
+      role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210',
       emailVerified: true,
       onboardingCompleted: true,
     });
     const strangerToken = await signAccessToken({
       userId: String(stranger._id),
-      role: 'user',
+      role: 'user', phoneCountry: 'IN', phoneNumber: '9876543210',
       tokenVersion: stranger.tokenVersion,
     });
 
@@ -347,3 +347,4 @@ describe('meeting sockets', () => {
     mentorPresence.disconnect();
   });
 });
+

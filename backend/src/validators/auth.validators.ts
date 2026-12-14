@@ -27,6 +27,16 @@ export const signupSchema = z
     email: emailSchema,
     password: passwordSchema,
     role: z.enum(['user', 'mentor']).default('user'),
+    phoneCountry: z
+      .string()
+      .trim()
+      .length(2, 'Select your country code.')
+      .regex(/^[A-Za-z]{2}$/, 'Select your country code.'),
+    phoneNumber: z
+      .string()
+      .trim()
+      .min(6, 'Enter your phone number.')
+      .max(20, 'Enter a valid phone number.'),
   })
   .strict();
 

@@ -10,6 +10,8 @@ export interface IPendingSignup {
   name: string;
   email: string;
   passwordHash: string;
+  phoneE164: string | null;
+  phoneCountry: string | null;
   role: 'user' | 'mentor';
   codeHash: string;
   codeSalt: string;
@@ -41,6 +43,8 @@ const pendingSignupSchema = new Schema<IPendingSignup>(
       index: true,
     },
     passwordHash: { type: String, required: true },
+    phoneE164: { type: String, default: null, trim: true, maxlength: 20 },
+    phoneCountry: { type: String, default: null, trim: true, maxlength: 2 },
     role: {
       type: String,
       enum: ['user', 'mentor'],
