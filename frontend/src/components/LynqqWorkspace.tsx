@@ -1072,23 +1072,24 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     try {
       const { comment } = await addPostComment(postId, text);
       setPosts((prev) =>
-        prev.map((post) =>
-          post.id === postId
-            ? {
-              ...post,
-              comments: [
-                ...post.comments,
-                {
-                  id: comment.id,
-                  author: comment.author.name,
-                  authorId: comment.author.id,
-                  timeAgo: 'Just now',
-                  text: comment.body,
-                },
-              ],
-            }
-            : post,
-        ),
+        prev.map((post) => {
+          if (post.id !== postId) return post;
+          // The realtime broadcast may have already inserted this comment.
+          if (post.comments.some((c) => c.id === comment.id)) return post;
+          return {
+            ...post,
+            comments: [
+              ...post.comments,
+              {
+                id: comment.id,
+                author: comment.author.name,
+                authorId: comment.author.id,
+                timeAgo: 'Just now',
+                text: comment.body,
+              },
+            ],
+          };
+        }),
       );
       setCommentDraft('');
     } catch (error: unknown) {
