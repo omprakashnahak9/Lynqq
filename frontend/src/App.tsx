@@ -28,6 +28,11 @@ import { AuthProvider, useAuth } from './auth/AuthContext';
 
 export type ThemeMode = 'dark' | 'light';
 type AppScreen = 'landing' | 'welcome' | 'auth' | 'onboarding' | 'workspace' | 'admin' | 'info';
+interface InfoReturnTarget {
+  screen: Exclude<AppScreen, 'info'>;
+  path: string;
+  scrollToFooter: boolean;
+}
 const DEFAULT_DOCUMENT_TITLE = 'LYNQQ — Expert Mentorship Network';
 
 function syncSystemBarMeta(theme: ThemeMode) {
@@ -100,6 +105,8 @@ function AppShell() {
   const [activeInfoPage, setActiveInfoPage] = useState<PublicInfoPageId | null>(() =>
     typeof window !== 'undefined' ? resolvePublicInfoPageFromPath(window.location.pathname) : null,
   );
+  const [infoReturnTarget, setInfoReturnTarget] = useState<InfoReturnTarget | null>(null);
+  const infoReturnTargetRef = useRef<InfoReturnTarget | null>(null);
   const [scrollToFooterOnLanding, setScrollToFooterOnLanding] = useState(false);
   const [onboardingProfile, setOnboardingProfile] = useState<OnboardingProfile | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -199,7 +206,21 @@ function AppShell() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
+  const clearInfoReturnTarget = () => {
+    infoReturnTargetRef.current = null;
+    setInfoReturnTarget(null);
+  };
+
   const openInfoPage = (page: PublicInfoPageId) => {
+    if (screen && screen !== 'info') {
+      const target: InfoReturnTarget = {
+        screen,
+        path: window.location.pathname || '/',
+        scrollToFooter: screen === 'landing',
+      };
+      infoReturnTargetRef.current = target;
+      setInfoReturnTarget(target);
+    }
     const targetPath = PUBLIC_INFO_PATHS[page];
     if (window.location.pathname.replace(/\/+$/, '') !== targetPath) {
       window.history.pushState({}, '', targetPath);
@@ -209,6 +230,7 @@ function AppShell() {
   };
 
   const navigateHomeFromInfo = () => {
+    clearInfoReturnTarget();
     if (window.location.pathname.replace(/\/+$/, '') !== '') {
       window.history.pushState({}, '', '/');
     }
@@ -217,12 +239,26 @@ function AppShell() {
     setScreen(isPWA ? 'welcome' : 'landing');
   };
 
-  const navigateBackToFooterFromInfo = () => {
-    if (window.location.pathname.replace(/\/+$/, '') !== '') {
-      window.history.pushState({}, '', '/');
-    }
+  const navigateBackFromInfo = () => {
+    const target = infoReturnTargetRef.current;
+    clearInfoReturnTarget();
     setActiveInfoPage(null);
-    setScrollToFooterOnLanding(true);
+
+    if (target) {
+      const normalizedTarget = target.path.replace(/\/+$/, '') || '/';
+      const normalizedCurrent = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (normalizedCurrent !== normalizedTarget) {
+        window.history.replaceState({}, '', target.path);
+      }
+      setScrollToFooterOnLanding(target.scrollToFooter);
+      setScreen(target.screen);
+      return;
+    }
+
+    if (window.location.pathname.replace(/\/+$/, '') !== '') {
+      window.history.replaceState({}, '', '/');
+    }
+    setScrollToFooterOnLanding(!isPWA);
     setScreen(isPWA ? 'welcome' : 'landing');
   };
 
@@ -248,6 +284,7 @@ function AppShell() {
   // Authenticated users who have not finished onboarding must be sent back to
   // it, even if they arrive through the landing page or an installed launch.
   const continueAfterAuth = (anonymousScreen: AppScreen) => {
+    clearInfoReturnTarget();
     if (resolvePublicInfoPageFromPath(window.location.pathname)) {
       window.history.pushState({}, '', '/');
     }
@@ -272,6 +309,14 @@ function AppShell() {
         return;
       }
       setActiveInfoPage(null);
+      const returnTarget = infoReturnTargetRef.current;
+      if (returnTarget) {
+        infoReturnTargetRef.current = null;
+        setInfoReturnTarget(null);
+        setScrollToFooterOnLanding(returnTarget.scrollToFooter);
+        setScreen(returnTarget.screen);
+        return;
+      }
       const initialScreen = resolveInitialScreen();
       if (status === 'authenticated') {
         if (user?.role === 'admin' && initialScreen === 'admin') {
@@ -326,7 +371,7 @@ function AppShell() {
           isAuthenticated={status === 'authenticated'}
           onToggleTheme={toggleTheme}
           onNavigateHome={navigateHomeFromInfo}
-          onBackToFooter={navigateBackToFooterFromInfo}
+          onBackToFooter={navigateBackFromInfo}
           onNavigatePage={openInfoPage}
           onPrimaryAction={() => continueAfterAuth('welcome')}
         />
@@ -341,10 +386,17 @@ function AppShell() {
         />
       )}
 
-      {(screen === 'auth' || (screen === 'admin' && !user)) && (
+      {(screen === 'auth' ||
+        (screen === 'admin' && !user) ||
+        (screen === 'info' &&
+          (infoReturnTarget?.screen === 'auth' ||
+            (infoReturnTarget?.screen === 'admin' && !user)))) && (
         <AuthScreen
           theme={theme}
-          adminOnly={screen === 'admin'}
+          adminOnly={
+            screen === 'admin' || (screen === 'info' && infoReturnTarget?.screen === 'admin')
+          }
+          hidden={screen === 'info'}
           onToggleTheme={toggleTheme}
           onOpenInfoPage={openInfoPage}
           onBack={() => {

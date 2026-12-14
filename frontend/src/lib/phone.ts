@@ -8,20 +8,21 @@ export interface PhoneCountry {
   dialCode: string;
   lengths: [number, number];
   firstDigit?: RegExp;
+  aliases?: string[];
 }
 
 export const PHONE_COUNTRIES: PhoneCountry[] = [
   { iso: 'IN', name: 'India', dialCode: '+91', lengths: [10, 10], firstDigit: /^[6-9]/ },
-  { iso: 'US', name: 'United States', dialCode: '+1', lengths: [10, 10] },
+  { iso: 'US', name: 'United States', dialCode: '+1', lengths: [10, 10], aliases: ['usa', 'america'] },
   { iso: 'CA', name: 'Canada', dialCode: '+1', lengths: [10, 10] },
-  { iso: 'GB', name: 'United Kingdom', dialCode: '+44', lengths: [10, 10] },
-  { iso: 'AE', name: 'UAE', dialCode: '+971', lengths: [9, 9] },
-  { iso: 'SA', name: 'Saudi Arabia', dialCode: '+966', lengths: [9, 9] },
+  { iso: 'GB', name: 'United Kingdom', dialCode: '+44', lengths: [10, 10], aliases: ['uk', 'britain', 'england'] },
+  { iso: 'AE', name: 'UAE', dialCode: '+971', lengths: [9, 9], aliases: ['united arab emirates', 'dubai', 'abu dhabi'] },
+  { iso: 'SA', name: 'Saudi Arabia', dialCode: '+966', lengths: [9, 9], aliases: ['ksa'] },
   { iso: 'QA', name: 'Qatar', dialCode: '+974', lengths: [8, 8] },
   { iso: 'KW', name: 'Kuwait', dialCode: '+965', lengths: [8, 8] },
   { iso: 'SG', name: 'Singapore', dialCode: '+65', lengths: [8, 8] },
   { iso: 'AU', name: 'Australia', dialCode: '+61', lengths: [9, 9] },
-  { iso: 'DE', name: 'Germany', dialCode: '+49', lengths: [10, 11] },
+  { iso: 'DE', name: 'Germany', dialCode: '+49', lengths: [10, 11], aliases: ['deutschland'] },
   { iso: 'FR', name: 'France', dialCode: '+33', lengths: [9, 9] },
   { iso: 'PK', name: 'Pakistan', dialCode: '+92', lengths: [10, 10] },
   { iso: 'BD', name: 'Bangladesh', dialCode: '+880', lengths: [10, 10] },
@@ -31,7 +32,7 @@ export const PHONE_COUNTRIES: PhoneCountry[] = [
   { iso: 'ID', name: 'Indonesia', dialCode: '+62', lengths: [9, 13] },
   { iso: 'PH', name: 'Philippines', dialCode: '+63', lengths: [10, 10] },
   { iso: 'JP', name: 'Japan', dialCode: '+81', lengths: [10, 11] },
-  { iso: 'KR', name: 'South Korea', dialCode: '+82', lengths: [10, 11] },
+  { iso: 'KR', name: 'South Korea', dialCode: '+82', lengths: [10, 11], aliases: ['korea'] },
   { iso: 'CN', name: 'China', dialCode: '+86', lengths: [11, 11] },
   { iso: 'BR', name: 'Brazil', dialCode: '+55', lengths: [10, 11] },
   { iso: 'MX', name: 'Mexico', dialCode: '+52', lengths: [10, 10] },
@@ -42,6 +43,58 @@ export const PHONE_COUNTRIES: PhoneCountry[] = [
 
 export function phoneCountryByIso(iso: string): PhoneCountry | undefined {
   return PHONE_COUNTRIES.find((c) => c.iso === iso.toUpperCase());
+}
+
+/** Filters and ranks supported phone countries by name, ISO, alias, or dial code. */
+export function filterPhoneCountries(rawQuery: string): PhoneCountry[] {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return PHONE_COUNTRIES;
+
+  const digitsQuery = query.replace(/\D/g, '');
+  const isCodeLike = /^\+?\d+$/.test(query);
+
+  const scored: Array<{ country: PhoneCountry; rank: number; order: number }> = [];
+
+  PHONE_COUNTRIES.forEach((country, order) => {
+    const nameLower = country.name.toLowerCase();
+    const isoLower = country.iso.toLowerCase();
+    const dialDigits = country.dialCode.slice(1);
+    const aliases = country.aliases ?? [];
+
+    let rank = Number.POSITIVE_INFINITY;
+
+    if (
+      country.dialCode === query ||
+      (digitsQuery.length > 0 && isCodeLike && dialDigits === digitsQuery) ||
+      isoLower === query ||
+      nameLower === query ||
+      aliases.includes(query)
+    ) {
+      rank = 0;
+    } else if (
+      country.dialCode.startsWith(query) ||
+      (digitsQuery.length > 0 && isCodeLike && dialDigits.startsWith(digitsQuery)) ||
+      nameLower.startsWith(query) ||
+      aliases.some((alias) => alias.startsWith(query))
+    ) {
+      rank = 1;
+    } else if (
+      nameLower.includes(query) ||
+      isoLower.includes(query) ||
+      aliases.some((alias) => alias.includes(query)) ||
+      country.dialCode.includes(query) ||
+      (digitsQuery.length > 0 && dialDigits.includes(digitsQuery))
+    ) {
+      rank = 2;
+    }
+
+    if (Number.isFinite(rank)) {
+      scored.push({ country, rank, order });
+    }
+  });
+
+  scored.sort((a, b) => a.rank - b.rank || a.order - b.order);
+  return scored.map((entry) => entry.country);
 }
 
 /** Guess the user's country from browser locale, defaulting to India. */

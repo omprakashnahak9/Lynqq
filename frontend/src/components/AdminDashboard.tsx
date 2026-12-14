@@ -8,6 +8,7 @@ import {
   BriefcaseBusiness,
   Check,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -259,6 +260,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     password: string | null;
     promoted: boolean;
   } | null>(null);
+  const [copiedCredField, setCopiedCredField] = useState<'email' | 'password' | null>(null);
+  const copiedCredTimerRef = useRef<number | null>(null);
   const { user: currentUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [busyApplicationId, setBusyApplicationId] = useState<string | null>(null);
@@ -290,6 +293,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3000);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (copiedCredTimerRef.current !== null) {
+        window.clearTimeout(copiedCredTimerRef.current);
+      }
+    };
+  }, []);
+
+  const copyCredentialField = useCallback(
+    async (field: 'email' | 'password', value: string) => {
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch {
+        const textarea = document.createElement('textarea');
+        textarea.value = value;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopiedCredField(field);
+      if (copiedCredTimerRef.current !== null) {
+        window.clearTimeout(copiedCredTimerRef.current);
+      }
+      copiedCredTimerRef.current = window.setTimeout(() => {
+        setCopiedCredField(null);
+      }, 2000);
+      pushToast(field === 'email' ? 'Admin email copied.' : 'Temporary password copied.');
+    },
+    [pushToast],
+  );
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -2111,130 +2149,247 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                    ════════════════════════════════════════════════════════ */}
                 {section === 'admins' && (
                   <div className="flex flex-col gap-4">
-                    <section aria-label="Add admin" className={`rounded-3xl border p-5 sm:p-6 border border-black/10 dark:border-white/10 bg-white/70 dark:bg-white/[0.04]`}>
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#0070ff]/15 text-[#0070ff]">
-                          <UserPlus className="h-5 w-5" aria-hidden="true" />
-                        </span>
-                        <div>
-                          <h2 className="font-display text-lg font-bold">Add a new admin</h2>
-                          <p className={`text-sm la-faint`}>
-                            Type a prefix — the account email and a secure password are generated for you.
+                    <Land i={0} className="la-pane overflow-hidden" label="Add admin">
+                      <div className="flex flex-col gap-5 p-6 sm:p-7 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="min-w-0">
+                          <h2 className="font-display text-[19px] font-bold tracking-[-0.02em]">
+                            Add a new admin
+                          </h2>
+                          <p className="la-muted mt-1 text-[13.5px]">
+                            Enter a handle to generate a @lynqq.com account and a one-time password.
                           </p>
                         </div>
-                      </div>
-                      <form
-                        className="mt-4 flex flex-wrap items-center gap-2"
-                        onSubmit={async (event) => {
-                          event.preventDefault();
-                          const prefix = newAdminPrefix.trim().toLowerCase();
-                          if (!prefix) return;
-                          setCreatingAdmin(true);
-                          setErrorMessage('');
-                          try {
-                            const result = await api.post<{
-                              admin: AuthUser;
-                              email: string;
-                              generatedPassword: string | null;
-                              promoted: boolean;
-                            }>('/admin/admins', { prefix });
-                            setGeneratedCred({
-                              email: result.email,
-                              password: result.generatedPassword,
-                              promoted: result.promoted,
-                            });
-                            setNewAdminPrefix('');
-                            pushToast(
-                              result.promoted
-                                ? `${result.email} promoted to admin.`
-                                : `Admin created: ${result.email}`,
-                            );
-                            void loadDashboard();
-                          } catch (error) {
-                            setErrorMessage(getErrorMessage(error));
-                          } finally {
-                            setCreatingAdmin(false);
-                          }
-                        }}
-                      >
-                        <label className="inline-flex min-h-[44px] items-center overflow-hidden rounded-full border border-current/15 bg-white/60 dark:bg-white/[0.06] focus-within:border-[#0070ff]/60">
-                          <span className="pl-4 text-sm text-slate-400" aria-hidden="true">@</span>
-                          <input
-                            value={newAdminPrefix}
-                            onChange={(event) => setNewAdminPrefix(event.target.value)}
-                            placeholder="prefix"
-                            aria-label="Admin email prefix"
-                            autoComplete="off"
-                            className="w-36 bg-transparent px-1 text-sm font-medium outline-none placeholder:text-slate-400"
-                          />
-                          <span className="pr-4 text-sm font-semibold text-slate-500 dark:text-slate-300">
-                            @lynqq.com
-                          </span>
-                        </label>
-                        <button
-                          type="submit"
-                          disabled={creatingAdmin || !newAdminPrefix.trim()}
-                          className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#0070ff] px-5 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+
+                        <form
+                          className="flex flex-col gap-2.5 sm:flex-row sm:items-center lg:shrink-0"
+                          onSubmit={async (event) => {
+                            event.preventDefault();
+                            const prefix = newAdminPrefix.trim().toLowerCase();
+                            if (!prefix) return;
+                            setCreatingAdmin(true);
+                            setErrorMessage('');
+                            try {
+                              const result = await api.post<{
+                                admin: AuthUser;
+                                email: string;
+                                generatedPassword: string | null;
+                                promoted: boolean;
+                              }>('/admin/admins', { prefix });
+                              setGeneratedCred({
+                                email: result.email,
+                                password: result.generatedPassword,
+                                promoted: result.promoted,
+                              });
+                              setCopiedCredField(null);
+                              setNewAdminPrefix('');
+                              pushToast(
+                                result.promoted
+                                  ? `${result.email} promoted to admin.`
+                                  : `Admin created: ${result.email}`,
+                              );
+                              void loadDashboard();
+                            } catch (error) {
+                              setErrorMessage(getErrorMessage(error));
+                            } finally {
+                              setCreatingAdmin(false);
+                            }
+                          }}
                         >
-                          <UserPlus className="h-4 w-4" aria-hidden="true" />
-                          {creatingAdmin ? 'Creating…' : 'Add Admin'}
-                        </button>
-                      </form>
-                      {generatedCred && (
-                        <div className="mt-4 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-                          <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                            {generatedCred.promoted
-                              ? `${generatedCred.email} is now an admin (existing account promoted).`
-                              : 'Admin account created — save these credentials now:'}
-                          </p>
-                          {!generatedCred.promoted && generatedCred.password && (
-                            <div className="mt-2 flex flex-wrap items-center gap-2">
-                              <code className="rounded-lg bg-black/70 px-3 py-2 font-mono text-sm text-white break-all">
-                                {generatedCred.email} / {generatedCred.password}
-                              </code>
+                          <label className="flex h-11 min-w-0 items-center rounded-full bg-[var(--la-glass-2)] shadow-[inset_0_0_0_1px_var(--la-line-2)] transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_var(--la-primary)] sm:w-[300px]">
+                            <span className="sr-only">Admin email prefix</span>
+                            <input
+                              value={newAdminPrefix}
+                              onChange={(event) => setNewAdminPrefix(event.target.value)}
+                              placeholder="handle"
+                              autoComplete="off"
+                              spellCheck={false}
+                              className="min-w-0 flex-1 bg-transparent pl-4 pr-2.5 text-[13.5px] font-medium text-[var(--la-text)] outline-none placeholder:text-[var(--la-faint)]"
+                            />
+                            <span className="la-muted shrink-0 select-none whitespace-nowrap border-l border-[var(--la-line)] pl-3 pr-4 text-[13px] font-semibold">
+                              @lynqq.com
+                            </span>
+                          </label>
+                          <button
+                            type="submit"
+                            disabled={creatingAdmin || !newAdminPrefix.trim()}
+                            className="la-btn la-btn-cobalt h-11 shrink-0 px-5"
+                          >
+                            <UserPlus size={15} aria-hidden="true" />
+                            <span>{creatingAdmin ? 'Creating…' : 'Add Admin'}</span>
+                          </button>
+                        </form>
+                      </div>
+
+                      <AnimatePresence initial={false}>
+                        {generatedCred && (
+                          <motion.div
+                            key={generatedCred.email}
+                            initial={{ opacity: 0, y: -6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -6 }}
+                            transition={{ duration: 0.22, ease: EXPO }}
+                            className="border-t border-[var(--la-line)] bg-[var(--la-surface-2)]"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--la-line)] px-6 py-3.5 sm:px-7">
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                                <StatusDot
+                                  tone="up"
+                                  label={
+                                    generatedCred.promoted
+                                      ? 'Admin access granted'
+                                      : 'Admin account created'
+                                  }
+                                />
+                                <span className="la-faint" aria-hidden="true">·</span>
+                                <span className="la-muted text-xs">
+                                  {generatedCred.promoted
+                                    ? 'Existing account promoted — current password remains unchanged.'
+                                    : 'Save these credentials now. The password will not be shown again.'}
+                                </span>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  void navigator.clipboard
-                                    ?.writeText(`${generatedCred.email} / ${generatedCred.password}`)
-                                    .catch(() => undefined);
+                                  setGeneratedCred(null);
+                                  setCopiedCredField(null);
                                 }}
-                                className="inline-flex min-h-9 items-center rounded-full bg-emerald-500 px-4 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                                aria-label="Dismiss generated credentials"
+                                className="la-btn la-btn-ghost h-8 px-2.5 text-xs"
                               >
-                                Copy
+                                <X size={14} aria-hidden="true" />
+                                <span>Dismiss</span>
                               </button>
                             </div>
-                          )}
-                          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                            Share the password securely — it will not be shown again.
-                          </p>
-                        </div>
-                      )}
-                    </section>
 
-                    <section aria-label="Current admins" className={`rounded-3xl border p-5 sm:p-6 border border-black/10 dark:border-white/10 bg-white/70 dark:bg-white/[0.04]`}>
-                      <h2 className="font-display text-lg font-bold">Current admins</h2>
-                      <p className={`mt-1 text-sm la-faint`}>{admins.length} account{admins.length === 1 ? '' : 's'} with dashboard access</p>
-                      <div className="mt-4 space-y-3">
-                        {admins.map((admin) => (
-                          <div key={admin.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-current/10 px-4 py-3">
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold truncate">
-                                {admin.name}
-                                {(admin.id === currentUser?.id || admin.id === adminUser?.id) && (
-                                  <span className="ml-2 rounded-full bg-[#0070ff]/15 px-2 py-0.5 text-[10px] font-bold text-[#0070ff]">You</span>
-                                )}
-                              </p>
-                              <p className={`text-xs truncate la-faint`}>{admin.email}</p>
+                            <div className="divide-y divide-[var(--la-line)]">
+                              <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 sm:px-7">
+                                <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-6">
+                                  <span className="la-faint w-36 shrink-0 text-xs font-semibold">
+                                    Email address
+                                  </span>
+                                  <span className="min-w-0 flex-1 break-all font-mono text-[13.5px] font-semibold text-[var(--la-text)] select-all">
+                                    {generatedCred.email}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void copyCredentialField('email', generatedCred.email)
+                                  }
+                                  className="la-btn h-9 min-w-[144px] shrink-0 px-4 text-xs"
+                                >
+                                  {copiedCredField === 'email' ? (
+                                    <>
+                                      <Check
+                                        size={14}
+                                        className="text-[var(--la-up)]"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Email copied</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy size={14} aria-hidden="true" />
+                                      <span>Copy email</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+
+                              {!generatedCred.promoted && generatedCred.password && (
+                                <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 sm:px-7">
+                                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-6">
+                                    <span className="la-faint w-36 shrink-0 text-xs font-semibold">
+                                      One-time password
+                                    </span>
+                                    <span className="min-w-0 flex-1 break-all font-mono text-[13.5px] font-semibold tracking-[0.02em] text-[var(--la-text)] select-all">
+                                      {generatedCred.password}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyCredentialField(
+                                        'password',
+                                        generatedCred.password as string,
+                                      )
+                                    }
+                                    className="la-btn h-9 min-w-[144px] shrink-0 px-4 text-xs"
+                                  >
+                                    {copiedCredField === 'password' ? (
+                                      <>
+                                        <Check
+                                          size={14}
+                                          className="text-[var(--la-up)]"
+                                          aria-hidden="true"
+                                        />
+                                        <span>Password copied</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy size={14} aria-hidden="true" />
+                                        <span>Copy password</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-300">Admin access</span>
-                          </div>
-                        ))}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </Land>
+
+                    <Land i={1} className="la-pane overflow-hidden" label="Current admins">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--la-line)] px-6 py-4 sm:px-7">
+                        <h2 className="font-display text-[17px] font-bold tracking-[-0.02em]">
+                          Current admins
+                        </h2>
+                        <span className="la-faint text-xs font-medium tabular-nums">
+                          {admins.length} {admins.length === 1 ? 'account' : 'accounts'} with dashboard access
+                        </span>
+                      </div>
+                      <div className="divide-y divide-[var(--la-line)]">
+                        {admins.map((admin) => {
+                          const isCurrent =
+                            admin.id === currentUser?.id || admin.id === adminUser?.id;
+                          return (
+                            <div
+                              key={admin.id}
+                              className="la-row flex items-center justify-between gap-4 px-6 py-3.5 sm:px-7"
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <AdminAvatar
+                                  name={admin.name}
+                                  avatarUrl={admin.avatarUrl}
+                                  size={34}
+                                />
+                                <div className="min-w-0">
+                                  <p className="flex items-center gap-1.5 text-[13.5px] font-semibold">
+                                    <span className="truncate">{admin.name}</span>
+                                    {isCurrent && (
+                                      <>
+                                        <span className="la-faint" aria-hidden="true">·</span>
+                                        <span className="text-xs font-semibold text-[var(--la-primary-ink)]">
+                                          You
+                                        </span>
+                                      </>
+                                    )}
+                                  </p>
+                                  <p className="la-faint truncate text-xs">{admin.email}</p>
+                                </div>
+                              </div>
+                              <StatusDot tone="up" label="Admin access" />
+                            </div>
+                          );
+                        })}
                         {!loading && admins.length === 0 && (
-                          <p className={`text-sm la-faint`}>No admins loaded yet.</p>
+                          <div className="la-muted px-6 py-10 text-center text-sm sm:px-7">
+                            No admin accounts found.
+                          </div>
                         )}
                       </div>
-                    </section>
+                    </Land>
                   </div>
                 )}
 

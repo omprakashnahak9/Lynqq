@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ArrowLeft, Eye, EyeOff, Moon, Sun, X} from 'lucide-react';
 import type {ThemeMode} from '../App';
 import {ApiError} from '../lib/api';
@@ -10,51 +10,16 @@ import type {
   SignupVerificationRequired,
 } from '../lib/auth';
 import {
-  PHONE_COUNTRIES,
   guessPhoneCountryIso,
   phoneCountryByIso,
   validatePhoneNumber,
 } from '../lib/phone';
+import {CountryCodeSelect} from './CountryCodeSelect';
 import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
 import type {PublicInfoPageId} from '../data/siteInfo';
 
 export type {AccountRole, AuthUser} from '../lib/auth';
-
-// Demo credentials exist ONLY in development builds. In production the
-// ternary folds to empty strings and the literals are eliminated from the
-// bundle — no demo passwords ever ship to real users.
-export const DEMO_ACCOUNTS = import.meta.env.DEV
-  ? {
-      user: {
-        label: 'User',
-        name: 'Alex Morgan',
-        email: 'user@link.app',
-        password: 'User@1234',
-        role: 'user' as AccountRole,
-      },
-      mentor: {
-        label: 'Mentor',
-        name: 'Elena Rostova',
-        email: 'mentor@link.app',
-        password: 'Mentor@1234',
-        role: 'mentor' as AccountRole,
-        title: 'Product Advisor',
-        company: 'Stripe',
-      },
-    }
-  : {
-      user: { label: 'User', name: '', email: '', password: '', role: 'user' as AccountRole },
-      mentor: {
-        label: 'Mentor',
-        name: '',
-        email: '',
-        password: '',
-        role: 'mentor' as AccountRole,
-        title: '',
-        company: '',
-      },
-    };
 
 // SECURITY: signup always creates a regular user account. The mentor role
 // is granted only after an admin approves a professional application —
@@ -85,6 +50,7 @@ function describeError(error: unknown): string {
 interface AuthScreenProps {
   theme: ThemeMode;
   adminOnly?: boolean;
+  hidden?: boolean;
   onToggleTheme: () => void;
   onOpenInfoPage?: (page: PublicInfoPageId) => void;
   onBack: () => void;
@@ -115,6 +81,7 @@ type AuthView =
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   theme,
   adminOnly = false,
+  hidden = false,
   onToggleTheme,
   onOpenInfoPage,
   onBack,
@@ -134,6 +101,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [fullName, setFullName] = useState('');
   const [phoneCountry, setPhoneCountry] = useState(() => guessPhoneCountryIso());
   const [phoneNumber, setPhoneNumber] = useState('');
+  const phoneFieldRef = useRef<HTMLDivElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [notice, setNotice] = useState('');
@@ -321,12 +290,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  const fillDemoAccount = (account: typeof DEMO_ACCOUNTS.user | typeof DEMO_ACCOUNTS.mentor) => {
-    setErrorMsg('');
-    setEmail(account.email);
-    setPassword(account.password);
-  };
-
   const handleResendVerification = async () => {
     if (resendingVerification) return;
     setErrorMsg('');
@@ -376,9 +339,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   return (
     <div
-      className={`min-h-[100dvh] w-full flex flex-col justify-between overflow-y-auto transition-colors duration-200 ${
-        isDark ? 'bg-lynqq-hero-dark text-white' : 'bg-lynqq-hero-light text-[#0A131A]'
-      }`}
+      hidden={hidden}
+      className={
+        hidden
+          ? 'hidden'
+          : `min-h-[100dvh] w-full flex flex-col justify-between overflow-y-auto transition-colors duration-200 ${
+              isDark ? 'bg-lynqq-hero-dark text-white' : 'bg-lynqq-hero-light text-[#0A131A]'
+            }`
+      }
     >
       {/* Top Utility Row */}
       <header className="w-full max-w-6xl mx-auto px-5 sm:px-6 pt-4 sm:pt-6 flex items-center justify-between gap-4 shrink-0">
@@ -550,23 +518,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <label htmlFor="auth-phone" className="sr-only">
                 Phone number
               </label>
-              <div className={`flex min-h-[52px] items-center rounded-full text-sm focus-within:outline-none transition-colors overflow-hidden ${inputSurfaceClass}`}>
-                <select
-                  aria-label="Country code"
+              <div
+                ref={phoneFieldRef}
+                className={`flex min-h-[52px] items-center rounded-full text-sm transition-colors ${
+                  isDark
+                    ? 'bg-[#12151E]/90 border border-white/[0.1] text-white focus-within:border-[#73EBFF]/65'
+                    : 'bg-white border border-[#0A131A]/45 text-[#0A131A] shadow-xs focus-within:border-[#0070FF] focus-within:ring-2 focus-within:ring-[#0070FF]/15'
+                }`}
+              >
+                <CountryCodeSelect
+                  id="auth-phone-country"
                   value={phoneCountry}
-                  onChange={(e) => setPhoneCountry(e.target.value)}
-                  className="h-full shrink-0 bg-transparent pl-4 pr-1 text-sm font-semibold outline-none cursor-pointer [&>option]:text-black"
-                >
-                  {PHONE_COUNTRIES.map((country) => (
-                    <option key={country.iso} value={country.iso}>
-                      {country.dialCode} {country.name}
-                    </option>
-                  ))}
-                </select>
-                <span className="text-slate-400" aria-hidden="true">
-                  {phoneCountryByIso(phoneCountry)?.dialCode}
-                </span>
+                  onChange={setPhoneCountry}
+                  isDark={isDark}
+                  anchorRef={phoneFieldRef}
+                  onSelectComplete={() => phoneInputRef.current?.focus()}
+                />
+                <span
+                  className={`h-5 w-px shrink-0 ${isDark ? 'bg-white/15' : 'bg-[#0A131A]/15'}`}
+                  aria-hidden="true"
+                />
                 <input
+                  ref={phoneInputRef}
                   id="auth-phone"
                   type="tel"
                   inputMode="tel"
@@ -574,11 +547,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="Phone number"
-                  className="min-w-0 flex-1 bg-transparent px-2.5 text-sm outline-none placeholder:opacity-60"
+                  className={`min-w-0 flex-1 rounded-r-full bg-transparent px-3.5 text-sm outline-none ${
+                    isDark ? 'placeholder:text-white/45' : 'placeholder:text-[#0A131A]/55'
+                  }`}
                 />
               </div>
-              <p className="mt-1.5 px-2 text-[11px] opacity-60">
-                Used for payment autofill — {phoneCountryByIso(phoneCountry)?.name} numbers are{' '}
+              <p
+                className={`mt-1.5 px-2 text-[11px] ${
+                  isDark ? 'text-white/65' : 'text-[#0A131A]/65'
+                }`}
+              >
+                {phoneCountryByIso(phoneCountry)?.name} numbers are{' '}
                 {phoneCountryByIso(phoneCountry)?.lengths[0] ===
                 phoneCountryByIso(phoneCountry)?.lengths[1]
                   ? phoneCountryByIso(phoneCountry)?.lengths[0]
@@ -717,38 +696,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </button>
           </div>
         </form>
-        )}
-
-        {/* Demo Account Credentials for User & Mentor (local development only) */}
-        {!adminOnly && import.meta.env.DEV && view === 'login' && (
-          <div className="w-full mt-4 grid grid-cols-2 gap-2.5">
-            {[DEMO_ACCOUNTS.user, DEMO_ACCOUNTS.mentor].map((acc) => {
-              const isSelected = email.trim().toLowerCase() === acc.email;
-              return (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => fillDemoAccount(acc)}
-                  className={`p-2.5 rounded-2xl text-left transition-all cursor-pointer border ${
-                    isSelected
-                      ? isDark
-                        ? 'bg-white/15 border-[#73EBFF]/70 text-white'
-                        : 'bg-[#0070FF]/10 border-[#0070FF] text-[#0A131A]'
-                      : isDark
-                        ? 'bg-white/[0.06] border-white/[0.12] text-white/85 hover:bg-white/[0.11]'
-                        : 'bg-white/85 border-[#0A131A]/25 text-[#0A131A] hover:border-[#0A131A]/55 shadow-xs'
-                  }`}
-                >
-                  <p className="text-[11px] font-bold tracking-tight flex items-center justify-between">
-                    <span>{acc.label} Demo</span>
-                    <span className="text-[10px] font-medium opacity-70">Tap to fill</span>
-                  </p>
-                  <p className="mt-1 text-[11px] font-medium truncate opacity-90">{acc.email}</p>
-                  <p className="text-[10px] opacity-65 tabular-nums">{acc.password}</p>
-                </button>
-              );
-            })}
-          </div>
         )}
 
         {/* Bottom Switcher */}
