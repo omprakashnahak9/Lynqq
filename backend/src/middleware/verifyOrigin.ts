@@ -5,13 +5,20 @@ import { AppError } from '../utils/AppError.js';
 /**
  * CSRF defence for cookie-authenticated endpoints. Browsers always send an
  * Origin header on cross-site state-changing requests; we reject anything that
- * is not on the allowlist. Requests without an Origin header (server-to-server,
- * curl, native apps) are allowed and rely on the bearer token instead.
+ * is not on the allowlist. Requests without an Origin header are non-browser
+ * clients and must authenticate with a Bearer token instead of the cookie —
+ * in production a mutating request with neither is rejected outright, so the
+ * SameSite=None refresh cookie can never be ridden by an origin-less request.
  */
 export function verifyOrigin(req: Request, _res: Response, next: NextFunction): void {
   const origin = req.header('origin');
 
   if (!origin) {
+    const mutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
+    if (env.isProduction && mutating && !req.header('authorization')) {
+      next(AppError.forbidden('Missing Origin header.'));
+      return;
+    }
     next();
     return;
   }
