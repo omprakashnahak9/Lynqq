@@ -15,6 +15,7 @@ const rateLimit = (
   rateLimitNamespace
 ) as unknown as RateLimitFn;
 import { env } from '../config/env.js';
+import { dbRateLimiter } from './dbRateLimiter.js';
 
 // Production limits follow the API docs; development is relaxed so local
 // testing and seed runs are not blocked after a handful of requests.
@@ -49,28 +50,47 @@ export const globalLimiter = limiter({
   skip: (req: Request) => req.path.endsWith('/live-notes'),
 });
 
-/** Headquarters for /auth/* — brute force and enumeration protection. */
-export const authLimiter = limiter({
+/**
+ * Auth-critical limiters are DB-backed: counters survive restarts and apply
+ * across instances, so budgets cannot be reset by redeploying/rotating nodes.
+ */
+export const authLimiter = dbRateLimiter({
+  name: 'auth',
   windowMs: 60 * 1000,
   limit: dev(10, 100),
-  skipSuccessfulRequests: false,
 });
 
-/** Login: 10 failed attempts per 15 minutes per IP. */
-export const loginLimiter = limiter({
+/**
+ * Login: 10 failed attempts per 15 minutes — counted per IP **and** per
+ * target account, so rotating source IPs cannot bypass the account budget
+ * (credential stuffing), and one account cannot lock out a whole NAT.
+ */
+export const loginLimiter = dbRateLimiter({
+  name: 'login',
   windowMs: 15 * 60 * 1000,
   limit: dev(10, 100),
   skipSuccessfulRequests: true,
+  keyFn: (req) => {
+    const ip = req.ip ?? 'unknown';
+    const email = String(
+      (req.body as { email?: unknown } | undefined)?.email ?? '',
+    )
+      .trim()
+      .toLowerCase();
+    return email ? [`ip:${ip}`, `acct:${email}`] : [`ip:${ip}`];
+  },
 });
 
 /** Signup: 5 new accounts per hour per IP. */
-export const signupLimiter = limiter({
+export const signupLimiter = dbRateLimiter({
+  name: 'signup',
   windowMs: 60 * 60 * 1000,
   limit: dev(5, 100),
 });
 
 /** Password reset / verification emails: 3 per 15 minutes per IP. */
-export const emailLimiter = limiter({
+export const emailLimiter = dbRateLimiter({
+  name: 'email',
   windowMs: 15 * 60 * 1000,
   limit: dev(3, 50),
 });
@@ -87,8 +107,9 @@ export const postLimiter = limiter({
   limit: dev(30, 300),
 });
 
-/** Wallet payment orders and verification: 20 per hour per IP. */
-export const paymentLimiter = limiter({
+/** Wallet payment orders and verification: 20 per hour per IP (DB-backed). */
+export const paymentLimiter = dbRateLimiter({
+  name: 'payment',
   windowMs: 60 * 60 * 1000,
   limit: dev(20, 200),
 });
