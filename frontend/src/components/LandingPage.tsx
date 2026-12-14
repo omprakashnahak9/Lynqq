@@ -637,6 +637,7 @@ interface ShowcaseConfig {
   setOnePortraitAlts: [string, string];
   setOneCenterImage: string;
   setOneCenterAlt: string;
+  setOneChapterStripImage: string;
   setTwoPortraits: [string, string];
   setTwoPortraitAlts: [string, string];
   setTwoRightImage: string;
@@ -660,24 +661,28 @@ const SEEKER_SHOWCASE_CONFIG: ShowcaseConfig = {
     'It’s time for real talk. Skip cold DMs and generic advice—get honest, tailored answers from vetted experts who speak from real experience.',
   ],
   setOnePortraits: [
-    '/assets/seeker_video_session_1797164330373.jpg',
-    '/assets/seeker_breakthrough_mentor_1797164384444.jpg',
+    'https://res.cloudinary.com/tll7u8ie/image/upload/v1797243060/WhatsApp_Image_2026-12-14_at_3.21.17_PM.jpg',
+    'https://res.cloudinary.com/tll7u8ie/image/upload/v1797243059/WhatsApp_Image_2026-12-14_at_3.21.19_PM.jpg',
   ],
   setOnePortraitAlts: [
     'Founder taking notes during a 1-on-1 video mentorship session',
     'Verified operator sharing practical product and growth guidance',
   ],
-  setOneCenterImage: '/assets/seeker_clarity_workspace_1797164331234.jpg',
+  setOneCenterImage:
+    'https://res.cloudinary.com/tll7u8ie/image/upload/v1797243060/WhatsApp_Image_2026-12-14_at_3.21.20_PM.jpg',
   setOneCenterAlt: 'Sunlit founder desk with open strategy notebook and laptop',
+  setOneChapterStripImage:
+    'https://res.cloudinary.com/tll7u8ie/image/upload/v1797243059/WhatsApp_Image_2026-12-14_at_3.21.21_PM.jpg',
   setTwoPortraits: [
-    '/assets/mentor_executive_studio_1797164332971.jpg',
-    '/assets/mentor_advisory_call_1797164333688.jpg',
+    'https://res.cloudinary.com/tll7u8ie/image/upload/v1797243059/WhatsApp_Image_2026-12-14_at_3.21.18_PM.jpg',
+    'https://res.cloudinary.com/tll7u8ie/image/upload/v1797243059/WhatsApp_Image_2026-12-14_at_3.21.21_PM_1.jpg',
   ],
   setTwoPortraitAlts: [
     'Executive advisor ready for a 1-on-1 mentorship conversation',
     'Venture and engineering leader advising during a focused session',
   ],
-  setTwoRightImage: '/assets/mentor_schedule_freedom_1797164333198.jpg',
+  setTwoRightImage:
+    'https://res.cloudinary.com/tll7u8ie/image/upload/v1797243059/WhatsApp_Image_2026-12-14_at_3.21.20_PM_1.jpg',
   setTwoRightAlt: 'Calm workspace overlooking the city skyline prepared for a focused session',
 };
 
@@ -791,10 +796,10 @@ const EditorialCardRow: React.FC<{config: ShowcaseConfig}> = ({config}) => (
         </p>
       </div>
 
-      {/* Bottom cropped editorial strip echoing Card 3 */}
+      {/* Bottom cropped editorial strip */}
       <div className="relative h-[88px] w-full overflow-hidden bg-[#0F1B38] sm:h-[104px]">
         <img
-          src={config.setOneCenterImage}
+          src={config.setOneChapterStripImage}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
