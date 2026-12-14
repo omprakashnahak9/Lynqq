@@ -19,6 +19,7 @@ import {
   scheduleAllSessionReminders,
 } from '../services/consultation.service.js';
 import { onWithdrawalChanged } from '../services/withdrawal.service.js';
+import { sendPushToUser } from '../services/push.service.js';
 import { onPostEngagement } from '../services/post.service.js';
 import { notifyMentorFree, onMentorFree } from '../services/notify.service.js';
 import { onMessageChanged } from '../services/messaging.service.js';
@@ -446,6 +447,31 @@ export function attachSocketServer(server: HttpServer): Server {
     };
     notifyUser(change.memberId, 'consultation-updated', payload);
     notifyUser(change.mentorId, 'consultation-updated', payload);
+    // Offline push: the member is told even with the browser closed when the
+    // mentor accepts or declines (covers instant-connect socket + REST paths,
+    // including expiry-driven declines).
+    if (change.type === 'accepted' || change.type === 'declined') {
+      const accepted = change.type === 'accepted';
+      void (async () => {
+        const [doc, mentor] = await Promise.all([
+          Consultation.findById(change.consultationId)
+            .select('topic')
+            .lean<{ topic: string } | null>(),
+          User.findById(change.mentorId).select('name').lean<{ name: string } | null>(),
+        ]);
+        const mentorName = mentor?.name ?? 'Your mentor';
+        const topic = doc?.topic ? ` (${doc.topic})` : '';
+        await sendPushToUser(change.memberId, {
+          title: accepted ? `${mentorName} accepted your session` : `${mentorName} declined your session`,
+          body: accepted
+            ? `Your session${topic} was accepted. Tap to join the meeting.`
+            : `Your session request${topic} was declined or expired. Tap to browse other mentors.`,
+          url: '/',
+        });
+      })().catch((error) => {
+        logger.warn({ err: error, consultationId: change.consultationId }, 'Accept/decline push failed');
+      });
+    }
     // The room needs to know the recorder never joined, otherwise the agent
     // overlay waits on "not connected yet" for the whole call. The reason is
     // surfaced so the failure is diagnosable without server-log access.
@@ -462,6 +488,27 @@ export function attachSocketServer(server: HttpServer): Server {
         .catch(() => {
           broadcast(change.consultationId, 'recording-state', { status: 'failed' });
         });
+    }
+    // Offline push: a brand-new booking/instant request reaches the mentor
+    // even with the app closed (instant requests expire in 5 minutes).
+    if (change.type === 'created') {
+      void (async () => {
+        const [doc, member] = await Promise.all([
+          Consultation.findById(change.consultationId)
+            .select('topic')
+            .lean<{ topic: string } | null>(),
+          User.findById(change.memberId).select('name').lean<{ name: string } | null>(),
+        ]);
+        const memberName = member?.name ?? 'A member';
+        const topic = doc?.topic ? `: ${doc.topic}` : '';
+        await sendPushToUser(change.mentorId, {
+          title: 'New session request',
+          body: `${memberName} wants to connect${topic}. Tap to respond.`,
+          url: '/',
+        });
+      })().catch((error) => {
+        logger.warn({ err: error, consultationId: change.consultationId }, 'New-request push failed');
+      });
     }
     // Mentor busy/free transitions drive directory state and notify-me users.
     if (change.type === 'in_progress') {
