@@ -16,9 +16,11 @@ export function verifyOrigin(req: Request, _res: Response, next: NextFunction): 
     return;
   }
 
-  const requestHost = (req.header('x-forwarded-host') || req.header('host') || '')
-    .split(',')[0]
-    ?.trim();
+  // Never trust caller-supplied forwarded headers for the CSRF decision:
+  // compare Origin against the raw Host the request actually arrived on.
+  // Cross-origin deployments (separate frontend/API hosts) pass via the
+  // explicit allowlist below instead.
+  const requestHost = (req.header('host') || '').split(',')[0]?.trim();
   let isSameOrigin = false;
   if (requestHost) {
     try {
