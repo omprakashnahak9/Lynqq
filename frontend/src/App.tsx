@@ -542,8 +542,12 @@ function AppShell() {
           role="alert"
           className="fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 sm:bottom-6 z-[90] flex items-center gap-3 rounded-2xl border border-amber-500/40 bg-[#0B1020]/95 px-4 py-3 shadow-2xl backdrop-blur"
         >
+          <span
+            className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-white"
+            aria-hidden="true"
+          />
           <p className="text-sm text-white/85">
-            Couldn&apos;t reach the server. It may be waking up.
+            Network is slow — we&apos;re retrying automatically. Please wait a moment.
           </p>
           <button
             type="button"
