@@ -50,6 +50,10 @@ services:
         sync: false
       - key: GROQ_WHISPER_MODEL
         value: "whisper-large-v3-turbo"
+      # Email ownership verification is mandatory in production (boot fails
+      # without it, together with the SMTP trio below).
+      - key: REQUIRE_EMAIL_VERIFICATION
+        value: "true"
       - key: SMTP_HOST
         sync: false
       - key: SMTP_USER

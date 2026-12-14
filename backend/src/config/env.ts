@@ -132,6 +132,17 @@ const envSchema = z
       });
     }
 
+    // SECURITY: production accounts must verify email ownership. Fail closed
+    // at boot rather than silently allowing unverified/fake-email signups.
+    if (value.NODE_ENV === 'production' && !value.REQUIRE_EMAIL_VERIFICATION) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['REQUIRE_EMAIL_VERIFICATION'],
+        message:
+          'REQUIRE_EMAIL_VERIFICATION must be true in production (set SMTP_HOST/SMTP_USER/SMTP_PASS and enable verification)',
+      });
+    }
+
     if (
       value.NODE_ENV === 'production' &&
       value.REQUIRE_EMAIL_VERIFICATION &&
