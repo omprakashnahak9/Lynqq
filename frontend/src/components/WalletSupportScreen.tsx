@@ -9,6 +9,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { WalletTransaction } from './UserWalletPanel';
+import { SITE_CONTACT } from '../data/siteInfo';
 
 interface WalletSupportScreenProps {
   isOpen: boolean;
@@ -27,7 +28,7 @@ const REASONS = [
 
 type SupportReason = (typeof REASONS)[number];
 
-const SUPPORT_EMAIL = 'support@lynqq.app';
+const SUPPORT_EMAIL = SITE_CONTACT.email;
 
 const formatAmount = (amount: number) =>
   amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

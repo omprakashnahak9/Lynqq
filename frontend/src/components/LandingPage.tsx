@@ -3,6 +3,11 @@ import {ArrowDown, ArrowUp, LogIn, Moon, Sun} from 'lucide-react';
 import type {ThemeMode} from '../App';
 import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
+import {
+  PUBLIC_INFO_PATHS,
+  SITE_SOCIALS,
+  type PublicInfoPageId,
+} from '../data/siteInfo';
 
 interface LandingPageProps {
   theme: ThemeMode;
@@ -10,6 +15,12 @@ interface LandingPageProps {
   onLogin: () => void;
   /** Fired after a successful PWA install so we can skip marketing screens. */
   onInstalled?: () => void;
+  /** Opens one of the public info or legal pages (about, community, contact, terms, privacy). */
+  onOpenInfoPage?: (page: PublicInfoPageId) => void;
+  /** When true, jumps directly down to the footer section on mount. */
+  scrollToFooter?: boolean;
+  /** Called after scrolling to the footer so parent state can reset. */
+  onDidScrollToFooter?: () => void;
 }
 
 /**
@@ -70,6 +81,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onToggleTheme,
   onLogin,
   onInstalled,
+  onOpenInfoPage,
+  scrollToFooter = false,
+  onDidScrollToFooter,
 }) => {
   const isDark = theme === 'dark';
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -156,6 +170,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       window.removeEventListener('resize', onResize);
     };
   }, []);
+
+  useEffect(() => {
+    if (!scrollToFooter) return;
+    let frame2 = 0;
+    const frame1 = window.requestAnimationFrame(() => {
+      frame2 = window.requestAnimationFrame(() => {
+        const footerEl = footerWrapRef.current;
+        if (footerEl) {
+          footerEl.scrollIntoView({behavior: 'instant' as ScrollBehavior, block: 'start'});
+        } else {
+          window.scrollTo({
+            top: document.documentElement.scrollHeight,
+            behavior: 'instant' as ScrollBehavior,
+          });
+        }
+        onDidScrollToFooter?.();
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame1);
+      if (frame2) window.cancelAnimationFrame(frame2);
+    };
+  }, [scrollToFooter, onDidScrollToFooter]);
 
   // Scroll choreography across Sections 2, 3, and 4 (progress p in [0, 1])
   const heroHaloOpacity = 1 - smoothstep(0.0, 0.2, progress);
@@ -441,8 +478,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         isDark={isDark}
       />
 
-      {/* SECTION 6: Why advice seekers choose LYNQQ? editorial showcase card */}
-      <WhyChooseShowcaseSection config={SEEKER_SHOWCASE_CONFIG} isDark={isDark} />
+      {/* SECTION 6: Unified Why users & mentors choose LYNQQ? editorial showcase card */}
+      <WhyChooseShowcaseSection isDark={isDark} />
 
       {/* SECTION 7: Full-bleed word-by-word scroll reveal paragraph for mentors monetizing their time */}
       <ScrollRevealParagraphSection
@@ -451,9 +488,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         words={MENTOR_REVEAL_WORDS}
         isDark={isDark}
       />
-
-      {/* SECTION 8: Why mentors choose LYNQQ? editorial showcase card */}
-      <WhyChooseShowcaseSection config={MENTOR_SHOWCASE_CONFIG} isDark={isDark} />
 
       {/* CLOSING CTA + FOOTER: Single continuous atmospheric canvas blending Section 9 into the footer and LYNQQ wordmark */}
       <div
@@ -471,8 +505,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <JoinCrowdSection onJoin={onLogin} />
 
         {/* FOOTER: Monumental architectural footer sharing the same continuous canvas */}
-        <div ref={footerWrapRef} className="relative z-10 w-full">
-          <LandingFooter onLogin={onLogin} />
+        <div id="landing-footer" ref={footerWrapRef} className="relative z-10 w-full">
+          <LandingFooter onLogin={onLogin} onOpenInfoPage={onOpenInfoPage} />
         </div>
       </div>
     </div>
@@ -647,44 +681,6 @@ const SEEKER_SHOWCASE_CONFIG: ShowcaseConfig = {
   setTwoRightAlt: 'Calm workspace overlooking the city skyline prepared for a focused session',
 };
 
-const MENTOR_SHOWCASE_CONFIG: ShowcaseConfig = {
-  id: 'section-8',
-  heading: 'Why mentors choose LYNQQ?',
-  stripAriaLabel: 'Why mentors choose LYNQQ highlights',
-  setTwoAriaLabel: 'LYNQQ app in action for mentors',
-  figLabel: 'Fig. 2',
-  figLine1: 'Set your own rates',
-  figLine2: '& availability',
-  chapterNumber: '02',
-  chapterCaption: 'Earn on every call',
-  reminderLines: ['Your time', '+ your rate', '= real income'],
-  paragraphs: [
-    'Monetizing your expertise shouldn’t feel like a second job. LYNQQ handles scheduling, reminders, and seamless payouts so you simply show up and advise.',
-    'Your calendar, your rules. Open the slots that fit your week, set your per-session pricing, and approve every booking request on your terms.',
-    'Turn years of hard-won lessons into meaningful income. Connect directly with motivated founders and professionals who truly value your time.',
-  ],
-  setOnePortraits: [
-    '/assets/mentor_host_call_1797165258843.jpg',
-    '/assets/mentor_founder_advisor_1797165262617.jpg',
-  ],
-  setOnePortraitAlts: [
-    'Executive mentor hosting a paid 1-on-1 advisory video call from her sunlit studio',
-    'Seasoned founder and venture advisor ready to share real-world guidance on LYNQQ',
-  ],
-  setOneCenterImage: '/assets/mentor_calendar_control_1797165261310.jpg',
-  setOneCenterAlt: 'Walnut desk with leather planner, steel watch, and laptop reflecting mentor schedule control',
-  setTwoPortraits: [
-    '/assets/mentor_remote_freedom_1797165263678.jpg',
-    '/assets/mentor_senior_engineer_1797165262365.jpg',
-  ],
-  setTwoPortraitAlts: [
-    'Creative director mentoring on her own schedule from a sunlit studio window',
-    'Engineering leader sharing strategic product and architecture advice on a 1-on-1 call',
-  ],
-  setTwoRightImage: '/assets/mentor_payout_workspace_1797165266437.jpg',
-  setTwoRightAlt: 'Calm twilight desk overlooking the city skyline after a day of paid mentorship sessions',
-};
-
 /**
  * Spacious rounded editorial card showcase (Sections 6 & 8).
  * Set 1: Centered 5-card strip with symmetrical half-cards on left and right.
@@ -811,8 +807,42 @@ const EditorialCardRow: React.FC<{config: ShowcaseConfig}> = ({config}) => (
   </div>
 );
 
-/** Single vertical scrolling paragraph that smoothly focuses as it enters the reading zone. */
-const StickyScrollParagraph: React.FC<{text: string}> = ({text}) => {
+interface DualAudienceStoryRow {
+  userText: string;
+  mentorText: string;
+}
+
+const DUAL_AUDIENCE_STORIES: DualAudienceStoryRow[] = [
+  {
+    userText:
+      'Sessions were built to bring you faster clarity. Direct 1-on-1 access to verified founders, operators, and specialists who have already solved what you’re facing.',
+    mentorText:
+      'Monetizing your expertise shouldn’t feel like a second job. Set your own per-minute rate while LYNQQ handles bookings, live metering, and seamless payouts.',
+  },
+  {
+    userText:
+      'Goodbye, guesswork. Pick the exact expert you need, jump into Instant Connect or book an open slot in seconds, and pay only for the minutes you talk.',
+    mentorText:
+      'Your calendar, your rules. Toggle live availability whenever you’re free, approve requests on your terms, and advise motivated people who truly value your time.',
+  },
+  {
+    userText:
+      'Walk away ready to execute. Message mentors directly, learn from curated insights, and get private session notes, highlights, and action items after every call.',
+    mentorText:
+      'Build your reputation effortlessly. Share short insights and demo clips with the community, grow verified reviews, and turn real lessons into lasting income.',
+  },
+];
+
+/**
+ * Dual-column vertical scrolling story row flanking the centered sticky phone:
+ * Left side highlights what advice seekers/users get; right side highlights
+ * what mentors get and how they use LYNQQ.
+ */
+const StickyScrollParagraphPair: React.FC<{
+  userText: string;
+  mentorText: string;
+  stepIndex: number;
+}> = ({userText, mentorText, stepIndex}) => {
   const rowRef = useRef<HTMLDivElement | null>(null);
   const reduceMotion = usePrefersReducedMotion();
   const [focus, setFocus] = useState(1);
@@ -828,11 +858,11 @@ const StickyScrollParagraph: React.FC<{text: string}> = ({text}) => {
       if (!el) return;
       const rect = el.getBoundingClientRect();
       const isMobile = window.innerWidth < 768;
-      // On mobile the open reading zone sits above the phone (~26% from top); on desktop it is vertically centered
-      const targetY = window.innerHeight * (isMobile ? 0.26 : 0.5);
+      // On mobile the open reading zone sits above the phone (~28% from top); on desktop it is vertically centered
+      const targetY = window.innerHeight * (isMobile ? 0.28 : 0.5);
       const elMid = rect.top + rect.height * 0.5;
       const distance = Math.abs(elMid - targetY);
-      const maxDist = window.innerHeight * (isMobile ? 0.34 : 0.48);
+      const maxDist = window.innerHeight * (isMobile ? 0.36 : 0.48);
       const ratio = clamp01(1 - distance / maxDist);
       setFocus(0.22 + 0.78 * smoothstep(0, 1, ratio));
     };
@@ -856,17 +886,37 @@ const StickyScrollParagraph: React.FC<{text: string}> = ({text}) => {
     };
   }, [reduceMotion]);
 
+  const stepLabel = String(stepIndex + 1).padStart(2, '0');
+
   return (
     <div
       ref={rowRef}
-      className="relative flex min-h-[76dvh] w-full items-start justify-center px-6 pt-[15dvh] pb-10 sm:px-10 md:min-h-[86dvh] md:items-center md:justify-end md:px-10 md:py-14 lg:px-14 xl:px-20"
+      style={{opacity: reduceMotion ? 1 : focus}}
+      className="relative flex min-h-[78dvh] w-full flex-col items-center justify-start gap-6 px-5 pt-[11dvh] pb-10 transition-opacity duration-75 will-change-[opacity] sm:px-8 md:min-h-[86dvh] md:flex-row md:items-center md:justify-between md:gap-8 md:px-6 md:py-14 lg:px-10 xl:px-16 2xl:px-24"
     >
-      <p
-        style={{opacity: reduceMotion ? 1 : focus}}
-        className="w-full max-w-[360px] text-center font-display text-[clamp(1.3rem,2.35vw,2.15rem)] leading-[1.2] font-medium tracking-[-0.03em] text-[#0A131A] transition-opacity duration-75 will-change-[opacity] dark:text-white md:max-w-[265px] md:text-left lg:max-w-[320px] xl:max-w-[375px]"
-      >
-        {text}
-      </p>
+      {/* Left side: For Advice Seekers / Users */}
+      <div className="w-full max-w-[360px] text-center md:w-[30%] md:max-w-[360px] md:text-left lg:w-[31%] xl:max-w-[390px]">
+        <div className="mb-2.5 flex items-center justify-center gap-2 text-[12px] font-semibold tracking-[0.04em] text-[#0070FF] dark:text-[#60A5FA] md:justify-start sm:text-[13px]">
+          <span className="font-mono tabular-nums opacity-75">{stepLabel}</span>
+          <span aria-hidden="true">·</span>
+          <span>For Advice Seekers</span>
+        </div>
+        <p className="font-display text-[clamp(1.15rem,2vw,1.95rem)] leading-[1.22] font-medium tracking-[-0.03em] text-[#0A131A] dark:text-white">
+          {userText}
+        </p>
+      </div>
+
+      {/* Right side: For Mentors */}
+      <div className="w-full max-w-[360px] text-center md:w-[30%] md:max-w-[360px] md:text-left lg:w-[31%] xl:max-w-[390px]">
+        <div className="mb-2.5 flex items-center justify-center gap-2 text-[12px] font-semibold tracking-[0.04em] text-[#0070FF] dark:text-[#73EBFF] md:justify-start sm:text-[13px]">
+          <span className="font-mono tabular-nums opacity-75">{stepLabel}</span>
+          <span aria-hidden="true">·</span>
+          <span>For Mentors</span>
+        </div>
+        <p className="font-display text-[clamp(1.15rem,2vw,1.95rem)] leading-[1.22] font-medium tracking-[-0.03em] text-[#0A131A] dark:text-white">
+          {mentorText}
+        </p>
+      </div>
     </div>
   );
 };
@@ -874,8 +924,7 @@ const StickyScrollParagraph: React.FC<{text: string}> = ({text}) => {
 /**
  * 2nd set of tall editorial cards + sticky hand-held phone choreography:
  * The hand stays fixed in front (z-20) while both the 2nd set of 4 cards and the
- * 3 editorial paragraphs scroll vertically behind it (z-10) — emerging above the
- * phone on mobile and gliding up along the right side on desktop.
+ * paired user (left) & mentor (right) editorial paragraphs scroll vertically behind it (z-10).
  */
 const EditorialCardSetTwo: React.FC<{config: ShowcaseConfig}> = ({config}) => (
   <div
@@ -883,9 +932,9 @@ const EditorialCardSetTwo: React.FC<{config: ShowcaseConfig}> = ({config}) => (
     role="region"
     aria-label={config.setTwoAriaLabel}
   >
-    {/* Fixed/sticky hand holding the phone IN FRONT (z-20) */}
+    {/* Fixed/sticky hand holding the phone centered IN FRONT (z-20) */}
     <div className="pointer-events-none sticky top-0 z-20 flex h-[100dvh] w-full items-end justify-center overflow-hidden">
-      <PhoneInHand className="relative aspect-[1086/1448] h-[min(86dvh,680px)] w-auto shrink-0 -translate-x-[7.8%] translate-y-[4.5%] drop-shadow-[0_28px_46px_rgba(10,24,58,0.28)] dark:drop-shadow-[0_32px_60px_rgba(0,0,0,0.72)] sm:h-[min(92dvh,800px)] md:-translate-x-[16%] lg:h-[min(98dvh,900px)] lg:-translate-x-[7.8%]" />
+      <PhoneInHand className="relative aspect-[1086/1448] h-[min(82dvh,640px)] w-auto shrink-0 -translate-x-[7.8%] translate-y-[4.5%] drop-shadow-[0_28px_46px_rgba(10,24,58,0.28)] dark:drop-shadow-[0_32px_60px_rgba(0,0,0,0.72)] sm:h-[min(86dvh,720px)] md:h-[min(82dvh,680px)] lg:h-[min(90dvh,790px)] xl:h-[min(96dvh,880px)]" />
     </div>
 
     {/* All scrolling stages stay cleanly BEHIND the fixed hand (z-10) */}
@@ -959,10 +1008,15 @@ const EditorialCardSetTwo: React.FC<{config: ShowcaseConfig}> = ({config}) => (
         </div>
       </div>
 
-      {/* Stages 2–4: Vertical scrolling editorial paragraphs rising from behind the hand */}
+      {/* Stages 2–4: Paired User (left) & Mentor (right) editorial paragraphs flanking the centered phone */}
       <div className="pb-[14dvh] md:pb-[12dvh]">
-        {config.paragraphs.map((paragraph) => (
-          <StickyScrollParagraph key={paragraph} text={paragraph} />
+        {DUAL_AUDIENCE_STORIES.map((story, idx) => (
+          <StickyScrollParagraphPair
+            key={story.userText}
+            userText={story.userText}
+            mentorText={story.mentorText}
+            stepIndex={idx}
+          />
         ))}
       </div>
     </div>
@@ -970,9 +1024,9 @@ const EditorialCardSetTwo: React.FC<{config: ShowcaseConfig}> = ({config}) => (
 );
 
 const WhyChooseShowcaseSection: React.FC<{
-  config: ShowcaseConfig;
   isDark: boolean;
-}> = ({config, isDark}) => {
+}> = ({isDark}) => {
+  const config = SEEKER_SHOWCASE_CONFIG;
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const hasUserScrolledRef = useRef(false);
   const dragStateRef = useRef<{isDown: boolean; startX: number; scrollLeft: number}>({
@@ -1024,11 +1078,11 @@ const WhyChooseShowcaseSection: React.FC<{
     dragStateRef.current.isDown = false;
   };
 
-  const headingId = `${config.id}-heading`;
+  const headingId = 'section-6-heading';
 
   return (
     <section
-      id={config.id}
+      id="section-6"
       aria-labelledby={headingId}
       className="relative w-full bg-[#F4F7FC] px-2 pb-16 pt-4 transition-colors duration-200 dark:bg-[#030408] sm:px-5 sm:pb-24 lg:px-9 lg:pb-28"
     >
@@ -1044,7 +1098,7 @@ const WhyChooseShowcaseSection: React.FC<{
           id={headingId}
           className="px-6 font-display text-[clamp(1.6rem,3.2vw,2.65rem)] leading-[1.12] font-semibold tracking-[-0.035em] text-[#0A131A] [text-wrap:balance] dark:text-white"
         >
-          {config.heading}
+          Why users &amp; mentors choose LYNQQ?
         </h2>
 
         {/* 1st set: Centered 5-card editorial strip with symmetrical half-cards on left and right */}
@@ -1443,6 +1497,7 @@ interface FooterLinkItem {
   label: string;
   href?: string;
   action?: 'login';
+  infoPage?: PublicInfoPageId;
 }
 
 const FOOTER_COLUMNS: Array<{
@@ -1455,7 +1510,7 @@ const FOOTER_COLUMNS: Array<{
     links: [
       {label: 'EXPERTS', href: '#section-2'},
       {label: '1-ON-1 SESSIONS', href: '#section-6'},
-      {label: 'MENTORSHIP', href: '#section-8'},
+      {label: 'MENTORSHIP', href: '#section-7'},
     ],
   },
   {
@@ -1470,26 +1525,22 @@ const FOOTER_COLUMNS: Array<{
     heading: 'COMPANY',
     emphasis: true,
     links: [
-      {label: 'ABOUT', href: '#section-5'},
-      {label: 'COMMUNITY', href: '#section-9'},
+      {label: 'ABOUT', href: PUBLIC_INFO_PATHS.about, infoPage: 'about'},
+      {label: 'COMMUNITY', href: PUBLIC_INFO_PATHS.community, infoPage: 'community'},
       {label: 'GET STARTED', action: 'login'},
-      {label: 'CONTACT', href: '#section-9'},
+      {label: 'CONTACT', href: PUBLIC_INFO_PATHS.contact, infoPage: 'contact'},
     ],
   },
-];
-
-const FOOTER_SOCIALS: Array<{label: string; href: string}> = [
-  {label: 'LINKEDIN', href: 'https://www.linkedin.com'},
-  {label: 'X', href: 'https://x.com'},
-  {label: 'INSTAGRAM', href: 'https://www.instagram.com'},
-  {label: 'YOUTUBE', href: 'https://www.youtube.com'},
 ];
 
 /**
  * Full-bleed monumental architectural footer sharing the continuous atmospheric
  * canvas with Section 9 and the animated walking crowd behind the LYNQQ wordmark.
  */
-const LandingFooter: React.FC<{onLogin: () => void}> = ({onLogin}) => {
+const LandingFooter: React.FC<{
+  onLogin: () => void;
+  onOpenInfoPage?: (page: PublicInfoPageId) => void;
+}> = ({onLogin, onOpenInfoPage}) => {
   const handleAnchorClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
     href?: string
@@ -1500,10 +1551,19 @@ const LandingFooter: React.FC<{onLogin: () => void}> = ({onLogin}) => {
     target?.scrollIntoView({behavior: 'smooth'});
   };
 
+  const handleInfoClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    page: PublicInfoPageId
+  ) => {
+    if (!onOpenInfoPage) return;
+    e.preventDefault();
+    onOpenInfoPage(page);
+  };
+
   return (
     <footer aria-label="Site footer" className="relative w-full">
       <div className="relative z-10 mx-auto flex w-full flex-col px-4 pb-4 pt-12 sm:px-7 sm:pb-6 sm:pt-16 lg:px-10 lg:pb-8 lg:pt-20">
-        {/* Top row: 3 nav columns on the left, 4 spread social links on the right */}
+        {/* Top row: 3 nav columns on the left, social links on the right */}
         <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:gap-8">
           <div className="grid grid-cols-3 gap-5 sm:gap-10 lg:col-span-6">
             {FOOTER_COLUMNS.map((col) => (
@@ -1527,6 +1587,14 @@ const LandingFooter: React.FC<{onLogin: () => void}> = ({onLogin}) => {
                           >
                             {item.label}
                           </button>
+                        ) : item.infoPage ? (
+                          <a
+                            href={item.href}
+                            onClick={(e) => handleInfoClick(e, item.infoPage!)}
+                            className={linkClass}
+                          >
+                            {item.label}
+                          </a>
                         ) : (
                           <a
                             href={item.href}
@@ -1544,10 +1612,10 @@ const LandingFooter: React.FC<{onLogin: () => void}> = ({onLogin}) => {
             ))}
           </div>
 
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 lg:col-span-6 lg:pl-10">
-            {FOOTER_SOCIALS.map((social) => (
+          <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3 lg:col-span-6 lg:justify-end lg:gap-x-12 lg:pl-10">
+            {SITE_SOCIALS.map((social) => (
               <a
-                key={social.label}
+                key={social.id}
                 href={social.href}
                 target="_blank"
                 rel="noreferrer"
@@ -1567,15 +1635,15 @@ const LandingFooter: React.FC<{onLogin: () => void}> = ({onLogin}) => {
 
           <div className="flex flex-wrap items-center gap-6 sm:gap-12 lg:gap-16">
             <a
-              href="#hero"
-              onClick={(e) => handleAnchorClick(e, '#hero')}
+              href={PUBLIC_INFO_PATHS.terms}
+              onClick={(e) => handleInfoClick(e, 'terms')}
               className="font-mono text-[11px] leading-none font-medium tracking-[0.08em] text-[#0A131A] uppercase transition-opacity hover:opacity-60 dark:text-white sm:text-[12px]"
             >
               TERMS &amp; CONDITIONS
             </a>
             <a
-              href="#hero"
-              onClick={(e) => handleAnchorClick(e, '#hero')}
+              href={PUBLIC_INFO_PATHS.privacy}
+              onClick={(e) => handleInfoClick(e, 'privacy')}
               className="font-mono text-[11px] leading-none font-medium tracking-[0.08em] text-[#0A131A] uppercase transition-opacity hover:opacity-60 dark:text-white sm:text-[12px]"
             >
               PRIVACY POLICY

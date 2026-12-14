@@ -16,11 +16,19 @@ import { MentorWorkspace } from './components/MentorWorkspace';
 import { AdminDashboard } from './components/AdminDashboard';
 import { RecorderPage } from './components/RecorderPage';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PublicInfoPage } from './components/PublicInfoPage';
+import {
+  PUBLIC_INFO_PATHS,
+  PUBLIC_INFO_TITLES,
+  resolvePublicInfoPageFromPath,
+  type PublicInfoPageId,
+} from './data/siteInfo';
 import { isRunningAsInstalledPWA } from './hooks/usePWAInstall';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 
 export type ThemeMode = 'dark' | 'light';
-type AppScreen = 'landing' | 'welcome' | 'auth' | 'onboarding' | 'workspace' | 'admin';
+type AppScreen = 'landing' | 'welcome' | 'auth' | 'onboarding' | 'workspace' | 'admin' | 'info';
+const DEFAULT_DOCUMENT_TITLE = 'LYNQQ — Expert Mentorship Network';
 
 function syncSystemBarMeta(theme: ThemeMode) {
   const root = document.documentElement;
@@ -37,6 +45,7 @@ function syncSystemBarMeta(theme: ThemeMode) {
 
 function resolveInitialScreen(): AppScreen {
   if (typeof window !== 'undefined') {
+    if (resolvePublicInfoPageFromPath(window.location.pathname)) return 'info';
     if (window.location.pathname.replace(/\/+$/, '') === '/admin') return 'admin';
     const params = new URLSearchParams(window.location.search);
     // Auth links open the auth screen; the provider strips their tokens after
@@ -88,6 +97,10 @@ function AppShell() {
   // The marketing landing page is only for the browser; the installed PWA
   // opens straight into the welcome flow.
   const [screen, setScreen] = useState<AppScreen | null>(null); // Start with null to avoid flash
+  const [activeInfoPage, setActiveInfoPage] = useState<PublicInfoPageId | null>(() =>
+    typeof window !== 'undefined' ? resolvePublicInfoPageFromPath(window.location.pathname) : null,
+  );
+  const [scrollToFooterOnLanding, setScrollToFooterOnLanding] = useState(false);
   const [onboardingProfile, setOnboardingProfile] = useState<OnboardingProfile | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof window !== 'undefined') {
@@ -101,10 +114,21 @@ function AppShell() {
 
   const bootstrapped = useRef(false);
 
-  // A returning user launching the installed app resumes their workspace.
+  // A returning user launching the installed app resumes their workspace,
+  // unless they explicitly opened one of the public info/legal routes.
   useEffect(() => {
     if (status === 'loading' || bootstrapped.current) return;
     bootstrapped.current = true;
+
+    const infoPageFromPath =
+      typeof window !== 'undefined'
+        ? resolvePublicInfoPageFromPath(window.location.pathname)
+        : null;
+    if (infoPageFromPath) {
+      setActiveInfoPage(infoPageFromPath);
+      setScreen('info');
+      return;
+    }
 
     if (status === 'authenticated') {
       if (user?.role === 'admin' && window.location.pathname.replace(/\/+$/, '') === '/admin') {
@@ -142,7 +166,7 @@ function AppShell() {
     const root = document.documentElement;
     root.classList.toggle('dark', theme === 'dark');
     window.localStorage.setItem('lynqq-theme', theme);
-    if (screen === 'landing') {
+    if (screen === 'landing' || screen === 'info') {
       root.style.setProperty(
         '--lynqq-system-bar-color',
         theme === 'dark' ? '#030408' : '#F4F7FC'
@@ -163,8 +187,43 @@ function AppShell() {
     return () => observer.disconnect();
   }, [theme, screen]);
 
+  useEffect(() => {
+    if (screen === 'info' && activeInfoPage) {
+      document.title = PUBLIC_INFO_TITLES[activeInfoPage];
+    } else {
+      document.title = DEFAULT_DOCUMENT_TITLE;
+    }
+  }, [screen, activeInfoPage]);
+
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const openInfoPage = (page: PublicInfoPageId) => {
+    const targetPath = PUBLIC_INFO_PATHS[page];
+    if (window.location.pathname.replace(/\/+$/, '') !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    setActiveInfoPage(page);
+    setScreen('info');
+  };
+
+  const navigateHomeFromInfo = () => {
+    if (window.location.pathname.replace(/\/+$/, '') !== '') {
+      window.history.pushState({}, '', '/');
+    }
+    setActiveInfoPage(null);
+    setScrollToFooterOnLanding(false);
+    setScreen(isPWA ? 'welcome' : 'landing');
+  };
+
+  const navigateBackToFooterFromInfo = () => {
+    if (window.location.pathname.replace(/\/+$/, '') !== '') {
+      window.history.pushState({}, '', '/');
+    }
+    setActiveInfoPage(null);
+    setScrollToFooterOnLanding(true);
+    setScreen(isPWA ? 'welcome' : 'landing');
   };
 
   const handleSignOut = () => {
@@ -189,6 +248,10 @@ function AppShell() {
   // Authenticated users who have not finished onboarding must be sent back to
   // it, even if they arrive through the landing page or an installed launch.
   const continueAfterAuth = (anonymousScreen: AppScreen) => {
+    if (resolvePublicInfoPageFromPath(window.location.pathname)) {
+      window.history.pushState({}, '', '/');
+    }
+    setActiveInfoPage(null);
     if (user?.role === 'admin') {
       openAdminDashboard();
       return;
@@ -202,6 +265,13 @@ function AppShell() {
 
   useEffect(() => {
     const handlePopState = () => {
+      const infoPageFromPath = resolvePublicInfoPageFromPath(window.location.pathname);
+      if (infoPageFromPath) {
+        setActiveInfoPage(infoPageFromPath);
+        setScreen('info');
+        return;
+      }
+      setActiveInfoPage(null);
       const initialScreen = resolveInitialScreen();
       if (status === 'authenticated') {
         if (user?.role === 'admin' && initialScreen === 'admin') {
@@ -243,6 +313,22 @@ function AppShell() {
           onToggleTheme={toggleTheme}
           onLogin={() => continueAfterAuth('welcome')}
           onInstalled={() => continueAfterAuth('welcome')}
+          onOpenInfoPage={openInfoPage}
+          scrollToFooter={scrollToFooterOnLanding}
+          onDidScrollToFooter={() => setScrollToFooterOnLanding(false)}
+        />
+      )}
+
+      {screen === 'info' && activeInfoPage && (
+        <PublicInfoPage
+          page={activeInfoPage}
+          theme={theme}
+          isAuthenticated={status === 'authenticated'}
+          onToggleTheme={toggleTheme}
+          onNavigateHome={navigateHomeFromInfo}
+          onBackToFooter={navigateBackToFooterFromInfo}
+          onNavigatePage={openInfoPage}
+          onPrimaryAction={() => continueAfterAuth('welcome')}
         />
       )}
 
@@ -260,6 +346,7 @@ function AppShell() {
           theme={theme}
           adminOnly={screen === 'admin'}
           onToggleTheme={toggleTheme}
+          onOpenInfoPage={openInfoPage}
           onBack={() => {
             if (screen === 'admin') {
               window.history.replaceState({}, '', '/');
@@ -353,7 +440,12 @@ function AppShell() {
         ))}
 
       {screen === 'admin' && user?.role === 'admin' && (
-        <AdminDashboard theme={theme} onSignOut={handleAdminSignOut} />
+        <AdminDashboard
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          adminUser={user}
+          onSignOut={handleAdminSignOut}
+        />
       )}
 
       {screen === 'admin' && user && user.role !== 'admin' && (

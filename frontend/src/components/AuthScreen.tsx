@@ -11,6 +11,7 @@ import type {
 } from '../lib/auth';
 import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
+import type {PublicInfoPageId} from '../data/siteInfo';
 
 export type {AccountRole, AuthUser} from '../lib/auth';
 
@@ -71,6 +72,7 @@ interface AuthScreenProps {
   theme: ThemeMode;
   adminOnly?: boolean;
   onToggleTheme: () => void;
+  onOpenInfoPage?: (page: PublicInfoPageId) => void;
   onBack: () => void;
   onAuthenticated: (user: AuthUser, isNewAccount: boolean) => void | Promise<void>;
   onLogin: (email: string, password: string) => Promise<AuthUser>;
@@ -98,6 +100,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   theme,
   adminOnly = false,
   onToggleTheme,
+  onOpenInfoPage,
   onBack,
   onAuthenticated,
   onLogin,
@@ -763,15 +766,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         >
           <button
             type="button"
-            onClick={() => setLegalDoc('terms')}
+            onClick={() => (onOpenInfoPage ? onOpenInfoPage('terms') : setLegalDoc('terms'))}
             className="underline underline-offset-2 hover:opacity-80 cursor-pointer"
           >
-            Terms of Service
+            Terms &amp; Conditions
           </button>
           <span aria-hidden="true">|</span>
           <button
             type="button"
-            onClick={() => setLegalDoc('privacy')}
+            onClick={() => (onOpenInfoPage ? onOpenInfoPage('privacy') : setLegalDoc('privacy'))}
             className="underline underline-offset-2 hover:opacity-80 cursor-pointer"
           >
             Privacy Policy
