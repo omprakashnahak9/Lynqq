@@ -7,6 +7,18 @@ export interface IWithdrawalRequest {
   mentorId: Types.ObjectId;
   amountPaise: number;
   methodLabel: string;
+  /** Snapshot of the payout destination at request time (admin payout needs). */
+  payoutKind: 'bank' | 'card' | 'wallet' | null;
+  payoutBankName: string | null;
+  payoutHolderName: string | null;
+  payoutIfsc: string | null;
+  payoutAccountEnc: string | null;
+  payoutAccountLast4: string | null;
+  payoutWalletHandleEnc: string | null;
+  payoutWalletProvider: string | null;
+  payoutCardBrand: string | null;
+  payoutCardLast4: string | null;
+  payoutCardExpiry: string | null;
   status: WithdrawalStatus;
   reviewedBy: Types.ObjectId | null;
   reviewedAt: Date | null;
@@ -24,6 +36,21 @@ const withdrawalRequestSchema = new Schema<IWithdrawalRequest>(
     },
     amountPaise: { type: Number, required: true, min: 100, max: 100_000_000 },
     methodLabel: { type: String, required: true, trim: true, maxlength: 80 },
+    payoutKind: {
+      type: String,
+      enum: ['bank', 'card', 'wallet', null],
+      default: null,
+    },
+    payoutBankName: { type: String, default: null, trim: true, maxlength: 80 },
+    payoutHolderName: { type: String, default: null, trim: true, maxlength: 80 },
+    payoutIfsc: { type: String, default: null, trim: true, maxlength: 20 },
+    payoutAccountEnc: { type: String, default: null },
+    payoutAccountLast4: { type: String, default: null, maxlength: 4 },
+    payoutWalletHandleEnc: { type: String, default: null },
+    payoutWalletProvider: { type: String, default: null, trim: true, maxlength: 40 },
+    payoutCardBrand: { type: String, default: null, trim: true, maxlength: 20 },
+    payoutCardLast4: { type: String, default: null, maxlength: 4 },
+    payoutCardExpiry: { type: String, default: null, maxlength: 5 },
     status: {
       type: String,
       enum: ['pending', 'approved', 'rejected'],

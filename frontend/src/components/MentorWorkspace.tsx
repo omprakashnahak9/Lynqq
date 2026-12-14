@@ -94,9 +94,13 @@ import { usePresenceSocket } from '../hooks/usePresenceSocket';
 import { joinConsultation } from '../lib/consultations';
 import { fetchMentorReviews, type MentorReviewsResult } from '../lib/mentors';
 import {
+  createPayoutMethod as apiCreatePayoutMethod,
+  deletePayoutMethod as apiDeletePayoutMethod,
   fetchMyWithdrawals,
+  fetchPayoutMethods,
   fetchWallet,
   requestWithdrawal,
+  type PayoutMethodDto,
   type WalletSnapshot,
   type WithdrawalRequestDto,
 } from '../lib/wallet';
@@ -224,6 +228,21 @@ const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
   { id: 'stripe', kind: 'wallet', label: 'Stripe Connect Payouts', eta: 'Same-day settlement · Rs 0 fee' },
 ];
 
+function toUiPayoutMethod(dto: PayoutMethodDto): PayoutMethod {
+  return {
+    id: dto.id,
+    kind: dto.kind,
+    label: dto.label,
+    eta:
+      dto.kind === 'bank'
+        ? '1–2 business days · Rs 0 fee'
+        : dto.kind === 'card'
+          ? 'Instant transfer · Rs 0 fee'
+          : 'Same-day settlement',
+    custom: true,
+  };
+}
+
 /**
  * Maps wallet + withdrawal records to mentor payout history rows.
  * Withdrawal rows come from the REAL withdrawal requests (their admin-
@@ -311,8 +330,26 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [availableBalance, setAvailableBalance] = useState<number>(0);
   const [walletStatus, setWalletStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [walletError, setWalletError] = useState('');
-  const [payoutMethods, setPayoutMethods] = useState<PayoutMethod[]>(INITIAL_PAYOUT_METHODS);
-  const [payoutMethodId, setPayoutMethodId] = useState<string>('ach');
+  const [payoutMethods, setPayoutMethods] = useState<PayoutMethod[]>([]);
+  const [payoutMethodId, setPayoutMethodId] = useState<string>('');
+
+  // Server-backed payout destinations (bank details encrypted at rest);
+  // loaded once so they survive reloads and are usable at withdrawal time.
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    void fetchPayoutMethods()
+      .then((result) => {
+        if (cancelled) return;
+        const mapped = result.payoutMethods.map(toUiPayoutMethod);
+        setPayoutMethods(mapped);
+        if (mapped[0]) setPayoutMethodId((current) => current || mapped[0].id);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
   const [withdrawSuccess, setWithdrawSuccess] = useState<string>('');
   const [payoutHistory, setPayoutHistory] = useState<PayoutTransaction[]>([]);
   const [showWithdrawScreen, setShowWithdrawScreen] = useState(false);
@@ -991,7 +1028,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   ): Promise<string | null> => {
     try {
       // Server holds the funds and sends the request to the admin queue.
-      await requestWithdrawal(amount, method.label);
+      await requestWithdrawal(amount, method.label, method.id);
     } catch (error: unknown) {
       return error instanceof Error ? error.message : 'Could not send the withdrawal request.';
     }
@@ -1002,38 +1039,26 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     return null;
   };
 
-  const handleAddPayoutMethod = (e: React.FormEvent) => {
+  const handleAddPayoutMethod = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddMethodError('');
 
-    let created: PayoutMethod | null = null;
-
+    // Client-side checks first (same rules the server enforces).
     if (newMethodKind === 'bank') {
-      const cleanRouting = routingNumber.trim();
-      const cleanAccount = accountNumber.replace(/\D/g, '');
       if (!bankHolderName.trim() || !bankName.trim()) {
         setAddMethodError('Enter the account holder and bank name.');
         return;
       }
-      if (cleanRouting.length < 6) {
+      if (routingNumber.trim().length < 6) {
         setAddMethodError('Enter a valid IFSC or routing number (at least 6 characters).');
         return;
       }
-      if (cleanAccount.length < 4) {
+      if (accountNumber.replace(/\D/g, '').length < 4) {
         setAddMethodError('Enter an account number (at least 4 digits).');
         return;
       }
-      const last4 = cleanAccount.slice(-4);
-      created = {
-        id: `bank-${Date.now()}`,
-        kind: 'bank',
-        label: `${bankName.trim()} ${bankAccountType} (ACH ·••• ${last4})`,
-        eta: '1–2 business days · Rs 0 fee',
-        custom: true,
-      };
     } else if (newMethodKind === 'card') {
-      const cleanCard = cardNumber.replace(/\D/g, '');
-      if (cleanCard.length < 12) {
+      if (cardNumber.replace(/\D/g, '').length < 12) {
         setAddMethodError('Enter a valid debit card number.');
         return;
       }
@@ -1041,41 +1066,54 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         setAddMethodError('Enter card expiry in MM/YY format.');
         return;
       }
-      const last4 = cleanCard.slice(-4);
-      created = {
-        id: `card-${Date.now()}`,
-        kind: 'card',
-        label: `Instant Debit (${cardBrand} •••• ${last4})`,
-        eta: 'Instant transfer · Rs 0 fee',
-        custom: true,
-      };
-    } else {
-      if (!walletHandle.trim()) {
-        setAddMethodError(`Enter your ${walletProvider} payout email or handle.`);
-        return;
-      }
-      created = {
-        id: `wallet-${Date.now()}`,
-        kind: 'wallet',
-        label: `${walletProvider} (${walletHandle.trim()})`,
-        eta: 'Same-day settlement',
-        custom: true,
-      };
+    } else if (!walletHandle.trim()) {
+      setAddMethodError(`Enter your ${walletProvider} payout email or handle.`);
+      return;
     }
 
-    setPayoutMethods((prev) => [created!, ...prev]);
-    setPayoutMethodId(created.id);
-    setWithdrawSuccess(`Added ${created.label} as your active payout method.`);
-    setBankName('');
-    setRoutingNumber('');
-    setAccountNumber('');
-    setCardNumber('');
-    setCardExpiry('');
-    setWalletHandle('');
-    setShowAddPayoutModal(false);
+    try {
+      const result = await apiCreatePayoutMethod(
+        newMethodKind === 'bank'
+          ? {
+              kind: 'bank',
+              bankName: bankName.trim(),
+              holderName: bankHolderName.trim(),
+              ifsc: routingNumber.trim(),
+              accountNumber: accountNumber.replace(/\D/g, ''),
+            }
+          : newMethodKind === 'card'
+            ? {
+                kind: 'card',
+                cardBrand,
+                cardNumber: cardNumber.replace(/\D/g, ''),
+                cardExpiry: cardExpiry.trim(),
+              }
+            : {
+                kind: 'wallet',
+                walletProvider,
+                walletHandle: walletHandle.trim(),
+              },
+      );
+      const created = toUiPayoutMethod(result.payoutMethod);
+      setPayoutMethods((prev) => [created, ...prev]);
+      setPayoutMethodId(created.id);
+      setWithdrawSuccess(`Added ${created.label} as your active payout method.`);
+      setBankName('');
+      setRoutingNumber('');
+      setAccountNumber('');
+      setCardNumber('');
+      setCardExpiry('');
+      setWalletHandle('');
+      setShowAddPayoutModal(false);
+    } catch (error) {
+      setAddMethodError(
+        error instanceof Error ? error.message : 'Could not save this payout method.',
+      );
+    }
   };
 
   const handleRemovePayoutMethod = (id: string) => {
+    const previous = payoutMethods[payoutMethods.findIndex((m) => m.id === id)];
     setPayoutMethods((prev) => {
       if (prev.length <= 1) return prev;
       const next = prev.filter((m) => m.id !== id);
@@ -1083,6 +1121,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         setPayoutMethodId(next[0].id);
       }
       return next;
+    });
+    void apiDeletePayoutMethod(id).catch(() => {
+      if (previous) setPayoutMethods((prev) => [previous, ...prev]);
     });
   };
 

@@ -37,19 +37,75 @@ export const spendFromWallet = (amount: number, title: string): Promise<WalletSn
 
 export type WithdrawalStatus = 'pending' | 'approved' | 'rejected';
 
+export interface PayoutDestinationDetails {
+  kind: 'bank' | 'card' | 'wallet' | null;
+  bankName: string | null;
+  holderName: string | null;
+  ifsc: string | null;
+  accountNumber: string | null;
+  accountLast4: string | null;
+  walletProvider: string | null;
+  walletHandle: string | null;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  cardExpiry: string | null;
+}
+
 export interface WithdrawalRequestDto {
   id: string;
   amount: number;
   methodLabel: string;
   status: WithdrawalStatus;
   mentor: { id: string; name: string; email: string } | null;
+  /** Full payout destination — populated for admin views only. */
+  payoutDetails: PayoutDestinationDetails | null;
   createdAt: string;
   reviewedAt: string | null;
 }
 
 /** Mentor withdrawal: funds are held server-side until an admin reviews. */
-export const requestWithdrawal = (amount: number, methodLabel: string) =>
-  api.post<{ withdrawal: WithdrawalRequestDto }>('/wallet/withdrawals', { amount, methodLabel });
+export const requestWithdrawal = (amount: number, methodLabel: string, payoutMethodId?: string) =>
+  api.post<{ withdrawal: WithdrawalRequestDto }>('/wallet/withdrawals', {
+    amount,
+    methodLabel,
+    ...(payoutMethodId ? { payoutMethodId } : {}),
+  });
+
+export interface PayoutMethodDto {
+  id: string;
+  kind: 'bank' | 'card' | 'wallet';
+  label: string;
+  bankName: string | null;
+  holderName: string | null;
+  ifsc: string | null;
+  accountLast4: string | null;
+  walletProvider: string | null;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  cardExpiry: string | null;
+  createdAt: string;
+}
+
+export interface CreatePayoutMethodInput {
+  kind: 'bank' | 'card' | 'wallet';
+  bankName?: string;
+  holderName?: string;
+  ifsc?: string;
+  accountNumber?: string;
+  cardBrand?: string;
+  cardNumber?: string;
+  cardExpiry?: string;
+  walletProvider?: string;
+  walletHandle?: string;
+}
+
+export const fetchPayoutMethods = () =>
+  api.get<{ payoutMethods: PayoutMethodDto[] }>('/wallet/payout-methods');
+
+export const createPayoutMethod = (input: CreatePayoutMethodInput) =>
+  api.post<{ payoutMethod: PayoutMethodDto }>('/wallet/payout-methods', input);
+
+export const deletePayoutMethod = (id: string) => api.delete<void>(`/wallet/payout-methods/${id}`);
 
 export const fetchMyWithdrawals = () =>
   api.get<{ withdrawals: WithdrawalRequestDto[] }>('/wallet/withdrawals/me');

@@ -2664,6 +2664,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="la-well rounded-2xl p-3.5">
                   <p className="la-faint text-[11.5px] font-semibold">Payout method</p>
                   <p className="mt-1 text-sm font-semibold">{selectedWithdrawal.methodLabel}</p>
+                  {selectedWithdrawal.payoutDetails?.kind === 'bank' && (
+                    <div className="mt-2 space-y-0.5 text-xs">
+                      <p><span className="la-faint">Bank:</span> {selectedWithdrawal.payoutDetails.bankName ?? '—'}</p>
+                      <p><span className="la-faint">Holder:</span> {selectedWithdrawal.payoutDetails.holderName ?? '—'}</p>
+                      <p><span className="la-faint">Account:</span>{' '}
+                        <strong className="font-mono">{selectedWithdrawal.payoutDetails.accountNumber ?? `•••• ${selectedWithdrawal.payoutDetails.accountLast4 ?? ''}`}</strong>
+                      </p>
+                      <p><span className="la-faint">IFSC/Routing:</span> {selectedWithdrawal.payoutDetails.ifsc ?? '—'}</p>
+                    </div>
+                  )}
+                  {selectedWithdrawal.payoutDetails?.kind === 'wallet' && (
+                    <div className="mt-2 space-y-0.5 text-xs">
+                      <p><span className="la-faint">Provider:</span> {selectedWithdrawal.payoutDetails.walletProvider ?? '—'}</p>
+                      <p><span className="la-faint">Handle:</span>{' '}
+                        <strong className="font-mono break-all">{selectedWithdrawal.payoutDetails.walletHandle ?? '—'}</strong>
+                      </p>
+                    </div>
+                  )}
+                  {selectedWithdrawal.payoutDetails?.kind === 'card' && (
+                    <div className="mt-2 space-y-0.5 text-xs">
+                      <p><span className="la-faint">Card:</span> {selectedWithdrawal.payoutDetails.cardBrand ?? 'Debit Card'} •••• {selectedWithdrawal.payoutDetails.cardLast4 ?? ''}</p>
+                      <p className="la-faint">Full card number is never stored — pay via bank/wallet instead.</p>
+                    </div>
+                  )}
                   <p className="la-faint text-xs">
                     {selectedWithdrawal.reviewedAt
                       ? `Reviewed ${formatDate(selectedWithdrawal.reviewedAt)}`

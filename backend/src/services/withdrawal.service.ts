@@ -7,6 +7,8 @@ import {
   type WithdrawalStatus,
 } from '../models/WithdrawalRequest.js';
 import { creditWallet, debitWallet } from './wallet.service.js';
+import { PayoutMethod } from '../models/PayoutMethod.js';
+import { decryptPayoutSnapshot } from './payoutMethod.service.js';
 
 export interface PublicWithdrawal {
   id: string;
@@ -14,6 +16,8 @@ export interface PublicWithdrawal {
   methodLabel: string;
   status: WithdrawalStatus;
   mentor: { id: string; name: string; email: string } | null;
+  /** Full payout destination — populated for admin views only. */
+  payoutDetails: import('./payoutMethod.service.js').PayoutDestinationDetails | null;
   createdAt: string;
   reviewedAt: string | null;
 }
@@ -54,6 +58,7 @@ interface MentorRef {
 
 function toPublicWithdrawal(
   doc: IWithdrawalRequest & { mentorId: MentorRef | Types.ObjectId },
+  includeDetails = false,
 ): PublicWithdrawal {
   const mentor =
     doc.mentorId && typeof doc.mentorId === 'object' && 'name' in (doc.mentorId as MentorRef)
@@ -67,6 +72,9 @@ function toPublicWithdrawal(
     mentor: mentor
       ? { id: String(mentor._id), name: mentor.name, email: mentor.email }
       : null,
+    payoutDetails: includeDetails
+      ? decryptPayoutSnapshot(doc)
+      : null,
     createdAt: new Date(doc.createdAt).toISOString(),
     reviewedAt: doc.reviewedAt ? new Date(doc.reviewedAt).toISOString() : null,
   };
@@ -78,11 +86,34 @@ function toPublicWithdrawal(
  */
 export async function requestWithdrawal(
   mentorId: string,
-  input: { amount: number; methodLabel: string },
+  input: { amount: number; methodLabel: string; payoutMethodId?: string },
 ): Promise<PublicWithdrawal> {
   const amountPaise = Math.round(input.amount * 100);
   if (!Number.isInteger(amountPaise) || amountPaise < 100) {
     throw AppError.validation('Withdraw at least Rs 1.');
+  }
+
+  // Snapshot the destination at request time so the admin can pay out even
+  // if the mentor later edits/removes the method. Full secrets stay encrypted.
+  let snapshot: Partial<IWithdrawalRequest> = {};
+  let methodLabel = input.methodLabel.trim();
+  if (input.payoutMethodId) {
+    const method = await PayoutMethod.findOne({ _id: input.payoutMethodId, userId: mentorId }).lean();
+    if (!method) throw AppError.notFound('Payout method not found.');
+    methodLabel = method.label;
+    snapshot = {
+      payoutKind: method.kind,
+      payoutBankName: method.bankName,
+      payoutHolderName: method.holderName,
+      payoutIfsc: method.ifsc,
+      payoutAccountEnc: method.accountNumberEnc,
+      payoutAccountLast4: method.accountLast4,
+      payoutWalletHandleEnc: method.walletHandleEnc,
+      payoutWalletProvider: method.walletProvider,
+      payoutCardBrand: method.cardBrand,
+      payoutCardLast4: method.cardLast4,
+      payoutCardExpiry: method.cardExpiry,
+    };
   }
 
   const id = new Types.ObjectId();
@@ -90,7 +121,8 @@ export async function requestWithdrawal(
     _id: id,
     mentorId,
     amountPaise,
-    methodLabel: input.methodLabel.trim(),
+    methodLabel,
+    ...snapshot,
     status: 'pending',
   });
 
@@ -126,7 +158,7 @@ export async function listWithdrawalsForAdmin(
     .sort({ createdAt: -1 })
     .limit(200)
     .lean();
-  return docs.map((doc) => toPublicWithdrawal(doc as never));
+  return docs.map((doc) => toPublicWithdrawal(doc as never, true));
 }
 
 /**

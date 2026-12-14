@@ -10,7 +10,10 @@ import {
   spendFromWalletSchema,
   verifyWalletTopUpSchema,
 } from '../validators/wallet.validators.js';
-import { createWithdrawalSchema } from '../validators/withdrawal.validators.js';
+import {
+  createPayoutMethodSchema,
+  createWithdrawalSchema,
+} from '../validators/withdrawal.validators.js';
 
 export const walletRouter = Router();
 
@@ -58,4 +61,27 @@ walletRouter.get(
   authenticate,
   requireRole('mentor'),
   asyncHandler(walletController.listWithdrawals),
+);
+
+// Payout destinations (bank/card/wallet) — secrets encrypted at rest.
+walletRouter.get(
+  '/payout-methods',
+  authenticate,
+  asyncHandler(walletController.listPayoutMethodsHandler),
+);
+
+walletRouter.post(
+  '/payout-methods',
+  authenticate,
+  verifyOrigin,
+  paymentLimiter,
+  validate({ body: createPayoutMethodSchema }),
+  asyncHandler(walletController.createPayoutMethodHandler),
+);
+
+walletRouter.delete(
+  '/payout-methods/:id',
+  authenticate,
+  verifyOrigin,
+  asyncHandler(walletController.deletePayoutMethodHandler),
 );
