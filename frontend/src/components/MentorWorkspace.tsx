@@ -309,6 +309,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [activeTab, setActiveTab] = useState<MentorTabKey>('feed');
   const [requestsSubTab, setRequestsSubTab] = useState<RequestsSubTab>('bookings');
   const [searchQuery, setSearchQuery] = useState('');
+  // Debounced filtering value: typing stays instant, list re-filters after a pause.
+  const [deferredSearchQuery, setDeferredSearchQuery] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDeferredSearchQuery(searchQuery), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
   const [requestStatusFilter, setRequestStatusFilter] = useState<RequestStatusFilter>('All');
 
   const [requests, setRequests] = useState<ClientRequest[]>([]);
@@ -814,7 +820,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   );
 
   const filteredRequests = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     // Latest session first (newest scheduledAt on top), newest activity to oldest.
     return requests
       .filter((req) => {
@@ -834,7 +840,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
           new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime() ||
           b.id.localeCompare(a.id),
       );
-  }, [requests, activeTab, requestStatusFilter, searchQuery]);
+  }, [requests, activeTab, requestStatusFilter, deferredSearchQuery]);
 
   // Chat threads latest-first by last message activity.
   const sortedThreads = useMemo(
@@ -846,20 +852,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     [threads],
   );
 
-  const filteredPosts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return posts.filter((post) => {
-      // Demo consultations belong to the profile gallery, not the published feed.
-      if (post.videoPlacement === 'profile') return false;
-      const author = expertMap.get(post.expertId);
-      return (
-        !q ||
-        post.title.toLowerCase().includes(q) ||
-        post.excerpt.toLowerCase().includes(q) ||
-        (author?.name.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [posts, searchQuery, expertMap]);
+  const filteredPosts = useMemo(
+    () =>
+      // Posts are not searched — the search bar filters requests/mentors only.
+      posts.filter((post) => post.videoPlacement !== 'profile'),
+    [posts],
+  );
 
   const activeThread = useMemo(() => {
     return threads.find((t) => t.clientId === activeClientId) || threads[0];
@@ -2391,7 +2389,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   </div>
                 )}
 
-                {nextCursor && !searchQuery.trim() && (
+                {nextCursor && (
                   <div className="pt-1 text-center">
                     <button
                       type="button"

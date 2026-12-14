@@ -174,6 +174,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
   const [activeTab, setActiveTab] = useState<TabKey>('feed');
   const [sectorFilter, setSectorFilter] = useState<'All' | Sector>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  // Debounced copy used for filtering: typing updates instantly, but the
+  // (expensive) list filtering only re-runs after a short pause — no API
+  // calls per keystroke and no full-UI churn while typing.
+  const [deferredSearchQuery, setDeferredSearchQuery] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDeferredSearchQuery(searchQuery), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   const [experts, setExperts] = useState<Expert[]>([]);
   const [mentorsStatus, setMentorsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -911,8 +919,10 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     return map;
   }, [experts, postAuthors]);
 
+  // Search applies ONLY to mentors (name/role/company/expertise), locally
+  // against the already-loaded directory — never an API call per keystroke.
   const filteredExperts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     return experts.filter((expert) => {
       const matchesSector =
         activeTab === 'experts' && sectorFilter !== 'All' ? expert.sector === sectorFilter : true;
@@ -924,24 +934,14 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
         expert.expertise.some((item) => item.toLowerCase().includes(q));
       return matchesSector && matchesQuery;
     });
-  }, [experts, activeTab, sectorFilter, searchQuery]);
+  }, [experts, activeTab, sectorFilter, deferredSearchQuery]);
 
-  const filteredPosts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return posts.filter((post) => {
-      // Demo consultations live on the mentor profile, not in the home feed.
-      if (post.videoPlacement === 'profile') return false;
-      const author = expertMap.get(post.expertId);
-      const matchesQuery =
-        !q ||
-        post.title.toLowerCase().includes(q) ||
-        post.excerpt.toLowerCase().includes(q) ||
-        (author?.name.toLowerCase().includes(q) ?? false) ||
-        (author?.role.toLowerCase().includes(q) ?? false) ||
-        (author?.company.toLowerCase().includes(q) ?? false);
-      return matchesQuery;
-    });
-  }, [posts, searchQuery, expertMap]);
+  const filteredPosts = useMemo(
+    () =>
+      // Posts are not searched — the search bar is mentor-only by design.
+      posts.filter((post) => post.videoPlacement !== 'profile'),
+    [posts],
+  );
 
   const activeThread = useMemo(() => {
     return (
@@ -1744,8 +1744,8 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Manager, AI advisor, UX lead, data..."
-                aria-label="Search specialists and posts"
+                placeholder="Search mentors by name, role, company or expertise..."
+                aria-label="Search mentors"
                 className="w-full min-h-[46px] pl-11 pr-10 rounded-full bg-white/85 dark:bg-[#0D1426]/80 backdrop-blur-md border border-[#0A131A]/35 dark:border-white/15 text-sm text-[#0A131A] dark:text-white placeholder:text-[#0A131A]/55 dark:placeholder:text-white/55 shadow-xs dark:shadow-none focus:outline-none focus:border-[#0070FF] dark:focus:border-[#73EBFF]/75 transition-colors"
               />
               {searchQuery && (
@@ -2235,7 +2235,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   </div>
                 )}
 
-                {nextCursor && !searchQuery.trim() && (
+                {nextCursor && (
                   <div className="pt-1 text-center">
                     <button
                       type="button"
@@ -2337,7 +2337,7 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search specialists or topics"
+                  placeholder="Search mentors by name, role or expertise"
                   className="w-full min-h-[42px] pl-10 pr-4 rounded-full border border-[#0A131A]/35 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0070FF]"
                 />
               </div>
