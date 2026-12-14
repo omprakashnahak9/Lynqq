@@ -25,6 +25,7 @@ interface MentorUserSource {
 
 interface MentorApplicationSource {
   userId: unknown;
+  status?: string;
   roleTitle: string;
   company: string;
   headlineRole: string;
@@ -88,7 +89,7 @@ export async function listMentors(): Promise<PublicMentor[]> {
       .lean<MentorUserSource[]>(),
     ProfessionalApplication.find({ status: 'Approved' })
       .select(
-        'userId roleTitle company headlineRole sector experienceYears hourlyRate perMinuteRatePaise expertise availabilitySlots',
+        'userId status roleTitle company headlineRole sector experienceYears hourlyRate perMinuteRatePaise expertise availabilitySlots',
       )
       .lean<MentorApplicationSource[]>(),
   ]);
@@ -133,8 +134,12 @@ export async function listMentors(): Promise<PublicMentor[]> {
   const ratingStats = await mentorRatingStats(userIds);
 
   return users
-    .map((user): PublicMentor => {
+    .map((user): PublicMentor | null => {
       const application = applicationsByUser.get(String(user._id));
+      // SECURITY: only admin-approved applicants appear in the public
+      // directory. Accounts that obtained role=mentor any other way (legacy
+      // self-selected signup) are excluded until an application is approved.
+      if (!application) return null;
       const name = user.name.trim() || 'LYNQQ Mentor';
       const perMinuteRatePaise = application
         ? effectivePerMinutePaise(application)
@@ -155,7 +160,7 @@ export async function listMentors(): Promise<PublicMentor[]> {
         expertise: application?.expertise ?? [],
         availabilitySlots: application?.availabilitySlots ?? [],
         experienceYears: application?.experienceYears ?? null,
-        verified: true,
+        verified: application.status === 'Approved',
         postCount: postCountByUser.get(String(user._id)) ?? 0,
         followersCount: followersByUser.get(String(user._id)) ?? 0,
         sessionsCompleted: sessionsByUser.get(String(user._id)) ?? 0,
@@ -166,6 +171,7 @@ export async function listMentors(): Promise<PublicMentor[]> {
         isInMeeting: busyMentorIds.has(String(user._id)),
       };
     })
+    .filter((mentor): mentor is PublicMentor => mentor !== null)
     .sort((a, b) => b.postCount - a.postCount || a.name.localeCompare(b.name));
 }
 

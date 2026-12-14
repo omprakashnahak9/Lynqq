@@ -56,18 +56,10 @@ export const DEMO_ACCOUNTS = import.meta.env.DEV
       },
     };
 
-function resolveRoleFromEmail(email: string): AccountRole {
-  const normalized = email.trim().toLowerCase();
-  if (normalized === DEMO_ACCOUNTS.mentor.email) return 'mentor';
-  if (normalized === DEMO_ACCOUNTS.user.email) return 'user';
-  const [localPart = '', domainPart = ''] = normalized.split('@');
-  if (
-    /(^|[._-])(mentor|advisor|expert|coach|pro|partner)([._-]|$)/.test(localPart) ||
-    domainPart.startsWith('mentor.') ||
-    domainPart.startsWith('pro.')
-  ) {
-    return 'mentor';
-  }
+// SECURITY: signup always creates a regular user account. The mentor role
+// is granted only after an admin approves a professional application —
+// never inferred from the email address or chosen at signup.
+function resolveRoleFromEmail(_email: string): AccountRole {
   return 'user';
 }
 

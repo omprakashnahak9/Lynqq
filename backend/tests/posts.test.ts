@@ -58,6 +58,51 @@ async function createMentor(): Promise<Session> {
   const session = await signup();
   const { User } = await import('../src/models/User.js');
   await User.updateOne({ _id: session.userId }, { $set: { role: 'mentor' } }).exec();
+  // Publishing also requires an admin-approved application (server enforces).
+  const { ProfessionalApplication } = await import(
+    '../src/models/ProfessionalApplication.js'
+  );
+  await ProfessionalApplication.create({
+    userId: session.userId,
+    status: 'Approved',
+    roleTitle: 'Product Advisor',
+    company: 'Test Co',
+    headlineRole: 'Product Advisor',
+    sector: 'Product & AI',
+    experienceYears: '8–12 years',
+    hourlyRate: 6000,
+    perMinuteRatePaise: 100,
+    expertise: ['AI'],
+    availabilitySlots: [],
+    portfolioUrl: '',
+    pitch: 'I help teams design reliable distributed systems and grow senior engineers.',
+    documents: [
+      {
+        id: 'gov_id',
+        label: 'Government ID',
+        required: true,
+        fileName: 'id.pdf',
+        fileSize: '10 KB',
+        cloudinaryUrl: 'https://example.com/id.pdf',
+        cloudinaryPublicId: 'test/id',
+        cloudinaryResourceType: 'raw',
+        fileFormat: 'pdf',
+      },
+      {
+        id: 'role_proof',
+        label: 'Proof of role',
+        required: true,
+        fileName: 'role.pdf',
+        fileSize: '10 KB',
+        cloudinaryUrl: 'https://example.com/role.pdf',
+        cloudinaryPublicId: 'test/role',
+        cloudinaryResourceType: 'raw',
+        fileFormat: 'pdf',
+      },
+    ],
+    submittedAt: new Date(),
+    reviewedAt: new Date(),
+  });
 
   const login = await session.agent
     .post('/api/v1/auth/login')

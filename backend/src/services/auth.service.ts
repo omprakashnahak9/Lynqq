@@ -248,7 +248,9 @@ export async function signup(
           passwordHash,
           phoneE164,
           phoneCountry,
-          role: input.role,
+          // SECURITY: signup can never self-assign mentor. Mentor role is
+          // granted only by an admin-approved professional application.
+          role: 'user',
           attempts: 0,
           codeExpiresAt: new Date(now.getTime() + EMAIL_VERIFICATION_CODE_TTL_MS),
           lastSentAt: now,
@@ -277,7 +279,8 @@ export async function signup(
       email,
       passwordHash,
       provider: 'email',
-      role: input.role,
+      // SECURITY: see above — role is never client-selected at signup.
+      role: 'user',
       phoneE164,
       phoneCountry,
       emailVerified: false,

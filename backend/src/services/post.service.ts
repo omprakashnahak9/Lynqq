@@ -340,6 +340,23 @@ export async function createPost(
 ): Promise<PublicPost> {
   const { images = [], videos = [] } = files;
 
+  // SECURITY: publishing requires an admin-approved mentor application —
+  // a mentor role obtained any other way (legacy self-selected signup)
+  // cannot publish until approved. Admins are exempt.
+  const author = await User.findById(authorId).select('role').lean<{ role: UserRole } | null>();
+  if (!author) throw AppError.notFound('Author not found.');
+  if (author.role !== 'admin') {
+    const approved = await ProfessionalApplication.exists({
+      userId: authorId,
+      status: 'Approved',
+    });
+    if (!approved) {
+      throw AppError.forbidden(
+        'Only approved mentors can publish. Complete your mentor application and wait for admin approval.',
+      );
+    }
+  }
+
   // Validation
   const totalFiles = images.length + videos.length;
 
