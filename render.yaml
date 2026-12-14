@@ -27,6 +27,14 @@ services:
         sync: false
       - key: ACCESS_TOKEN_SECRET
         sync: false
+      # Distinct from ACCESS_TOKEN_SECRET (boot fails in production without it).
+      - key: MEETING_TOKEN_SECRET
+        sync: false
+      # Payout destination encryption. First deploy: set this to the CURRENT
+      # ACCESS_TOKEN_SECRET value so existing encrypted destinations still
+      # decrypt; afterwards it can be rotated independently.
+      - key: PAYOUT_ENCRYPTION_SECRET
+        sync: false
       # Session (refresh token) lifetime: 7 days, sliding on each refresh.
       - key: REFRESH_TOKEN_TTL_DAYS
         value: "7"

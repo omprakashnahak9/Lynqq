@@ -2,15 +2,18 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:
 import { env } from '../config/env.js';
 
 /**
- * AES-256-GCM encryption for payout destinations at rest. Key is derived
- * from ACCESS_TOKEN_SECRET (required in production) via scrypt with a fixed
- * app-specific salt — rotating that secret requires re-encrypting stored
- * destinations (documented trade-off of the single-secret setup).
+ * AES-256-GCM encryption for payout destinations at rest. The key derives
+ * from PAYOUT_ENCRYPTION_SECRET (its own secret, required in production) so
+ * rotating ACCESS_TOKEN_SECRET never orphans stored destinations. Migration
+ * note: existing ciphertexts were produced with the access secret — set
+ * PAYOUT_ENCRYPTION_SECRET to that same value on first deploy, then it can
+ * be rotated independently (re-encrypting rows) whenever needed.
  */
 const SALT = 'lynqq-payout-destinations-v1';
 
 function key(): Buffer {
-  const secret = env.ACCESS_TOKEN_SECRET || 'lynqq-development-secret-change-me';
+  const secret =
+    env.PAYOUT_ENCRYPTION_SECRET || env.ACCESS_TOKEN_SECRET || 'lynqq-development-secret-change-me';
   return scryptSync(secret, SALT, 32);
 }
 

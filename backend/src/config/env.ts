@@ -74,9 +74,16 @@ const envSchema = z
     RAZORPAY_KEY_ID: z.string().trim().optional(),
     RAZORPAY_KEY_SECRET: z.string().trim().optional(),
 
-    // WebRTC meetings. MEETING_TOKEN_SECRET signs short-lived recorder tokens;
-    // it falls back to ACCESS_TOKEN_SECRET when unset.
+    // WebRTC meetings. MEETING_TOKEN_SECRET signs short-lived recorder/media
+    // tokens; it MUST be its own secret in production (no fallback reuse of
+    // the access-token secret — see the production check below).
     MEETING_TOKEN_SECRET: z.string().min(32).optional(),
+
+    // Payout destination encryption (AES-256-GCM key material). Separate from
+    // ACCESS_TOKEN_SECRET so rotating the auth secret never makes stored
+    // payout destinations undecryptable. In production it may initially be
+    // set to the CURRENT access secret value for a seamless migration.
+    PAYOUT_ENCRYPTION_SECRET: z.string().min(32).optional(),
     MEETING_JOIN_EARLY_MINUTES: z.coerce.number().int().min(0).max(60).default(10),
     MEETING_JOIN_LATE_MINUTES: z.coerce.number().int().min(0).max(120).default(20),
     STUN_URLS: csv,
@@ -121,6 +128,38 @@ const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ['ACCESS_TOKEN_SECRET'],
         message: 'ACCESS_TOKEN_SECRET is required in production',
+      });
+    }
+
+    // SECURITY: separate secrets per trust boundary in production. The
+    // meeting secret signs recorder/media tokens; the payout secret derives
+    // the encryption key for stored bank destinations. Neither may silently
+    // fall back to the access secret (which would couple their rotation).
+    if (value.NODE_ENV === 'production' && !value.MEETING_TOKEN_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['MEETING_TOKEN_SECRET'],
+        message:
+          'MEETING_TOKEN_SECRET (32+ chars, distinct from ACCESS_TOKEN_SECRET) is required in production',
+      });
+    }
+    if (value.NODE_ENV === 'production' && !value.PAYOUT_ENCRYPTION_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['PAYOUT_ENCRYPTION_SECRET'],
+        message:
+          'PAYOUT_ENCRYPTION_SECRET (32+ chars) is required in production — initially set it to the current ACCESS_TOKEN_SECRET value so existing payout destinations stay decryptable',
+      });
+    }
+    if (
+      value.MEETING_TOKEN_SECRET &&
+      value.ACCESS_TOKEN_SECRET &&
+      value.MEETING_TOKEN_SECRET === value.ACCESS_TOKEN_SECRET
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['MEETING_TOKEN_SECRET'],
+        message: 'MEETING_TOKEN_SECRET must differ from ACCESS_TOKEN_SECRET',
       });
     }
 
