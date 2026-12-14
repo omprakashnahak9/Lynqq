@@ -45,7 +45,7 @@ export interface PublicConsultation {
     startedAt: string | null;
     endedAt: string | null;
     error: string | null;
-    demoClipStatus: 'none' | 'processing' | 'ready' | 'failed';
+    demoClipStatus: 'none' | 'processing' | 'ready' | 'failed' | 'skipped';
     demoClipError: string | null;
     /** Live notes captured by the agent during the call. */
     notes: Array<{ at: string; text: string }>;
@@ -60,6 +60,8 @@ export interface PublicConsultation {
   };
   /** True once the member has submitted the compulsory post-session feedback. */
   feedbackSubmitted: boolean;
+  /** Member opted in at booking to a public highlight clip on the mentor profile. */
+  demoClipConsent: boolean;
   /** When the live meeting actually started (drives the in-room timer). */
   startedAt: string | null;
   createdAt: string;
@@ -193,6 +195,7 @@ async function toPublicConsultation(
       generatedAt: doc.summary.generatedAt?.toISOString() ?? null,
     },
     feedbackSubmitted,
+    demoClipConsent: doc.demoClipConsent ?? false,
     // Anchor the in-room timer to memberJoinedAt — the same instant billing
     // starts — so elapsed time and billed minutes always agree (the earlier
     // `startedAt` is set by whoever REST-joins first, often the mentor
@@ -320,6 +323,7 @@ export async function bookConsultation(
     mentorId: string;
     topic: string;
     scheduledAt: Date;
+    demoClipConsent?: boolean;
   },
 ): Promise<PublicConsultation> {
   if (memberId === input.mentorId) {
@@ -371,6 +375,7 @@ export async function bookConsultation(
     billedMinutes: 0,
     chargePaise: 0,
     status: 'pending',
+    demoClipConsent: input.demoClipConsent === true,
     roomId: randomUUID(),
   });
 

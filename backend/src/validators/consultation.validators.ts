@@ -13,6 +13,9 @@ export const createConsultationSchema = z
     // Instant Connect: the client sends "now"; the 5-minute lead rule below
     // only applies to scheduled bookings.
     instant: z.boolean().optional(),
+    // Member opt-in at booking time: publish a short highlight clip on the
+    // mentor's public profile after the session. Defaults to NO.
+    demoClipConsent: z.boolean().optional(),
   })
   .strict()
   .refine(

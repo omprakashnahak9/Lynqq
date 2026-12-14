@@ -11,6 +11,8 @@ export interface ISessionFeedback {
   mentorId: Types.ObjectId;
   rating: number;
   comment: string | null;
+  /** Member explicitly allowed a highlight clip on the mentor's public profile. */
+  demoClipConsent: boolean;
   reviewed: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -29,6 +31,7 @@ const sessionFeedbackSchema = new Schema<ISessionFeedback>(
     mentorId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     rating: { type: Number, required: true, min: 1, max: 5 },
     comment: { type: String, default: null, maxlength: 2000 },
+    demoClipConsent: { type: Boolean, default: false },
     reviewed: { type: Boolean, default: false, index: true },
   },
   { timestamps: true, versionKey: false },

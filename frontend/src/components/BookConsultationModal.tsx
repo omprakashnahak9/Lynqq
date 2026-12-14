@@ -73,6 +73,7 @@ export function BookConsultationModal({
 }: BookConsultationModalProps) {
   const [mode, setMode] = useState<BookingMode>('choose');
   const [topic, setTopic] = useState('');
+  const [shareClip, setShareClip] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -90,6 +91,7 @@ export function BookConsultationModal({
     if (isOpen) {
       setMode('choose');
       setTopic('');
+      setShareClip(false);
       setError('');
       setErrors({});
       setAvatarFailed(false);
@@ -127,6 +129,7 @@ export function BookConsultationModal({
         topic: topic.trim(),
         scheduledAt: new Date(), // Instant = now
         instant: true,
+        demoClipConsent: shareClip,
       });
 
       // Trigger instant connect notification via socket with consultation ID
@@ -356,6 +359,24 @@ export function BookConsultationModal({
                   }`}
                 />
               </div>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-[18px] border border-[#0A131A]/15 dark:border-white/15 bg-[#0A131A]/[0.03] dark:bg-white/[0.05] px-3.5 py-3 text-left">
+                <input
+                  type="checkbox"
+                  checked={shareClip}
+                  onChange={(e) => setShareClip(e.target.checked)}
+                  disabled={isLoading}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#0070FF] cursor-pointer"
+                />
+                <span className="text-xs leading-relaxed text-[#0A131A]/75 dark:text-white/70">
+                  <span className="font-semibold text-[#0A131A] dark:text-white">
+                    Share a highlight clip
+                  </span>{' '}
+                  — allow LYNQQ to publish a short (~60s) clip from this session on{' '}
+                  {mentor.name}&apos;s public mentor profile as a demo video. Leave unchecked to keep
+                  this session fully private.
+                </span>
+              </label>
 
               {error && (
                 <div

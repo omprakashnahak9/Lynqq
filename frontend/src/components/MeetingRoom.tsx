@@ -687,7 +687,7 @@ export function MeetingRoom({
   // so the progress steps advance live without a manual refresh.
   useEffect(() => {
     if (!isMentor || status !== 'ended') return;
-    if (recordingState === 'ready' && (demoClipStatus === 'ready' || demoClipStatus === 'failed')) {
+    if (recordingState === 'ready' && (demoClipStatus === 'ready' || demoClipStatus === 'failed' || demoClipStatus === 'skipped')) {
       return;
     }
     const timer = window.setInterval(() => {
@@ -712,7 +712,7 @@ export function MeetingRoom({
   const mentorProcessingDone =
     recordingState === 'failed' ||
     (recordingState === 'ready' &&
-      (demoClipStatus === 'ready' || demoClipStatus === 'failed'));
+      (demoClipStatus === 'ready' || demoClipStatus === 'failed' || demoClipStatus === 'skipped'));
 
   // Agent presence: legacy recorder peer, this browser's capture (mentor), or
   // the server reporting an active recording (member side).
@@ -970,15 +970,17 @@ export function MeetingRoom({
                           }
                         />
                         <Step
-                          done={clipDone}
+                          done={clipDone || demoClipStatus === 'skipped'}
                           active={clipping}
                           failed={clipFailed}
                           label={
                             clipDone
                               ? 'Clip added to Demo Consulting Videos'
-                              : clipFailed
-                                ? 'Demo clip could not be created'
-                                : 'Preparing highlight clip…'
+                              : demoClipStatus === 'skipped'
+                                ? 'Demo clip not shared (member chose not to share)'
+                                : clipFailed
+                                  ? 'Demo clip could not be created'
+                                  : 'Preparing highlight clip…'
                           }
                         />
                       </div>

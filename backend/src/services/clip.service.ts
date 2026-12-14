@@ -48,7 +48,7 @@ function formatDuration(totalSeconds: number): string {
 
 async function setClipStatus(
   consultationId: string,
-  status: 'processing' | 'ready' | 'failed',
+  status: 'processing' | 'ready' | 'failed' | 'skipped',
   error?: string,
 ): Promise<void> {
   await Consultation.updateOne(
@@ -188,9 +188,15 @@ export async function generateDemoClipFromFile(
 ): Promise<void> {
   const startedAt = Date.now();
   const consultation = await Consultation.findById(consultationId)
-    .select('mentorId topic')
+    .select('mentorId topic demoClipConsent')
     .lean();
   if (!consultation) return;
+  // Privacy gate: no consent at booking = no clip, ever.
+  if (!consultation.demoClipConsent) {
+    await setClipStatus(consultationId, 'skipped');
+    logger.info({ consultationId }, 'Demo clip skipped: member did not consent');
+    return;
+  }
   if (await clipAlreadyMade(consultationId)) {
     await setClipStatus(consultationId, 'ready');
     return;
@@ -256,10 +262,15 @@ export async function generateDemoClip(consultationId: string): Promise<void> {
   logger.info({ consultationId }, 'Demo clip generation started');
   const consultation = await Consultation.findById(consultationId)
     .select(
-      'mentorId topic recording.status recording.publicId recording.mimeType recording.durationSeconds',
+      'mentorId topic demoClipConsent recording.status recording.publicId recording.mimeType recording.durationSeconds',
     )
     .lean();
   if (!consultation) return;
+  if (!consultation.demoClipConsent) {
+    await setClipStatus(consultationId, 'skipped');
+    logger.info({ consultationId }, 'Demo clip skipped: member did not consent');
+    return;
+  }
   const recording = consultation.recording;
   if (recording.status !== 'ready' || !recording.publicId) {
     logger.warn(

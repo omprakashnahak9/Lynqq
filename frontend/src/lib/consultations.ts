@@ -46,7 +46,7 @@ export interface Consultation {
     endedAt: string | null;
     error: string | null;
     /** Auto demo-clip pipeline state for the mentor progress UI. */
-    demoClipStatus?: 'none' | 'processing' | 'ready' | 'failed';
+    demoClipStatus?: 'none' | 'processing' | 'ready' | 'failed' | 'skipped';
     demoClipError?: string | null;
     /** Live notes the agent captured during the call (both participants see these). */
     notes: Array<{ at: string; text: string }>;
@@ -63,6 +63,8 @@ export interface Consultation {
   feedbackSubmitted?: boolean;
   /** When the live meeting actually started (in-room timer anchor). */
   startedAt?: string | null;
+  /** Member opted in at booking to a public highlight clip. */
+  demoClipConsent?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -120,6 +122,8 @@ export interface BookConsultationInput {
   scheduledAt: Date;
   /** Instant Connect: bypasses the scheduled-booking 5-minute lead rule. */
   instant?: boolean;
+  /** Member opt-in: allow a short highlight clip on the mentor's profile. */
+  demoClipConsent?: boolean;
 }
 
 export async function listConsultations(options: {
@@ -147,6 +151,7 @@ export async function bookConsultation(input: BookConsultationInput): Promise<Co
     topic: input.topic,
     scheduledAt: input.scheduledAt.toISOString(),
     ...(input.instant ? { instant: true } : {}),
+    ...(input.demoClipConsent ? { demoClipConsent: true } : {}),
   });
   return result.consultation;
 }

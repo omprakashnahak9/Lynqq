@@ -41,7 +41,7 @@ export interface IConsultationRecording {
   endedAt: Date | null;
   error: string | null;
   /** Auto demo-clip pipeline state (shown as progress to the mentor). */
-  demoClipStatus: 'none' | 'processing' | 'ready' | 'failed';
+  demoClipStatus: 'none' | 'processing' | 'ready' | 'failed' | 'skipped';
   demoClipError: string | null;
   /**
    * Live notes the agent streams into the meeting room while it listens.
@@ -99,6 +99,8 @@ export interface IConsultation {
   cancelReason: string | null;
   startedAt: Date | null;
   endedAt: Date | null;
+  /** Member consented at booking to a highlight clip on the mentor profile. */
+  demoClipConsent: boolean;
   recording: IConsultationRecording;
   summary: IConsultationSummary;
   createdAt: Date;
@@ -136,7 +138,7 @@ const recordingSchema = new Schema<IConsultationRecording>(
     error: { type: String, default: null, maxlength: 500 },
     demoClipStatus: {
       type: String,
-      enum: ['none', 'processing', 'ready', 'failed'],
+      enum: ['none', 'processing', 'ready', 'failed', 'skipped'],
       default: 'none',
       required: true,
     },
@@ -261,6 +263,7 @@ const consultationSchema = new Schema<IConsultation>(
     cancelReason: { type: String, default: null, maxlength: 300 },
     startedAt: { type: Date, default: null },
     endedAt: { type: Date, default: null },
+    demoClipConsent: { type: Boolean, default: false },
     recording: { type: recordingSchema, default: () => ({}) },
     summary: { type: summarySchema, default: () => ({}) },
   },
