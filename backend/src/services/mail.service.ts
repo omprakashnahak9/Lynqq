@@ -202,6 +202,54 @@ export function buildSessionSummaryEmail(input: SessionSummaryEmailInput): {
   return { subject, text, html };
 }
 
+export async function sendWithdrawalStatusEmail(
+  to: string,
+  input: { amountRupees: number; status: 'approved' | 'rejected'; methodLabel: string },
+): Promise<void> {
+  const approved = input.status === 'approved';
+  await deliver({
+    to,
+    subject: approved ? 'Your LYNQQ withdrawal is approved' : 'Your LYNQQ withdrawal was rejected',
+    text: approved
+      ? `Your withdrawal of Rs ${input.amountRupees.toFixed(2)} to ${input.methodLabel} has been approved by the LYNQQ admin. The payout is being processed.\n\nTrack it in your mentor wallet in LYNQQ: ${env.FRONTEND_URL}`
+      : `Your withdrawal of Rs ${input.amountRupees.toFixed(2)} to ${input.methodLabel} was rejected by the admin. The amount has been refunded to your LYNQQ wallet.\n\nIf you think this is a mistake, contact LYNQQ support.`,
+    html: approved
+      ? `<p>Your withdrawal of <strong>Rs ${input.amountRupees.toFixed(2)}</strong> to ${escapeHtml(input.methodLabel)} has been <strong>approved</strong>.</p><p>The payout is being processed. Track it in your mentor wallet in <a href="${escapeHtml(env.FRONTEND_URL)}">LYNQQ</a>.</p>`
+      : `<p>Your withdrawal of <strong>Rs ${input.amountRupees.toFixed(2)}</strong> to ${escapeHtml(input.methodLabel)} was <strong>rejected</strong>.</p><p>The amount has been refunded to your LYNQQ wallet.</p>`,
+  });
+}
+
+export async function sendMentorApplicationStatusEmail(
+  to: string,
+  input: { status: 'Approved' | 'Rejected'; roleTitle: string },
+): Promise<void> {
+  const approved = input.status === 'Approved';
+  await deliver({
+    to,
+    subject: approved
+      ? 'You are now a LYNQQ mentor 🎉'
+      : 'Update on your LYNQQ mentor application',
+    text: approved
+      ? `Great news! Your application as ${input.roleTitle} has been APPROVED. You now have mentor access on LYNQQ — set your per-minute rate, go online, and start receiving sessions.\n\nOpen LYNQQ: ${env.FRONTEND_URL}`
+      : `Thank you for applying as ${input.roleTitle} on LYNQQ. After review, we could not approve your application this time.\n\nYou can improve your profile and apply again later from LYNQQ: ${env.FRONTEND_URL}`,
+    html: approved
+      ? `<p>Great news! Your application as <strong>${escapeHtml(input.roleTitle)}</strong> has been <strong>approved</strong>.</p><p>You now have mentor access on LYNQQ — set your per-minute rate, go online, and start receiving sessions.</p><p><a href="${escapeHtml(env.FRONTEND_URL)}">Open LYNQQ</a></p>`
+      : `<p>Thank you for applying as <strong>${escapeHtml(input.roleTitle)}</strong> on LYNQQ. After review, we could not approve your application this time.</p><p>You can improve your profile and apply again later from <a href="${escapeHtml(env.FRONTEND_URL)}">LYNQQ</a>.</p>`,
+  });
+}
+
+export async function sendWalletTopupEmail(
+  to: string,
+  input: { amountRupees: number; balanceRupees: number },
+): Promise<void> {
+  await deliver({
+    to,
+    subject: 'Money added to your LYNQQ wallet',
+    text: `Rs ${input.amountRupees.toFixed(2)} has been added to your LYNQQ wallet. Your current balance is Rs ${input.balanceRupees.toFixed(2)}.\n\nIf you did not make this payment, please contact LYNQQ support immediately.`,
+    html: `<p><strong>Rs ${input.amountRupees.toFixed(2)}</strong> has been added to your LYNQQ wallet.</p><p>Current balance: <strong>Rs ${input.balanceRupees.toFixed(2)}</strong></p><p>If you did not make this payment, contact LYNQQ support immediately.</p>`,
+  });
+}
+
 export async function sendVerificationCodeEmail(to: string, code: string): Promise<void> {
   await deliver({
     to,

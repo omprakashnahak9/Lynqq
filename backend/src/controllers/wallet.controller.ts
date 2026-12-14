@@ -72,6 +72,36 @@ export async function deletePayoutMethodHandler(req: Request, res: Response): Pr
   sendNoContent(res);
 }
 
+export async function getVapidPublicKey(_req: Request, res: Response): Promise<void> {
+  const { vapidPublicKey } = await import('../services/push.service.js');
+  sendData(res, { publicKey: vapidPublicKey() });
+}
+
+export async function subscribePush(req: Request, res: Response): Promise<void> {
+  const { savePushSubscription } = await import('../services/push.service.js');
+  const subscription = (req.body as {
+    subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+  }).subscription;
+  if (!subscription?.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
+    sendData(res, { subscribed: false });
+    return;
+  }
+  await savePushSubscription(req.auth!.userId, {
+    endpoint: subscription.endpoint,
+    keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
+  });
+  sendData(res, { subscribed: true }, 201);
+}
+
+export async function unsubscribePush(req: Request, res: Response): Promise<void> {
+  const { deletePushSubscription } = await import('../services/push.service.js');
+  const endpoint = String((req.body as { endpoint?: unknown }).endpoint ?? '');
+  if (endpoint) {
+    await deletePushSubscription(req.auth!.userId, endpoint);
+  }
+  sendNoContent(res);
+}
+
 export async function listWithdrawals(req: Request, res: Response): Promise<void> {
   const withdrawals = await listOwnWithdrawals(req.auth!.userId);
   sendData(res, { withdrawals });

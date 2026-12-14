@@ -193,5 +193,30 @@ export async function reviewWithdrawal(
   }
   logger.info({ withdrawalId, mentorId, status, adminId }, 'Withdrawal reviewed');
   emit({ type: status, withdrawalId, mentorId, status });
+
+  // Notify the mentor everywhere: live socket (above), web push (works with
+  // browser closed), and an email receipt.
+  void (async () => {
+    const { sendPushToUser } = await import('./push.service.js');
+    const { sendWithdrawalStatusEmail } = await import('./mail.service.js');
+    const { User } = await import('../models/User.js');
+    const amountRupees = Math.round(doc.amountPaise) / 100;
+    await sendPushToUser(mentorId, {
+      title: status === 'approved' ? 'Withdrawal approved' : 'Withdrawal rejected',
+      body:
+        status === 'approved'
+          ? `Your Rs ${amountRupees.toFixed(2)} withdrawal is approved and being processed.`
+          : `Your Rs ${amountRupees.toFixed(2)} withdrawal was rejected — amount refunded to your wallet.`,
+      url: '/',
+    }).catch(() => undefined);
+    const mentor = await User.findById(mentorId).select('email').lean<{ email: string } | null>();
+    if (mentor?.email) {
+      await sendWithdrawalStatusEmail(mentor.email, {
+        amountRupees,
+        status,
+        methodLabel: doc.methodLabel,
+      }).catch(() => undefined);
+    }
+  })();
   return toPublicWithdrawal(doc as never);
 }

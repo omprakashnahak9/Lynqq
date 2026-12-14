@@ -19,6 +19,27 @@ export const walletRouter = Router();
 
 walletRouter.get('/', authenticate, asyncHandler(walletController.get));
 
+// Web Push subscriptions (browser-closed notifications).
+walletRouter.get(
+  '/push/public-key',
+  authenticate,
+  asyncHandler(walletController.getVapidPublicKey),
+);
+
+walletRouter.post(
+  '/push/subscriptions',
+  authenticate,
+  verifyOrigin,
+  asyncHandler(walletController.subscribePush),
+);
+
+walletRouter.delete(
+  '/push/subscriptions',
+  authenticate,
+  verifyOrigin,
+  asyncHandler(walletController.unsubscribePush),
+);
+
 walletRouter.post(
   '/orders',
   authenticate,

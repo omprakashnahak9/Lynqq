@@ -287,6 +287,33 @@ export async function reviewApplication(
     }
   }
 
+  // Notify the applicant everywhere: web push (browser closed OK) + email.
+  void (async () => {
+    const { sendPushToUser } = await import('./push.service.js');
+    const { sendMentorApplicationStatusEmail } = await import('./mail.service.js');
+    const applicantId = String(application.userId);
+    await sendPushToUser(applicantId, {
+      title:
+        status === 'Approved'
+          ? 'You are now a LYNQQ mentor'
+          : 'Mentor application update',
+      body:
+        status === 'Approved'
+          ? `Your ${application.roleTitle} application was approved. Set your rate and go online!`
+          : `Your ${application.roleTitle} application was not approved this time.`,
+      url: '/',
+    }).catch(() => undefined);
+    const applicant = await User.findById(applicantId)
+      .select('email')
+      .lean<{ email: string } | null>();
+    if (applicant?.email) {
+      await sendMentorApplicationStatusEmail(applicant.email, {
+        status,
+        roleTitle: application.roleTitle,
+      }).catch(() => undefined);
+    }
+  })();
+
   return toPublicProfessionalApplication(application);
 }
 

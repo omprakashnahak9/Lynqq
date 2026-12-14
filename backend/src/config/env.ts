@@ -66,6 +66,12 @@ const envSchema = z
     // Render's free tier blocks outbound SMTP ports. SMTP remains fallback.
     RESEND_API_KEY: z.string().trim().optional(),
 
+    // Web Push (VAPID) for browser-closed notifications. Generate with:
+    //   node -e "const w=require('web-push');console.log(JSON.stringify(w.generateVAPIDKeys()))"
+    VAPID_PUBLIC_KEY: z.string().trim().optional(),
+    VAPID_PRIVATE_KEY: z.string().trim().optional(),
+    VAPID_SUBJECT: z.string().trim().default('mailto:no-reply@lynqq.space'),
+
     // Cloudinary stores profile photos. Without these three values the avatar
     // endpoint responds 503 and the rest of the app keeps working.
     CLOUDINARY_CLOUD_NAME: z.string().trim().optional(),

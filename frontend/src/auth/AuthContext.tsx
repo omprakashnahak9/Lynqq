@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError, api, onSessionExpired, onSessionRefreshed, refreshSession, setAccessToken } from '../lib/api';
+import { ensurePushSubscription } from '../lib/push';
 import type {
   AuthUser,
   ResendVerificationResult,
@@ -152,7 +153,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const session = hadSession ? await refreshSession() : null;
-      if (session) applySession(session);
+      if (session) {
+        applySession(session);
+        // Returning user: refresh the push subscription silently (no prompt).
+        void ensurePushSubscription();
+      }
       if (cancelled) return;
 
       if (session) {
@@ -182,6 +187,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = useCallback(async (email: string, password: string) => {
     const session = await api.post<SessionPayload>('/auth/login', { email, password });
     const next = applySession(session);
+    void ensurePushSubscription({ requestPermission: true });
     setUser(next);
     setStatus('authenticated');
     return next;
@@ -202,6 +208,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       if ('verificationRequired' in session) return session;
       const next = applySession(session);
+      void ensurePushSubscription({ requestPermission: true });
       setUser(next);
       setStatus('authenticated');
       return next;
@@ -220,6 +227,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       { retry: false },
     );
     const next = applySession(session);
+    void ensurePushSubscription({ requestPermission: true });
     setUser(next);
     setStatus('authenticated');
     return next;
@@ -312,3 +320,4 @@ export function useAuth(): AuthContextValue {
   }
   return context;
 }
+

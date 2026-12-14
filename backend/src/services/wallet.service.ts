@@ -2,6 +2,7 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { Wallet, type IWallet, type WalletTransactionType } from '../models/Wallet.js';
 import { WalletOrder } from '../models/WalletOrder.js';
+import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { createRazorpayOrder, verifyRazorpaySignature } from './razorpay.service.js';
 
@@ -193,6 +194,24 @@ export async function verifyTopUp(
     // Concurrent verification won the race and already credited this payment.
     return getWallet(userId);
   }
+
+  // Notify the user (push + email receipt) — fire-and-forget so a mail
+  // hiccup never fails an already-credited top-up.
+  void (async () => {
+    const { sendPushToUser } = await import('./push.service.js');
+    const { sendWalletTopupEmail } = await import('./mail.service.js');
+    const amountRupees = Math.round(order.amountPaise) / 100;
+    const balanceRupees = Math.round(updated.balancePaise) / 100;
+    await sendPushToUser(userId, {
+      title: 'Money added to your wallet',
+      body: `Rs ${amountRupees.toFixed(2)} added. Balance: Rs ${balanceRupees.toFixed(2)}.`,
+      url: '/',
+    }).catch(() => undefined);
+    const user = await User.findById(userId).select('email').lean<{ email: string } | null>();
+    if (user?.email) {
+      await sendWalletTopupEmail(user.email, { amountRupees, balanceRupees }).catch(() => undefined);
+    }
+  })();
 
   return toPublicWallet(updated);
 }
