@@ -47,6 +47,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const HAD_SESSION_KEY = 'lynqq-had-session';
+const USER_CACHE_KEY = 'lynqq-user-cache';
 
 function applySession(session: SessionPayload): AuthUser {
   setAccessToken(session.accessToken);
@@ -82,6 +83,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Keep the UI in sync when the API client silently rotates the session.
   useEffect(() => onSessionRefreshed((session) => setUser(session.user)), []);
 
+  // Persist the user snapshot so reopening the app can render the workspace
+  // INSTANTLY (optimistic boot) while the session refresh validates against
+  // a possibly cold/sleeping server in the background.
+  useEffect(() => {
+    try {
+      if (user) {
+        window.localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+      } else {
+        window.localStorage.removeItem(USER_CACHE_KEY);
+      }
+    } catch {
+      // Storage unavailable (private mode): fall back to slow-path boot.
+    }
+  }, [user]);
+
+  const sessionExpiredRef = React.useRef(false);
+
   // Single-device sessions: when the server revokes this device's session
   // (new login elsewhere), drop back to the signed-out UI immediately.
   // Functional updates only — a stale `status` closure here previously left
@@ -89,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(
     () =>
       onSessionExpired(() => {
+        sessionExpiredRef.current = true;
         setUser(null);
         setStatus((current) => (current === 'authenticated' ? 'anonymous' : current));
       }),
@@ -113,11 +132,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Only probe the refresh endpoint when this browser has held a session
       // before — otherwise every logged-out page load logs a noisy 401.
       let hadSession = false;
+      let cachedUser: AuthUser | null = null;
       try {
         hadSession = window.localStorage.getItem(HAD_SESSION_KEY) === '1';
+        if (hadSession) {
+          const raw = window.localStorage.getItem(USER_CACHE_KEY);
+          if (raw) cachedUser = JSON.parse(raw) as AuthUser;
+        }
       } catch {
         hadSession = false;
       }
+
+      // Optimistic boot: render the workspace from the cached snapshot right
+      // away instead of holding the loading screen hostage to a cold server
+      // (10–30s on the free tier). The refresh below validates/revokes.
+      if (cachedUser) {
+        setUser(cachedUser);
+        setStatus('authenticated');
+      }
+
       const session = hadSession ? await refreshSession() : null;
       if (session) applySession(session);
       if (cancelled) return;
@@ -125,12 +158,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (session) {
         setUser(session.user);
         setStatus('authenticated');
-      } else {
+      } else if (sessionExpiredRef.current) {
+        // Server definitively rejected the refresh (401): stay signed out.
+        setUser(null);
+        setStatus('anonymous');
+      } else if (!cachedUser) {
         if (legacyVerificationLink) {
           setAuthNotice('Email verification now uses a code. Sign in to request one.');
         }
         setStatus('anonymous');
       }
+      // else: network still down after retries — keep the optimistic cached
+      // session; data loads will surface errors and recover when it wakes.
     };
 
     void bootstrap();
