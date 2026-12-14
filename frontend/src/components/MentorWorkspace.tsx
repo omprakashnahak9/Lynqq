@@ -372,6 +372,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
 
   // Add Bank Account / Payment Method modal state
   const [showAddPayoutModal, setShowAddPayoutModal] = useState(false);
+  const [savingMethod, setSavingMethod] = useState(false);
   const [newMethodKind, setNewMethodKind] = useState<'bank' | 'card' | 'wallet'>('bank');
   const [bankHolderName, setBankHolderName] = useState(() => user?.name || 'Elena Rostova');
   const [bankName, setBankName] = useState('');
@@ -1071,6 +1072,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       return;
     }
 
+    setSavingMethod(true);
     try {
       const result = await apiCreatePayoutMethod(
         newMethodKind === 'bank'
@@ -1109,6 +1111,8 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       setAddMethodError(
         error instanceof Error ? error.message : 'Could not save this payout method.',
       );
+    } finally {
+      setSavingMethod(false);
     }
   };
 
@@ -2868,6 +2872,73 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 </div>
               )}
 
+
+              {/* Payout methods (server-backed; details encrypted at rest) */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-base sm:text-lg font-bold text-[#0A131A] dark:text-white">
+                    Payout methods
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddMethodError('');
+                      setShowAddPayoutModal(true);
+                    }}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#0070FF] px-3.5 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Add bank / card
+                  </button>
+                </div>
+                {payoutMethods.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    No payout method yet. Add your bank account or UPI ID so withdrawals can be paid out.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {payoutMethods.map((method) => (
+                      <div
+                        key={method.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-[#0A131A]/12 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] px-4 py-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPayoutMethodId(method.id)}
+                          aria-pressed={payoutMethodId === method.id}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
+                        >
+                          <span
+                            className={`h-2.5 w-2.5 shrink-0 rounded-full border-2 ${
+                              payoutMethodId === method.id
+                                ? 'border-[#0070FF] bg-[#0070FF]'
+                                : 'border-slate-400 bg-transparent'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-semibold text-[#0A131A] dark:text-white">
+                              {method.label}
+                            </span>
+                            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+                              {method.eta}
+                              {payoutMethodId === method.id ? ' · Active' : ''}
+                            </span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePayoutMethod(method.id)}
+                          aria-label={`Remove ${method.label}`}
+                          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               {/* Transactions List */}
               <div className="pt-1 space-y-3">
@@ -4808,9 +4879,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 cursor-pointer"
+                  disabled={savingMethod}
+                  className="min-h-[44px] px-6 rounded-full bg-lynqq-cta-gradient border border-[#0A131A]/35 dark:border-transparent text-[#0A131A] text-sm font-semibold hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  Save Method
+                  {savingMethod ? 'Saving…' : 'Save Method'}
                 </button>
               </div>
             </form>
