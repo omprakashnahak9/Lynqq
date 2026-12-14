@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,7 +15,21 @@ import { logger } from '../config/logger.js';
 import './cloudinary.service.js';
 
 const require = createRequire(import.meta.url);
-const ffmpegPath: string = require('@ffmpeg-installer/ffmpeg').path as string;
+
+/**
+ * Resolved lazily at clip time (never at import): if the bundled ffmpeg
+ * binary is missing on this host (e.g. platform package skipped during
+ * install), the server must still boot — only clip generation fails.
+ */
+function ffmpegPath(): string {
+  try {
+    const bundled = require('@ffmpeg-installer/ffmpeg') as { path?: string };
+    if (bundled.path && existsSync(bundled.path)) return bundled.path;
+  } catch {
+    // Fall through to a system ffmpeg on PATH.
+  }
+  return 'ffmpeg';
+}
 
 export const DEMO_CLIP_MAX_SECONDS = 60;
 
@@ -33,7 +48,7 @@ const WATERMARK_TRANSFORM = {
 
 function runFfmpeg(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(ffmpegPath, args, { timeout: 3 * 60 * 1000 }, (error) => {
+    execFile(ffmpegPath(), args, { timeout: 3 * 60 * 1000 }, (error) => {
       if (error) reject(error);
       else resolve();
     });

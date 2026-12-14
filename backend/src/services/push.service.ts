@@ -1,4 +1,8 @@
-import webpush from 'web-push';
+import { createRequire } from 'node:module';
+
+// web-push ships CJS with named exports only (no default) — requiring it
+// avoids the ESM default-export interop crash on newer Node versions.
+const webpush = createRequire(import.meta.url)('web-push') as typeof import('web-push');
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { PushSubscription } from '../models/PushSubscription.js';
