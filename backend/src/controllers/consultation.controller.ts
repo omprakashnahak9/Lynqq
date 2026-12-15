@@ -245,6 +245,20 @@ async function flushRemainingChunkParts(consultationId: string): Promise<void> {
     .map((name) => Number(name.slice(prefix.length)))
     .filter((n) => Number.isInteger(n) && n >= 0)
     .sort((a, b) => a - b);
+  const firstSeq = seqs[0];
+  const lastSeq = seqs[seqs.length - 1];
+  if (firstSeq !== undefined && lastSeq !== undefined) {
+    const missing: number[] = [];
+    for (let s = firstSeq; s <= lastSeq; s += 1) {
+      if (!seqs.includes(s)) missing.push(s);
+    }
+    if (missing.length > 0) {
+      logger.warn(
+        { consultationId, missing },
+        'Recording staging has missing chunk sequences; appending remaining parts (resulting file may be damaged)',
+      );
+    }
+  }
   for (const seq of seqs) {
     const part = chunkPartPath(consultationId, seq);
     const data = await readFile(part).catch(() => null);

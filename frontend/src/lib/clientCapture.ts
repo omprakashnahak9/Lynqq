@@ -27,7 +27,14 @@ const LIVE_SAMPLE_RATE = 16_000;
 const RECORDING_CHUNK_MS = 10_000;
 
 function pickMimeType(): string {
-  const candidates = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  // MP4 last-resort: Safari (iPhone/iPad) MediaRecorder has no WebM at all,
+  // and passing an unsupported mimeType throws — MP4 at least records.
+  const candidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+    'video/mp4',
+  ];
   return (
     candidates.find((type) => {
       try {

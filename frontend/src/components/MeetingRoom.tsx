@@ -244,15 +244,34 @@ export function MeetingRoom({
       const item = chunkQueueRef.current.shift()!;
       chunkActiveRef.current += 1;
       const task = (async () => {
-        await captureFetch(apiUrl(`/consultations/${consultationId}/recording/chunk`), {
-          method: 'POST',
-          headers: {
-            'Content-Type': (item.chunk.type || 'video/webm').split(';')[0],
-            'x-chunk-seq': String(item.seq),
-          },
-          body: item.chunk,
-          signal: AbortSignal.timeout(30_000),
-        }).catch(() => undefined);
+        // Retry with backoff: a silently dropped chunk leaves a GAP in the
+        // staged WebM and Cloudinary rejects the corrupt file at finalize
+        // ("Recording upload failed") — longer sessions hit this more. The
+        // same seq is re-sent, and the server overwrites the part file, so
+        // retries are idempotent. 60s per attempt covers Render cold starts.
+        let lastError: unknown = null;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+          try {
+            const res = await captureFetch(apiUrl(`/consultations/${consultationId}/recording/chunk`), {
+              method: 'POST',
+              headers: {
+                'Content-Type': (item.chunk.type || 'video/webm').split(';')[0],
+                'x-chunk-seq': String(item.seq),
+              },
+              body: item.chunk,
+              signal: AbortSignal.timeout(60_000),
+            });
+            if (!res.ok) throw new Error(`chunk upload HTTP ${res.status}`);
+            lastError = null;
+            break;
+          } catch (error) {
+            lastError = error;
+            if (attempt < 3) await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+          }
+        }
+        if (lastError) {
+          console.warn(`Recording chunk ${item.seq} upload failed after retries`, lastError);
+        }
       })().finally(() => {
         chunkActiveRef.current -= 1;
         chunkPendingRef.current.delete(task);
@@ -285,7 +304,10 @@ export function MeetingRoom({
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ durationSeconds, mimeType }),
-            signal: AbortSignal.timeout(120_000),
+            // Finalize includes the server→Cloudinary upload, which on the
+            // free tier can take minutes; the UI also updates via the
+            // recording-state socket broadcast when it lands.
+            signal: AbortSignal.timeout(600_000),
           }).catch(() => undefined);
         })
         .catch(() => undefined);
