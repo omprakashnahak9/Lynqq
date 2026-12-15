@@ -11,6 +11,34 @@ const RING_PATTERN: number[] = [500, 300];
 const ringing = new Set<string>();
 let timer: number | null = null;
 
+// Bundled ringtone (public/ringtone.wav), looped like a phone call. Browsers
+// cannot use the device's own ringtone files, so the app ships its own.
+// Best-effort: autoplay policies may block it until the mentor has
+// interacted with the app at least once — vibration still rings regardless.
+let ringAudio: HTMLAudioElement | null = null;
+
+function startRingtone(): void {
+  try {
+    if (!ringAudio) {
+      ringAudio = new Audio('/ringtone.wav');
+      ringAudio.loop = true;
+      ringAudio.volume = 0.8;
+    }
+    void ringAudio.play().catch(() => undefined);
+  } catch {
+    // Ignore — vibration still alerts.
+  }
+}
+
+function stopRingtone(): void {
+  try {
+    ringAudio?.pause();
+    if (ringAudio) ringAudio.currentTime = 0;
+  } catch {
+    // Ignore.
+  }
+}
+
 function pulse(): void {
   try {
     navigator.vibrate?.(RING_PATTERN);
@@ -20,9 +48,9 @@ function pulse(): void {
 }
 
 export function startIncomingCallVibration(requestId: string): void {
-  if (!('vibrate' in navigator)) return;
   ringing.add(requestId);
-  if (timer !== null) return;
+  startRingtone();
+  if (!('vibrate' in navigator) || timer !== null) return;
   pulse();
   timer = window.setInterval(pulse, RING_PATTERN[0] + RING_PATTERN[1]);
 }
@@ -30,6 +58,7 @@ export function startIncomingCallVibration(requestId: string): void {
 export function stopIncomingCallVibration(requestId: string): void {
   ringing.delete(requestId);
   if (ringing.size > 0) return;
+  stopRingtone();
   if (timer !== null) {
     window.clearInterval(timer);
     timer = null;
@@ -43,6 +72,7 @@ export function stopIncomingCallVibration(requestId: string): void {
 
 export function stopAllIncomingCallVibration(): void {
   ringing.clear();
+  stopRingtone();
   if (timer !== null) {
     window.clearInterval(timer);
     timer = null;
