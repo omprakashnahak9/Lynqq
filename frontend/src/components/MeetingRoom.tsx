@@ -136,6 +136,14 @@ export function MeetingRoom({
   const [recordingError, setRecordingError] = useState<string | null>(
     initialConsultation.recording.error ?? null,
   );
+  // TEMP diagnostics: surfaced on-screen in the PWA so upload failures can
+  // be read off the phone directly. REMOVE once recording uploads are
+  // confirmed fixed on mobile.
+  const [uploadDebug, setUploadDebug] = useState<string[]>([]);
+  const pushUploadDebug = useCallback((message: string) => {
+    const stamp = new Date().toLocaleTimeString();
+    setUploadDebug((prev) => [...prev.slice(-14), `${stamp} ${message}`]);
+  }, []);
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [blackout, setBlackout] = useState(false);
@@ -276,6 +284,9 @@ export function MeetingRoom({
         if (lastError) {
           console.warn(`Recording chunk ${item.seq} upload failed after retries; will re-send at finalize`, lastError);
           chunkFailedRef.current.push(item);
+          pushUploadDebug(
+            `chunk ${item.seq} FAILED x4 (${item.chunk.size}B, ${item.chunk.type || '?'}): ${lastError instanceof Error ? `${lastError.name}: ${lastError.message}` : String(lastError)}`,
+          );
         }
       })().finally(() => {
         chunkActiveRef.current -= 1;
@@ -284,7 +295,7 @@ export function MeetingRoom({
       });
       chunkPendingRef.current.add(task);
     }
-  }, [initialConsultation.id]);
+  }, [initialConsultation.id, pushUploadDebug]);
 
   const drainChunkUploads = useCallback(async () => {
     while (chunkPendingRef.current.size > 0 || chunkQueueRef.current.length > 0) {
@@ -309,15 +320,20 @@ export function MeetingRoom({
             signal: AbortSignal.timeout(120_000),
           });
           if (!res.ok) throw new Error(`chunk upload HTTP ${res.status}`);
+          pushUploadDebug(`chunk ${item.seq} recovered at finalize`);
           break;
-        } catch {
+        } catch (error) {
           if (attempt === 1) {
             console.warn(`Recording chunk ${item.seq} could not be recovered at finalize`);
+            pushUploadDebug(
+              `chunk ${item.seq} UNRECOVERED: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`,
+            );
           }
         }
       }
     }
-  }, [initialConsultation.id, pumpChunkUploads]);
+    pushUploadDebug(`drain done: ${chunkSeqRef.current} chunks captured, ${failed.length} needed recovery`);
+  }, [initialConsultation.id, pumpChunkUploads, pushUploadDebug]);
 
   const cleanup = useCallback(() => {
     // Stop client capture first and finalize the recording upload in the
@@ -330,18 +346,36 @@ export function MeetingRoom({
       void capture
         .stop()
         .then(async ({ durationSeconds, mimeType }) => {
+          pushUploadDebug(`capture stopped: ${durationSeconds}s, mime=${mimeType}`);
           await drainChunkUploads();
-          await captureFetch(apiUrl(`/consultations/${consultationId}/recording/finalize`), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ durationSeconds, mimeType }),
-            // Finalize includes the server→Cloudinary upload, which on the
-            // free tier can take minutes; the UI also updates via the
-            // recording-state socket broadcast when it lands.
-            signal: AbortSignal.timeout(600_000),
-          }).catch(() => undefined);
+          try {
+            const res = await captureFetch(apiUrl(`/consultations/${consultationId}/recording/finalize`), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ durationSeconds, mimeType }),
+              // Finalize includes the server→Cloudinary upload, which on the
+              // free tier can take minutes; the UI also updates via the
+              // recording-state socket broadcast when it lands.
+              signal: AbortSignal.timeout(600_000),
+            });
+            if (!res.ok) {
+              const text = await res.text().catch(() => '');
+              pushUploadDebug(`finalize HTTP ${res.status}: ${text.slice(0, 200)}`);
+              setRecordingError(`Finalize failed (HTTP ${res.status}): ${text.slice(0, 200)}`);
+            } else {
+              pushUploadDebug('finalize OK');
+            }
+          } catch (error) {
+            pushUploadDebug(
+              `finalize threw: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`,
+            );
+          }
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          pushUploadDebug(
+            `capture stop/drain threw: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`,
+          );
+        });
     }
     connectionsRef.current.forEach(({ pc }) => pc.close());
     connectionsRef.current.clear();
@@ -661,6 +695,7 @@ export function MeetingRoom({
       onError: (message) => {
         setCaptureActive(false);
         setRecordingError(message);
+        pushUploadDebug(`capture error: ${message}`);
       },
     });
     captureRef.current = handle;
@@ -925,6 +960,32 @@ export function MeetingRoom({
       }}
       onContextMenu={(event) => event.preventDefault()}
     >
+      {/* TEMP upload diagnostics — REMOVE after mobile recording fixes confirmed */}
+      {isMentor && uploadDebug.length > 0 && (
+        <div className="absolute inset-x-2 top-2 z-[95] max-h-[45%] overflow-y-auto rounded-xl border border-red-400/40 bg-black/85 p-3 font-mono text-[11px] leading-relaxed text-red-200">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="font-sans text-xs font-bold text-red-300">
+              TEMP upload diagnostics (screenshot &amp; send)
+            </span>
+            <button
+              type="button"
+              className="rounded bg-white/10 px-2 py-0.5 font-sans text-[11px] text-white"
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(uploadDebug.join('\n'))
+                  .catch(() => undefined);
+              }}
+            >
+              Copy
+            </button>
+          </div>
+          {uploadDebug.map((line, i) => (
+            <div key={i} className="break-words">{line}</div>
+          ))}
+          {recordingError && <div className="mt-1 break-words font-bold">server: {recordingError}</div>}
+        </div>
+      )}
+
       {/* Privacy Blackout Overlay */}
       {blackout && (
         <div className="absolute inset-0 z-[90] flex items-center justify-center bg-[#030408]/95 px-6 text-center backdrop-blur-2xl">
