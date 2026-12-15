@@ -305,8 +305,13 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
       }.`,
   );
   const [profilePhoto, setProfilePhoto] = useState<string | null>(
-    () => onboardingProfile?.photoDataUrl || null,
+    () => onboardingProfile?.photoDataUrl || user?.avatarUrl || null,
   );
+  // Returning users have no onboardingProfile in this session — fall back
+  // to the server avatar instead of showing no photo.
+  useEffect(() => {
+    if (!profilePhoto && user?.avatarUrl) setProfilePhoto(user.avatarUrl);
+  }, [user?.avatarUrl, profilePhoto]);
   const [profileSection, setProfileSection] = useState<'sessions' | 'saved' | 'following'>('sessions');
   const [profileContentFilter, setProfileContentFilter] = useState<ProfileContentFilter>('posts');
   const [mentorReviews, setMentorReviews] = useState<MentorReviewsResult | null>(null);

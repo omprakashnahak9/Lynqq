@@ -172,6 +172,54 @@ function AppShell() {
     }
   }, [status, user?.role, user?.onboardingCompleted]);
 
+  // Retry a photo upload that failed during onboarding (e.g. cold backend):
+  // the data URL was stashed in localStorage; upload it now that we're
+  // authenticated and the server is reachable. Cleared on success, and
+  // whenever the account already has an avatar server-side.
+  const pendingAvatarRetriedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (status !== 'authenticated' || !user?.id) return;
+    let pending: string | null = null;
+    try {
+      pending = window.localStorage.getItem('lynqq-pending-avatar');
+    } catch {
+      pending = null;
+    }
+    if (user.avatarUrl || !pending?.startsWith('data:')) {
+      if (user.avatarUrl) {
+        try {
+          window.localStorage.removeItem('lynqq-pending-avatar');
+        } catch {
+          // Ignore.
+        }
+      }
+      return;
+    }
+    if (pendingAvatarRetriedFor.current === user.id) return;
+    pendingAvatarRetriedFor.current = user.id;
+    const pendingDataUrl: string = pending;
+    void (async () => {
+      try {
+        const blob = await (await fetch(pendingDataUrl)).blob();
+        const extension =
+          blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+        const uploaded = await uploadAvatar(
+          new File([blob], `avatar.${extension}`, { type: blob.type }),
+        );
+        try {
+          window.localStorage.removeItem('lynqq-pending-avatar');
+        } catch {
+          // Ignore.
+        }
+        setOnboardingProfile((current) =>
+          current ? { ...current, photoDataUrl: uploaded.avatarUrl ?? current.photoDataUrl } : current,
+        );
+      } catch {
+        // Keep the pending photo; retry again on a future login.
+      }
+    })();
+  }, [status, user?.id, user?.avatarUrl, uploadAvatar]);
+
   // Restore personalization from the server after login/refresh.
   useEffect(() => {
     if (status !== 'authenticated' || !user?.onboardingCompleted) return;
@@ -478,8 +526,17 @@ function AppShell() {
               } catch (error) {
                 // The answers are already saved; a failed photo upload must not
                 // trap the user on the onboarding screen. Keep the local
-                // preview and let them retry from their profile later.
+                // preview AND persist it so the upload is retried on the next
+                // login (otherwise the photo silently vanishes after re-login
+                // or mentor approval, which forces a fresh session).
                 console.warn('Profile photo upload failed:', (error instanceof Error ? error.message : String(error)));
+                try {
+                  if (photoUrl) {
+                    window.localStorage.setItem('lynqq-pending-avatar', photoUrl);
+                  }
+                } catch {
+                  // Ignore storage errors.
+                }
               }
             }
 
