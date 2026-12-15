@@ -316,6 +316,17 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     const timer = window.setTimeout(() => setDeferredSearchQuery(searchQuery), 250);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
+
+  // Leaving a section resets search: otherwise a stale query carried into
+  // Requests/Mentors kept the list filtered after navigating away and back.
+  const prevTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab) {
+      prevTabRef.current = activeTab;
+      setSearchQuery('');
+      setDeferredSearchQuery('');
+    }
+  }, [activeTab]);
   const [requestStatusFilter, setRequestStatusFilter] = useState<RequestStatusFilter>('All');
 
   const [requests, setRequests] = useState<ClientRequest[]>([]);

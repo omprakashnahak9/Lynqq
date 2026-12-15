@@ -183,6 +183,18 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
+  // Leaving a section resets search (+ sector filter): otherwise a stale
+  // query from the feed carried into Mentors and hid everyone but matches.
+  const prevTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevTabRef.current !== activeTab) {
+      prevTabRef.current = activeTab;
+      setSearchQuery('');
+      setDeferredSearchQuery('');
+      setSectorFilter('All');
+    }
+  }, [activeTab]);
+
   const [experts, setExperts] = useState<Expert[]>([]);
   const [mentorsStatus, setMentorsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [followedIds, setFollowedIds] = useState<string[]>([]);
