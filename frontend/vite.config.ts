@@ -24,7 +24,7 @@ export default defineConfig(async ({ mode }) => {
         filename: 'sw.ts',
         registerType: 'autoUpdate',
         injectManifest: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wav}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,mp3}'],
         },
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
