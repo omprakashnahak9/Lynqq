@@ -28,6 +28,12 @@ export interface MonthlyBucket {
   payoutCount: number;
   feedbackCount: number;
   sessionsCompleted: number;
+  /** Gross completed-session billing that month, ₹ (server aggregate). */
+  revenue?: number;
+  /** Platform commission retained that month, ₹ (server aggregate). */
+  commission?: number;
+  /** Net mentor earnings credited that month, ₹ (server aggregate). */
+  mentorEarnings?: number;
 }
 
 /** Corbel 12-month diagonal-hatched bar chart with gliding cobalt lens & floating dark tooltip. */

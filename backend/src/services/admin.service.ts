@@ -66,7 +66,36 @@ async function monthlySeries(year: number): Promise<MonthlyRow[]> {
     ]),
     Consultation.aggregate([
       { $match: { status: 'completed', ...inYear('updatedAt') } },
-      { $group: { _id: { $month: '$updatedAt' }, count: { $sum: 1 } } },
+      {
+        $group: {
+          _id: { $month: '$updatedAt' },
+          count: { $sum: 1 },
+          revenuePaise: { $sum: '$chargePaise' },
+          // Stored split when settled after commission existed; derived
+          // 30% for legacy sessions that predate the stored fields.
+          commissionPaise: {
+            $sum: {
+              $ifNull: [
+                '$commissionPaise',
+                { $round: [{ $multiply: ['$chargePaise', 0.3] }, 0] },
+              ],
+            },
+          },
+          mentorEarningPaise: {
+            $sum: {
+              $ifNull: [
+                '$mentorEarningPaise',
+                {
+                  $subtract: [
+                    '$chargePaise',
+                    { $round: [{ $multiply: ['$chargePaise', 0.3] }, 0] },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
     ]),
   ]);
 
@@ -76,6 +105,24 @@ async function monthlySeries(year: number): Promise<MonthlyRow[]> {
   const appMap = byMonth(applications as Array<{ _id: number; count: number }>);
   const feedbackMap = byMonth(feedback as Array<{ _id: number; count: number }>);
   const sessionMap = byMonth(sessions as Array<{ _id: number; count: number }>);
+  const sessionRevenueMap = new Map(
+    (
+      sessions as Array<{
+        _id: number;
+        count: number;
+        revenuePaise?: number;
+        commissionPaise?: number;
+        mentorEarningPaise?: number;
+      }>
+    ).map((r) => [
+      r._id,
+      {
+        revenue: Math.round(r.revenuePaise ?? 0) / 100,
+        commission: Math.round(r.commissionPaise ?? 0) / 100,
+        mentorEarnings: Math.round(r.mentorEarningPaise ?? 0) / 100,
+      },
+    ]),
+  );
   const payoutMap = new Map(
     (payouts as Array<{ _id: number; count: number; amountPaise: number }>).map((r) => [
       r._id,
@@ -94,6 +141,9 @@ async function monthlySeries(year: number): Promise<MonthlyRow[]> {
       payoutCount: payout.count,
       feedbackCount: feedbackMap.get(month) ?? 0,
       sessionsCompleted: sessionMap.get(month) ?? 0,
+      revenue: sessionRevenueMap.get(month)?.revenue ?? 0,
+      commission: sessionRevenueMap.get(month)?.commission ?? 0,
+      mentorEarnings: sessionRevenueMap.get(month)?.mentorEarnings ?? 0,
     };
   });
 }
@@ -146,9 +196,29 @@ export async function getOverview(year: number = new Date().getFullYear()) {
         $group: {
           _id: null,
           totalPaise: { $sum: '$chargePaise' },
-          // Stored at settlement; sessions before commission existed sum 0.
-          commissionPaise: { $sum: '$commissionPaise' },
-          mentorEarningPaise: { $sum: '$mentorEarningPaise' },
+          // Stored split when settled after commission existed; derived
+          // 30% for legacy sessions that predate the stored fields.
+          commissionPaise: {
+            $sum: {
+              $ifNull: [
+                '$commissionPaise',
+                { $round: [{ $multiply: ['$chargePaise', 0.3] }, 0] },
+              ],
+            },
+          },
+          mentorEarningPaise: {
+            $sum: {
+              $ifNull: [
+                '$mentorEarningPaise',
+                {
+                  $subtract: [
+                    '$chargePaise',
+                    { $round: [{ $multiply: ['$chargePaise', 0.3] }, 0] },
+                  ],
+                },
+              ],
+            },
+          },
         },
       },
     ]),

@@ -107,6 +107,12 @@ interface AdminMonthlyRow {
   payoutCount: number;
   feedbackCount: number;
   sessionsCompleted: number;
+  /** Gross completed-session billing that month, ₹ (real aggregate). */
+  revenue?: number;
+  /** Platform commission retained that month, ₹ (real aggregate). */
+  commission?: number;
+  /** Net mentor earnings credited that month, ₹ (real aggregate). */
+  mentorEarnings?: number;
 }
 
 interface AdminOverview {
@@ -635,6 +641,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         bucket.payoutCount = row.payoutCount;
         bucket.feedbackCount = row.feedbackCount;
         bucket.sessionsCompleted = row.sessionsCompleted;
+        bucket.revenue = row.revenue;
+        bucket.commission = row.commission;
+        bucket.mentorEarnings = row.mentorEarnings;
       }
     }
 
@@ -732,19 +741,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       mentorEarnings - approvedPayoutSum - pendingPayoutSum,
     );
 
+    // Real per-month commission from the server aggregate; the estimate
+    // fallback only applies if an older API response lacks the field.
     const monthlyCommission = buckets.map((b) => {
+      if (typeof b.commission === 'number') return Math.round(b.commission);
       if (b.sessionsCompleted > 0 && avgCommissionPerSession > 0) {
         return Math.round(b.sessionsCompleted * avgCommissionPerSession);
-      }
-      if (b.payoutAmount > 0 && mentorSharePercent > 0) {
-        return Math.round((b.payoutAmount * commissionPercent) / mentorSharePercent);
       }
       return 0;
     });
 
+    const monthlyRevenue = buckets.map((b) =>
+      typeof b.revenue === 'number' ? Math.round(b.revenue) : 0,
+    );
+
     const last3Commission = [2, 1, 0].map((offset) => {
       const idx = (curMonth - offset + 12) % 12;
-      return Math.max(1, monthlyCommission[idx] ?? 0);
+      return monthlyCommission[idx] ?? 0;
     });
 
     const sessionSparkSeries = Array.from({ length: 8 }, (_, idx) => {
@@ -819,6 +832,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       mentorPayoutCoverage,
       unwithdrawnMentorBalance,
       monthlyCommission,
+      monthlyRevenue,
       last3Commission,
       sessionSparkSeries,
       sessionStatusEqualiser,
@@ -2577,7 +2591,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <div className="flex flex-col">
                               <div className="flex items-center justify-between gap-3 border-b border-[var(--la-line)] px-5 py-3 max-sm:px-4">
                                 <span className="la-faint text-xs">
-                                  Implied {derived.commissionPercent}% revenue from mentor {derived.mentorSharePercent}% payout requests
+                                  Real mentor withdrawal requests (amounts are net payouts from mentor wallets)
                                 </span>
                                 <label className="relative w-[200px] max-sm:w-[150px]">
                                   <span className="sr-only">Filter mentor payouts</span>
@@ -2602,23 +2616,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                         Mentor
                                       </th>
                                       <th className="whitespace-nowrap border-b border-[var(--la-line)] px-3 py-2.5 text-right font-semibold">
-                                        Net ({derived.mentorSharePercent}%)
+                                        Withdrawn
                                       </th>
                                       <th className="whitespace-nowrap border-b border-[var(--la-line)] px-3 py-2.5 text-right font-semibold max-sm:hidden">
-                                        Implied gross
+                                        Status
                                       </th>
                                       <th className="whitespace-nowrap border-b border-[var(--la-line)] py-2.5 pl-3 pr-5 text-right font-semibold">
-                                        LYNQQ ({derived.commissionPercent}%)
+                                        Requested
                                       </th>
                                     </tr>
                                   </thead>
                                   <tbody>
                                     {filteredCommissionWithdrawals.map((w) => {
-                                      const impliedGross =
-                                        derived.mentorSharePercent > 0
-                                          ? (w.amount * 100) / derived.mentorSharePercent
-                                          : w.amount;
-                                      const impliedCommission = Math.max(0, impliedGross - w.amount);
                                       return (
                                         <tr
                                           key={w.id}
@@ -2643,11 +2652,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                           <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">
                                             {inr(w.amount)}
                                           </td>
-                                          <td className="la-muted whitespace-nowrap px-3 py-2.5 text-right max-sm:hidden">
-                                            {inr(impliedGross)}
+                                          <td className="la-muted whitespace-nowrap px-3 py-2.5 text-right font-semibold capitalize max-sm:hidden">
+                                            {w.status}
                                           </td>
-                                          <td className="whitespace-nowrap py-2.5 pl-3 pr-5 text-right font-bold text-[var(--la-up)]">
-                                            {inr(impliedCommission)}
+                                          <td className="la-muted whitespace-nowrap py-2.5 pl-3 pr-5 text-right text-xs">
+                                            {relTimeFromIso(w.createdAt)}
                                           </td>
                                         </tr>
                                       );
@@ -2660,7 +2669,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       No payout activity yet
                                     </b>
                                     <span className="text-xs">
-                                      Mentor withdrawals and their corresponding {derived.commissionPercent}% revenue attribution appear here.
+                                      Mentor withdrawal requests appear here once mentors withdraw their net earnings.
                                     </span>
                                   </div>
                                 )}
