@@ -135,9 +135,22 @@ export async function getOverview(year: number = new Date().getFullYear()) {
     Consultation.aggregate<{ _id: string; count: number }>([
       { $group: { _id: '$status', count: { $sum: 1 } } },
     ]),
-    Consultation.aggregate<{ _id: null; totalPaise: number }>([
+    Consultation.aggregate<{
+      _id: null;
+      totalPaise: number;
+      commissionPaise: number;
+      mentorEarningPaise: number;
+    }>([
       { $match: { status: 'completed' } },
-      { $group: { _id: null, totalPaise: { $sum: '$chargePaise' } } },
+      {
+        $group: {
+          _id: null,
+          totalPaise: { $sum: '$chargePaise' },
+          // Stored at settlement; sessions before commission existed sum 0.
+          commissionPaise: { $sum: '$commissionPaise' },
+          mentorEarningPaise: { $sum: '$mentorEarningPaise' },
+        },
+      },
     ]),
     WithdrawalRequest.aggregate<{
       _id: string;
@@ -191,6 +204,11 @@ export async function getOverview(year: number = new Date().getFullYear()) {
       cancelled: sessionsByStatus['cancelled'] ?? 0,
       declined: sessionsByStatus['declined'] ?? 0,
       revenue: Math.round(revenueRow[0]?.totalPaise ?? 0) / 100,
+      commission:
+        Math.round(revenueRow[0]?.commissionPaise ?? 0) / 100,
+      mentorEarnings:
+        Math.round(revenueRow[0]?.mentorEarningPaise ?? 0) / 100,
+      commissionPercent: 30,
     },
     withdrawals: {
       pending: withdrawalsByStatus['pending'] ?? { count: 0, amount: 0 },

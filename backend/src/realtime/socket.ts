@@ -592,11 +592,18 @@ export function attachSocketServer(server: HttpServer): Server {
 
   // Live metering hooks: push cost to the room and end the session for both
   // participants when the wallet can no longer cover the next minute.
-  onBillingUpdate(({ consultationId, billedMinutes, chargePaise, ratePaisePerMinute }) => {
+  onBillingUpdate(({ consultationId, billedMinutes, chargePaise, ratePaisePerMinute, mentorEarningPaise, commissionPaise }) => {
     broadcast(consultationId, 'billing-update', {
       billedMinutes,
       charge: Math.round(chargePaise) / 100,
       ratePerMinute: Math.round(ratePaisePerMinute) / 100,
+      // Final settlement only (undefined on live per-minute ticks).
+      ...(mentorEarningPaise !== undefined
+        ? { mentorEarning: Math.round(mentorEarningPaise) / 100 }
+        : {}),
+      ...(commissionPaise !== undefined
+        ? { commission: Math.round(commissionPaise) / 100 }
+        : {}),
     });
   });
   onBillingEnded((consultationId, reason) => {

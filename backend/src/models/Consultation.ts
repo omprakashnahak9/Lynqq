@@ -88,6 +88,10 @@ export interface IConsultation {
   billedMinutes: number;
   /** Total paise debited from the member for this session. */
   chargePaise: number;
+  /** Platform commission retained from the charge (30%), set at settlement. */
+  commissionPaise: number;
+  /** Net paise credited to the mentor wallet (charge − commission). */
+  mentorEarningPaise: number;
   /** When the member actually entered the live room; billing starts here. */
   memberJoinedAt: Date | null;
   status: ConsultationStatus;
@@ -223,6 +227,8 @@ const consultationSchema = new Schema<IConsultation>(
     pricePaise: { type: Number, min: 0, max: 10_000_000, default: 0 },
     billedMinutes: { type: Number, default: 0, min: 0 },
     chargePaise: { type: Number, default: 0, min: 0 },
+    commissionPaise: { type: Number, default: 0, min: 0 },
+    mentorEarningPaise: { type: Number, default: 0, min: 0 },
     memberJoinedAt: { type: Date, default: null },
     status: {
       type: String,

@@ -28,6 +28,12 @@ export interface PublicConsultation {
   billedMinutes: number;
   /** Amount actually debited for this session. */
   charge: number;
+  /** Platform commission (30% of charge) retained by LYNQQ, rupees. */
+  commission: number;
+  /** Net amount credited to the mentor (charge − commission), rupees. */
+  mentorEarning: number;
+  /** Commission percentage applied at settlement. */
+  commissionPercent: number;
   /** Backwards-compatible alias for `charge`. */
   price: number;
   currency: 'INR';
@@ -75,6 +81,17 @@ const DEFAULT_SLOT_MINUTES = 60;
 
 function toRupees(paise: number): number {
   return Math.round(paise) / 100;
+}
+
+/** LYNQQ retains 30% of every session charge; the mentor earns the rest. */
+export const PLATFORM_COMMISSION_PERCENT = 30;
+
+export function computeCommission(chargePaise: number): {
+  commissionPaise: number;
+  mentorEarningPaise: number;
+} {
+  const commissionPaise = Math.round((chargePaise * PLATFORM_COMMISSION_PERCENT) / 100);
+  return { commissionPaise, mentorEarningPaise: chargePaise - commissionPaise };
 }
 
 function joinWindow(doc: Pick<IConsultation, 'scheduledAt' | 'durationMinutes'>) {
@@ -164,6 +181,15 @@ async function toPublicConsultation(
     billedMinutes,
     charge: toRupees(chargePaise),
     price: toRupees(chargePaise),
+    // Legacy sessions settled before commission existed have no stored
+    // split — derive it the same way settlement now computes it.
+    commission: toRupees(
+      doc.commissionPaise || computeCommission(chargePaise).commissionPaise,
+    ),
+    mentorEarning: toRupees(
+      doc.mentorEarningPaise || computeCommission(chargePaise).mentorEarningPaise,
+    ),
+    commissionPercent: PLATFORM_COMMISSION_PERCENT,
     currency: 'INR',
     status: doc.status,
     member: participants.get(memberId) ?? fallbackParticipant(memberId),
@@ -697,6 +723,9 @@ export interface BillingSnapshot {
   billedMinutes: number;
   chargePaise: number;
   ratePaisePerMinute: number;
+  /** Final settlement only: net mentor earning after 30% commission. */
+  mentorEarningPaise?: number;
+  commissionPaise?: number;
 }
 
 type BillingUpdateListener = (snapshot: BillingSnapshot) => void;
@@ -1003,12 +1032,17 @@ async function finalizeBillingOnce(
   if (current.recording.status === 'recording') {
     current.recording.status = 'processing';
   }
+  const { commissionPaise, mentorEarningPaise } = computeCommission(current.chargePaise ?? 0);
+  current.commissionPaise = commissionPaise;
+  current.mentorEarningPaise = mentorEarningPaise;
   await Consultation.updateOne(
     { _id: current._id },
     {
       $set: {
         status: current.status,
         endedAt: current.endedAt,
+        commissionPaise,
+        mentorEarningPaise,
         'recording.status': current.recording.status,
         'summary.status': current.summary.status,
         'summary.error': current.summary.error,
@@ -1020,11 +1054,12 @@ async function finalizeBillingOnce(
   }
   notifyConsultationChanged(current, 'completed');
 
-  if ((current.chargePaise ?? 0) > 0) {
+  // Mentor is credited the NET earning (charge − 30% platform commission).
+  if (mentorEarningPaise > 0) {
     await creditWallet(
       String(current.mentorId),
-      current.chargePaise,
-      '1-on-1 session earning',
+      mentorEarningPaise,
+      `1-on-1 session earning (after ${PLATFORM_COMMISSION_PERCENT}% platform fee)`,
       {
         reference: `consultation:${consultationId}:earning`,
         type: 'earning',
@@ -1037,6 +1072,8 @@ async function finalizeBillingOnce(
     billedMinutes: current.billedMinutes,
     chargePaise: current.chargePaise,
     ratePaisePerMinute: current.ratePaisePerMinute,
+    mentorEarningPaise,
+    commissionPaise,
   });
   logger.info(
     {

@@ -176,10 +176,18 @@ export function MeetingRoom({
           elapsedSeconds % 60,
         ).padStart(2, '0')}`;
 
-  const [billing, setBilling] = useState({
+  const [billing, setBilling] = useState<{
+    billedMinutes: number;
+    charge: number;
+    ratePerMinute: number;
+    mentorEarning: number | null;
+    commission: number | null;
+  }>({
     billedMinutes: initialConsultation.billedMinutes,
     charge: initialConsultation.charge,
     ratePerMinute: initialConsultation.ratePerMinute,
+    mentorEarning: initialConsultation.mentorEarning ?? null,
+    commission: initialConsultation.commission ?? null,
   });
   const [endedReason, setEndedReason] = useState<string>('');
   const [demoClipStatus, setDemoClipStatus] = useState<string>(
@@ -586,8 +594,21 @@ export function MeetingRoom({
 
         socket.on(
           'billing-update',
-          (payload: { billedMinutes: number; charge: number; ratePerMinute: number }) => {
-            setBilling(payload);
+          (payload: {
+            billedMinutes: number;
+            charge: number;
+            ratePerMinute: number;
+            mentorEarning?: number;
+            commission?: number;
+          }) => {
+            setBilling((prev) => ({
+              billedMinutes: payload.billedMinutes,
+              charge: payload.charge,
+              ratePerMinute: payload.ratePerMinute,
+              // Live ticks carry no split; only the final settlement does.
+              mentorEarning: payload.mentorEarning ?? prev.mentorEarning,
+              commission: payload.commission ?? prev.commission,
+            }));
             // First billing tick means the member joined and billing started:
             // refresh the timer anchor from the server so elapsed time and
             // billed minutes stay perfectly in step on both screens.
@@ -730,6 +751,8 @@ export function MeetingRoom({
           billedMinutes: updated.billedMinutes,
           charge: updated.charge,
           ratePerMinute: updated.ratePerMinute,
+          mentorEarning: updated.mentorEarning ?? null,
+          commission: updated.commission ?? null,
         });
         onEnded?.(updated);
       })
@@ -752,6 +775,8 @@ export function MeetingRoom({
           billedMinutes: updated.billedMinutes,
           charge: updated.charge,
           ratePerMinute: updated.ratePerMinute,
+          mentorEarning: updated.mentorEarning ?? null,
+          commission: updated.commission ?? null,
         });
         if (updated.feedbackSubmitted) setFeedbackDone(true);
         setRecordingState(updated.recording.status);
@@ -785,6 +810,8 @@ export function MeetingRoom({
             billedMinutes: updated.billedMinutes,
             charge: updated.charge,
             ratePerMinute: updated.ratePerMinute,
+            mentorEarning: updated.mentorEarning ?? null,
+            commission: updated.commission ?? null,
           });
         })
         .catch(() => undefined);
@@ -985,11 +1012,15 @@ export function MeetingRoom({
                 <div className="relative text-center pb-4 border-b border-white/[0.08]">
                   <p className="text-xs font-medium text-white/55">Session earnings</p>
                   <p className="mt-1 font-display text-4xl font-bold tracking-[-0.03em] tabular-nums text-[#73EBFF]">
-                    Rs {billing.charge.toFixed(2)}
+                    Rs {(billing.mentorEarning ?? billing.charge * 0.7).toFixed(2)}
                   </p>
                   <p className="mt-1.5 text-xs text-white/55 tabular-nums">
-                    {billing.billedMinutes} min · Rs {billing.ratePerMinute}/min · Credited to
-                    wallet
+                    {billing.billedMinutes} min · Rs {billing.ratePerMinute}/min · after 30%
+                    platform fee
+                    {billing.commission != null
+                      ? ` (Rs ${billing.commission.toFixed(2)})`
+                      : ''}{' '}
+                    · Credited to wallet
                   </p>
                 </div>
 

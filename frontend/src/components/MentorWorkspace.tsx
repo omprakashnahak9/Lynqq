@@ -216,7 +216,8 @@ function consultationToRequest(consultation: Consultation): ClientRequest {
     scheduledAt: consultation.scheduledAt,
     ratePerMinute: consultation.ratePerMinute,
     billedMinutes: consultation.billedMinutes,
-    fee: consultation.charge,
+    // Mentor sees their net earning (after the 30% platform commission).
+    fee: consultation.mentorEarning ?? consultation.charge,
     status,
     canJoin: consultation.canJoin && consultation.status !== 'completed',
   };

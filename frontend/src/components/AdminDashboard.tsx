@@ -119,6 +119,11 @@ interface AdminOverview {
     cancelled: number;
     declined: number;
     revenue: number;
+    /** Total 30% platform commission retained across completed sessions, ₹. */
+    commission?: number;
+    /** Total net mentor earnings credited after commission, ₹. */
+    mentorEarnings?: number;
+    commissionPercent?: number;
   };
   withdrawals?: {
     pending: { count: number; amount: number };
@@ -1458,6 +1463,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     showArrow={false}
                                   />
                                   <span className="max-sm:hidden">of {withdrawals.length}</span>
+                                </p>
+                                <p className="la-faint text-[12px]">
+                                  Platform commission ({overview?.sessions?.commissionPercent ?? 30}%):{' '}
+                                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                    <Count
+                                      value={overview?.sessions?.commission ?? 0}
+                                      format={inrCompact}
+                                    />
+                                  </span>
                                 </p>
                               </div>
                               <div className="flex h-11 w-[84px] flex-none items-end justify-end max-sm:hidden" aria-hidden="true">

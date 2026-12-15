@@ -28,6 +28,12 @@ export interface Consultation {
   billedMinutes: number;
   /** Amount actually debited for this session. */
   charge: number;
+  /** Platform commission (30% of charge) retained by LYNQQ, rupees. */
+  commission?: number;
+  /** Net amount credited to the mentor (charge − commission), rupees. */
+  mentorEarning?: number;
+  /** Commission percentage applied at settlement. */
+  commissionPercent?: number;
   /** Backwards-compatible alias for `charge`. */
   price: number;
   currency: 'INR';
