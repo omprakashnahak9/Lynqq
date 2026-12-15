@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { getAccessToken, onSessionRefreshed, socketBaseUrl } from '../lib/api';
+import {
+  startIncomingCallVibration,
+  stopAllIncomingCallVibration,
+  stopIncomingCallVibration,
+} from '../lib/incomingCallAlert';
 
 interface InstantConnectNotification {
   requestId: string;
@@ -166,6 +171,8 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     socket.on('instant-connect-notification', (data: InstantConnectNotification) => {
       setNotifications((prev) => [...prev, data]);
+      // Ring like a phone call until accept/decline/expiry stops it.
+      startIncomingCallVibration(data.requestId);
 
       // Show browser notification if permitted
       if ('Notification' in window && Notification.permission === 'granted') {
@@ -181,12 +188,17 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
       // Instant requests resolved elsewhere (REST decline/cancel/expiry) must
       // also dismiss the mentor's pending card.
       if (data.type === 'declined' || data.type === 'cancelled') {
+        stopIncomingCallVibration(data.consultationId);
         setNotifications((prev) => prev.filter((n) => n.requestId !== data.consultationId));
+      }
+      if (data.type === 'accepted') {
+        stopIncomingCallVibration(data.consultationId);
       }
       consultationUpdateCallbackRef.current?.(data);
     });
 
     socket.on('instant-connect-expired', (data: { requestId: string }) => {
+      stopIncomingCallVibration(data.requestId);
       setNotifications((prev) => prev.filter((n) => n.requestId !== data.requestId));
     });
 
@@ -250,6 +262,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
 
     return () => {
       stopped = true;
+      stopAllIncomingCallVibration();
       window.clearInterval(retryTimer);
       unsubscribe();
       socketRef.current?.disconnect();
@@ -271,6 +284,7 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
       return;
     }
     socketRef.current.emit('instant-connect-accept', { requestId, userId });
+    stopIncomingCallVibration(requestId);
     setNotifications((prev) => prev.filter((n) => n.requestId !== requestId));
   };
 
@@ -279,10 +293,12 @@ export function usePresenceSocket(): UsePresenceSocketReturn {
       return;
     }
     socketRef.current.emit('instant-connect-decline', { requestId, userId });
+    stopIncomingCallVibration(requestId);
     setNotifications((prev) => prev.filter((n) => n.requestId !== requestId));
   };
 
   const clearNotification = (requestId: string) => {
+    stopIncomingCallVibration(requestId);
     setNotifications((prev) => prev.filter((n) => n.requestId !== requestId));
   };
 
