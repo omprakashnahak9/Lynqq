@@ -623,7 +623,9 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       setIsRefreshingFeed(true);
       setFeedError('');
       try {
-        const { items, nextCursor: cursor } = await fetchPosts({ author: 'me', limit: 20 });
+        // Community feed: mentors see everyone's posts (like members), not
+        // only their own — own-post actions are gated by expertId below.
+        const { items, nextCursor: cursor } = await fetchPosts({ limit: 20 });
         setPosts(items.map(toInsightPost));
         setPostAuthors(
           Object.fromEntries(
@@ -634,7 +636,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         setFeedStatus('ready');
       } catch (error: unknown) {
         setFeedStatus('error');
-        setFeedError(error instanceof Error ? error.message : 'Could not load your insights.');
+        setFeedError(error instanceof Error ? error.message : 'Could not load insights.');
       } finally {
         setIsRefreshingFeed(false);
       }
@@ -659,7 +661,6 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
     setFeedActionError('');
     try {
       const { items, nextCursor: cursor } = await fetchPosts({
-        author: 'me',
         limit: 20,
         before: nextCursor,
       });
@@ -2052,7 +2053,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 {feedStatus === 'error' && posts.length === 0 && (
                   <div className="rounded-3xl border border-rose-500/25 bg-rose-500/5 p-6 text-center space-y-3">
                     <p className="text-sm text-rose-600 dark:text-rose-300">
-                      {feedError || 'Could not load your insights right now.'}
+                      {feedError || 'Could not load insights right now.'}
                     </p>
                     <button
                       type="button"
@@ -2250,14 +2251,16 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => void handleDeletePost(post.id)}
-                            aria-label="Delete post"
-                            className="min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                          </button>
+                          {post.expertId === user?.id && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeletePost(post.id)}
+                              aria-label="Delete post"
+                              className="min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-rose-500/10 hover:text-rose-500 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => toggleBookmark(post.id)}
@@ -2371,11 +2374,11 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 {filteredPosts.length === 0 && feedStatus !== 'loading' && (
                   <div className="rounded-3xl border border-[#0A131A]/15 dark:border-slate-800 p-8 text-center space-y-3">
                     <p className="font-display text-sm font-semibold text-[#0A131A] dark:text-white">
-                      {posts.length === 0 ? 'You have not published anything yet' : 'No insights match your search'}
+                      {posts.length === 0 ? 'No posts in the community feed yet' : 'No insights match your search'}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {posts.length === 0
-                        ? 'Share a framework, teardown, or demo consultation to reach members on their feed.'
+                        ? 'Be the first to share a framework, teardown, or demo consultation with the community.'
                         : 'Try a different search term.'}
                     </p>
                     {posts.length === 0 && (
@@ -2384,7 +2387,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                         onClick={() => openComposer('post')}
                         className="min-h-[40px] px-5 rounded-full bg-lynqq-cta-gradient text-[#0A131A] text-xs font-semibold cursor-pointer"
                       >
-                        Create your first insight
+                        Create the first insight
                       </button>
                     )}
                   </div>
