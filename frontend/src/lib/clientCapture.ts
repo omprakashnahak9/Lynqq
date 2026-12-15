@@ -24,7 +24,11 @@ export interface ClientCaptureOptions {
 
 const LIVE_CHUNK_SECONDS = 2;
 const LIVE_SAMPLE_RATE = 16_000;
-const RECORDING_CHUNK_MS = 10_000;
+// 5s slices (~0.8 MB each at the balanced bitrate): smaller requests
+// survive slow phone uplinks / cold Render responses far better than
+// 10s ones — a single timed-out 10s chunk previously failed whole
+// recordings by leaving a gap in the staged file.
+const RECORDING_CHUNK_MS = 5_000;
 
 function pickMimeType(): string {
   // MP4 last-resort: Safari (iPhone/iPad) MediaRecorder has no WebM at all,

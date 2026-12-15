@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Consultation } from '../models/Consultation.js';
 import { env } from '../config/env.js';
@@ -339,7 +339,7 @@ export async function finalizeClientRecording(req: Request, res: Response): Prom
   const mimeType = ((body.mimeType ?? 'video/webm').split(';')[0] ?? 'video/webm')
     .trim()
     .toLowerCase();
-  const filePath = clientCapturePath(consultationId);
+  let filePath = clientCapturePath(consultationId);
 
   // Drain any parallel-upload parts into the staging file (in sequence
   // order) before the demo clip cut / Cloudinary upload reads it.
@@ -349,6 +349,23 @@ export async function finalizeClientRecording(req: Request, res: Response): Prom
   }).catch(() => undefined);
   nextChunkSeq.delete(consultationId);
   recordingAnnounced.delete(consultationId);
+
+  // iOS Safari records MP4, but staging always uses a .webm name — and the
+  // Cloudinary SDK derives the format from the file extension, so an MP4
+  // in a .webm file is rejected. Sniff the ftyp box and rename if needed.
+  try {
+    const handle = await open(filePath, 'r');
+    const head = Buffer.alloc(12);
+    await handle.read(head, 0, 12, 0);
+    await handle.close();
+    if (head.subarray(4, 8).toString('latin1') === 'ftyp') {
+      const mp4Path = filePath.replace(/\.webm$/, '.mp4');
+      await rename(filePath, mp4Path);
+      filePath = mp4Path;
+    }
+  } catch {
+    // Staging file missing/empty — existing paths below handle it.
+  }
 
   // FAST demo clip: cut from the staged local file BEFORE storeRecording
   // uploads (and deletes) it — stream-copy takes seconds, no download and

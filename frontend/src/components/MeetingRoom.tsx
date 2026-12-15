@@ -212,6 +212,10 @@ export function MeetingRoom({
   const chunkQueueRef = useRef<Array<{ seq: number; chunk: Blob }>>([]);
   const chunkActiveRef = useRef(0);
   const chunkPendingRef = useRef<Set<Promise<void>>>(new Set());
+  // Chunks that exhausted live retries are RETAINED and re-sent during the
+  // finalize drain — a missing sequence corrupts the recording, so gaps
+  // must be recovered, not just logged.
+  const chunkFailedRef = useRef<Array<{ seq: number; chunk: Blob }>>([]);
 
   const socketRef = useRef<Socket | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -240,7 +244,7 @@ export function MeetingRoom({
 
   const pumpChunkUploads = useCallback(() => {
     const consultationId = initialConsultation.id;
-    while (chunkActiveRef.current < 3 && chunkQueueRef.current.length > 0) {
+    while (chunkActiveRef.current < 2 && chunkQueueRef.current.length > 0) {
       const item = chunkQueueRef.current.shift()!;
       chunkActiveRef.current += 1;
       const task = (async () => {
@@ -270,7 +274,8 @@ export function MeetingRoom({
           }
         }
         if (lastError) {
-          console.warn(`Recording chunk ${item.seq} upload failed after retries`, lastError);
+          console.warn(`Recording chunk ${item.seq} upload failed after retries; will re-send at finalize`, lastError);
+          chunkFailedRef.current.push(item);
         }
       })().finally(() => {
         chunkActiveRef.current -= 1;
@@ -286,7 +291,33 @@ export function MeetingRoom({
       pumpChunkUploads();
       await Promise.allSettled([...chunkPendingRef.current]);
     }
-  }, [pumpChunkUploads]);
+    // Recovery pass: re-send any chunks that exhausted live retries,
+    // sequentially with generous timeouts, BEFORE finalize assembles the
+    // file. Chunks that still fail stay missing (server logs the gap).
+    const consultationId = initialConsultation.id;
+    const failed = chunkFailedRef.current.splice(0).sort((a, b) => a.seq - b.seq);
+    for (const item of failed) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const res = await captureFetch(apiUrl(`/consultations/${consultationId}/recording/chunk`), {
+            method: 'POST',
+            headers: {
+              'Content-Type': (item.chunk.type || 'video/webm').split(';')[0],
+              'x-chunk-seq': String(item.seq),
+            },
+            body: item.chunk,
+            signal: AbortSignal.timeout(120_000),
+          });
+          if (!res.ok) throw new Error(`chunk upload HTTP ${res.status}`);
+          break;
+        } catch {
+          if (attempt === 1) {
+            console.warn(`Recording chunk ${item.seq} could not be recovered at finalize`);
+          }
+        }
+      }
+    }
+  }, [initialConsultation.id, pumpChunkUploads]);
 
   const cleanup = useCallback(() => {
     // Stop client capture first and finalize the recording upload in the
