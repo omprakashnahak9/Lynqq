@@ -54,7 +54,10 @@ function isAllowedOrigin(origin: string): boolean {
 const corsOptions: CorsOptions = {
   credentials: true,
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+  // X-Chunk-Seq: recording chunk sequence header — without it here, the
+  // CORS preflight rejects every chunk upload ("Failed to fetch" on the
+  // client, all chunks, every retry).
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Chunk-Seq'],
   exposedHeaders: ['X-Request-Id', 'RateLimit', 'RateLimit-Policy'],
   maxAge: 600,
   origin(origin, callback) {
