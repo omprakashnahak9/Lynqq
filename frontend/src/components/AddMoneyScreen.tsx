@@ -73,6 +73,23 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
     setAmountInput((prev) => prev.slice(0, -1));
   };
 
+  // Physical-keyboard entry (PC): sanitize typed/pasted text with the same
+  // rules the on-screen keypad enforces (single dot, ≤6 whole digits,
+  // ≤2 decimal places, no leading-zero runs).
+  const handleAmountTextInput = (raw: string) => {
+    setError('');
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    if (!cleaned) {
+      setAmountInput('');
+      return;
+    }
+    const [wholePart = '', decimalsPart] = cleaned.split('.');
+    const whole = wholePart.replace(/^0+(?=\d)/, '').slice(0, 6) || '0';
+    const next =
+      decimalsPart !== undefined ? `${whole}.${decimalsPart.slice(0, 2)}` : whole;
+    setAmountInput(next);
+  };
+
   const handleAddMoney = async () => {
     if (processing) return;
     if (parsedAmount < 1) {
@@ -203,19 +220,24 @@ export const AddMoneyScreen: React.FC<AddMoneyScreenProps> = ({
             <p className="text-xs font-medium text-[#0A131A]/75 dark:text-white/80 mb-1.5">
               Amount
             </p>
-            <div
-              className="flex items-baseline gap-0.5 font-display text-[2.65rem] sm:text-[3rem] font-bold tracking-tight leading-none tabular-nums select-none"
-              aria-live="polite"
-            >
+            <div className="flex items-baseline gap-0.5 font-display text-[2.65rem] sm:text-[3rem] font-bold tracking-tight leading-none tabular-nums">
               <span className={amountInput ? 'text-[#0A131A] dark:text-white' : 'text-[#0A131A]/35 dark:text-white/35'}>
                 Rs
               </span>
-              <span className={amountInput ? 'text-[#0A131A] dark:text-white' : 'text-[#0A131A]/35 dark:text-white/35'}>
-                {amountInput || '0'}
-              </span>
-              <span
-                className="inline-block w-[2px] h-[0.82em] bg-[#0070FF] dark:bg-[#A6F750] self-center mx-[1px]"
-                aria-hidden="true"
+              {/* Real input so PC keyboards type directly; the on-screen
+                  keypad below writes to the same state. */}
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Amount in rupees"
+                value={amountInput}
+                placeholder="0"
+                disabled={processing}
+                onChange={(event) => handleAmountTextInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void handleAddMoney();
+                }}
+                className={`w-full min-w-0 bg-transparent outline-none caret-[#0070FF] dark:caret-[#A6F750] placeholder:text-[#0A131A]/35 dark:placeholder:text-white/35 disabled:opacity-60 ${amountInput ? 'text-[#0A131A] dark:text-white' : 'text-[#0A131A]/35 dark:text-white/35'}`}
               />
             </div>
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">

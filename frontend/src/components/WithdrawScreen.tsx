@@ -135,6 +135,23 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
     setAmountInput((prev) => prev.slice(0, -1));
   };
 
+  // Physical-keyboard entry (PC): sanitize typed/pasted text with the same
+  // rules the on-screen keypad enforces (single dot, ≤6 whole digits,
+  // ≤2 decimal places, no leading-zero runs).
+  const handleAmountTextInput = (raw: string) => {
+    setError('');
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    if (!cleaned) {
+      setAmountInput('');
+      return;
+    }
+    const [wholePart = '', decimalsPart] = cleaned.split('.');
+    const whole = wholePart.replace(/^0+(?=\d)/, '').slice(0, 6) || '0';
+    const next =
+      decimalsPart !== undefined ? `${whole}.${decimalsPart.slice(0, 2)}` : whole;
+    setAmountInput(next);
+  };
+
   const handleWithdrawMax = () => {
     setError('');
     if (availableBalance <= 0) {
@@ -219,6 +236,15 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
         }
         return;
       }
+      // Typing into the amount input is handled by its own onChange —
+      // don't also run the keypad path or characters would double.
+      const target = e.target as HTMLElement | null;
+      if (
+        target?.tagName === 'INPUT' &&
+        (e.key === 'Backspace' || e.key === 'Enter' || e.key === '.' || (e.key >= '0' && e.key <= '9'))
+      ) {
+        return;
+      }
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
         appendChar(e.key);
@@ -248,19 +274,7 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
 
   if (!isOpen) return null;
 
-  // Format displayed whole + trailing muted decimals matching the transfer mockup
-  const [rawWhole = '', rawDecimals] = amountInput.split('.');
-  const hasDot = amountInput.includes('.');
-  const displayWhole = rawWhole === '' ? (hasDot ? '0' : '') : Number(rawWhole).toLocaleString('en-US');
-  const enteredDecimals = rawDecimals ?? '';
-  const remainingMutedDecimals =
-    enteredDecimals.length === 0
-      ? hasDot
-        ? '00'
-        : '.00'
-      : enteredDecimals.length === 1
-        ? '0'
-        : '';
+
 
   const last4Match = activeMethod?.label.match(/(\d{4})/);
   const maskedAccount = last4Match ? `**** ${last4Match[1]}` : activeMethod?.eta || 'Payout account';
@@ -623,32 +637,24 @@ export const WithdrawScreen: React.FC<WithdrawScreenProps> = ({
               </button>
             </div>
 
-            <div
-              className="flex items-baseline gap-0.5 font-display text-[2.65rem] sm:text-[3rem] font-bold tracking-tight leading-none tabular-nums select-none"
-              aria-live="polite"
-            >
+            <div className="flex items-baseline gap-0.5 font-display text-[2.65rem] sm:text-[3rem] font-bold tracking-tight leading-none tabular-nums">
               <span className={`mr-1.5 ${amountInput ? 'text-[#0A131A] dark:text-white' : 'text-[#0A131A]/35 dark:text-white/35'}`}>
                 Rs
               </span>
-              {displayWhole ? (
-                <span className="text-[#0A131A] dark:text-white">{displayWhole}</span>
-              ) : (
-                <span className="text-[#0A131A]/35 dark:text-white/35">0</span>
-              )}
-              {hasDot && (
-                <span className="text-[#0A131A] dark:text-white">
-                  .{enteredDecimals}
-                </span>
-              )}
-              <span
-                className="inline-block w-[2px] h-[0.82em] bg-[#0070FF] dark:bg-[#A6F750] self-center mx-[1px]"
-                aria-hidden="true"
+              {/* Real input so PC keyboards type directly; the on-screen
+                  keypad below writes to the same state. */}
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Withdrawal amount in rupees"
+                value={amountInput}
+                placeholder="0"
+                onChange={(event) => handleAmountTextInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void handleSubmit();
+                }}
+                className={`w-full min-w-0 bg-transparent outline-none caret-[#0070FF] dark:caret-[#A6F750] placeholder:text-[#0A131A]/35 dark:placeholder:text-white/35 ${amountInput ? 'text-[#0A131A] dark:text-white' : 'text-[#0A131A]/35 dark:text-white/35'}`}
               />
-              {remainingMutedDecimals && (
-                <span className="text-[#0A131A]/35 dark:text-white/35">
-                  {remainingMutedDecimals}
-                </span>
-              )}
             </div>
 
             {(error || exceedsBalance) && (
