@@ -1,9 +1,10 @@
-export type PublicInfoPageId = 'about' | 'community' | 'contact' | 'terms' | 'privacy';
+export type PublicInfoPageId = 'about' | 'community' | 'contact' | 'docs' | 'terms' | 'privacy';
 
 export const PUBLIC_INFO_PATHS: Record<PublicInfoPageId, string> = {
   about: '/about',
   community: '/community',
   contact: '/contact',
+  docs: '/docs',
   terms: '/terms',
   privacy: '/privacy',
 };
@@ -12,6 +13,7 @@ export const PUBLIC_INFO_TITLES: Record<PublicInfoPageId, string> = {
   about: 'About — LYNQQ',
   community: 'Community — LYNQQ',
   contact: 'Contact — LYNQQ',
+  docs: 'Documentation — LYNQQ',
   terms: 'Terms & Conditions — LYNQQ',
   privacy: 'Privacy Policy — LYNQQ',
 };
@@ -25,6 +27,9 @@ export function resolvePublicInfoPageFromPath(pathname: string): PublicInfoPageI
       return 'community';
     case '/contact':
       return 'contact';
+    case '/docs':
+    case '/documentation':
+      return 'docs';
     case '/terms':
     case '/terms-and-conditions':
       return 'terms';

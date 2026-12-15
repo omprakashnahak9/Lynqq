@@ -1,11 +1,22 @@
 /// <reference lib="webworker" />
-import { precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision?: string | null }>;
 };
 
-// Precache the app shell (same behaviour as the previous generateSW setup).
+// Take over immediately on deploy instead of staying in "waiting" while an old
+// precached bundle keeps serving stale assets.
+self.addEventListener('install', () => {
+  void self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+// Remove outdated precaches and precache the current app shell.
+cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
 // Web Push: mentor/member notifications delivered by the OS even when the

@@ -13,4 +13,12 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       window.location.reload();
     }
   });
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => {
+      regs.forEach((reg) => {
+        void reg.update().catch(() => undefined);
+      });
+    })
+    .catch(() => undefined);
 }

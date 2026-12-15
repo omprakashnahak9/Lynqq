@@ -589,7 +589,7 @@ function AppShell() {
             <button
               type="button"
               onClick={handleAdminSignOut}
-              className="mt-6 min-h-11 rounded-full bg-lynqq-cta-gradient px-5 text-sm font-semibold text-[#0A131A]"
+              className="mt-6 min-h-11 cursor-pointer rounded-full bg-lynqq-cta-gradient px-5 text-sm font-semibold text-[#0A131A]"
             >
               Sign out and use another account
             </button>

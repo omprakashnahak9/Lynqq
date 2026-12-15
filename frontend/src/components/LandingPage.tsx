@@ -38,9 +38,8 @@ const SCREEN_VIDEO_BOX = {
 
 /** Recorded app walkthrough played inside the hand-held phone. */
 const SCREEN_VIDEO = {
-  webm: 'https://res.cloudinary.com/dmuk4wwep/video/upload/w_720,q_auto,vc_auto/Light_theme.webm',
-  mp4: 'https://res.cloudinary.com/dmuk4wwep/video/upload/w_720,q_auto,vc_auto/Light_theme.mp4',
-  poster: 'https://res.cloudinary.com/dmuk4wwep/video/upload/so_0,w_720/Light_theme.jpg',
+  mp4: 'https://res.cloudinary.com/tll7u8ie/video/upload/v1797325730/lynqq_landing_page_video.mp4',
+  poster: 'https://res.cloudinary.com/tll7u8ie/video/upload/so_0,w_720/v1797325730/lynqq_landing_page_video.jpg',
 };
 
 function clamp01(value: number): number {
@@ -338,7 +337,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <section
             ref={trackRef}
             aria-label="App showcase"
-            className="relative h-[360dvh] w-full rounded-b-[26px] sm:rounded-b-[36px] lg:rounded-b-[44px]"
+            className="relative z-10 mt-[min(0px,calc(144vw-94dvh))] h-[360dvh] w-full rounded-b-[26px] sm:mt-[min(0px,calc(100vw-94dvh))] sm:rounded-b-[36px] lg:mt-0 lg:rounded-b-[44px]"
           >
             {/* Scroll anchors for sections 2, 3, and 4 */}
             <div
@@ -1516,6 +1515,7 @@ const FOOTER_COLUMNS: Array<{
       {label: 'EXPERTS', href: '#section-2'},
       {label: '1-ON-1 SESSIONS', href: '#section-6'},
       {label: 'MENTORSHIP', href: '#section-7'},
+      {label: 'DOCS', href: PUBLIC_INFO_PATHS.docs, infoPage: 'docs'},
     ],
   },
   {
@@ -1640,6 +1640,13 @@ const LandingFooter: React.FC<{
 
           <div className="flex flex-wrap items-center gap-6 sm:gap-12 lg:gap-16">
             <a
+              href={PUBLIC_INFO_PATHS.docs}
+              onClick={(e) => handleInfoClick(e, 'docs')}
+              className="font-mono text-[11px] leading-none font-medium tracking-[0.08em] text-[#0A131A] uppercase transition-opacity hover:opacity-60 dark:text-white sm:text-[12px]"
+            >
+              DOCS
+            </a>
+            <a
               href={PUBLIC_INFO_PATHS.terms}
               onClick={(e) => handleInfoClick(e, 'terms')}
               className="font-mono text-[11px] leading-none font-medium tracking-[0.08em] text-[#0A131A] uppercase transition-opacity hover:opacity-60 dark:text-white sm:text-[12px]"
@@ -1676,7 +1683,7 @@ const PhoneInHand: React.FC<{className?: string}> = ({className}) => {
     <div
       className={
         className ??
-        'relative aspect-[1086/1448] w-[min(128vw,500px)] shrink-0 -translate-x-[7.8%] translate-y-[4.5%] drop-shadow-[0_28px_46px_rgba(12,35,88,0.24)] dark:drop-shadow-[0_32px_60px_rgba(0,0,0,0.65)] sm:w-[min(74vw,640px)] lg:h-[min(106dvh,940px)] lg:w-auto lg:translate-y-[5.5%]'
+        'relative aspect-[1086/1448] w-[min(124vw,81dvh,540px)] shrink-0 -translate-x-[7.8%] translate-y-[4%] drop-shadow-[0_28px_46px_rgba(12,35,88,0.24)] dark:drop-shadow-[0_32px_60px_rgba(0,0,0,0.65)] sm:w-[min(86vw,81dvh,740px)] lg:h-[min(108dvh,1200px)] lg:w-auto lg:translate-y-[4%]'
       }
     >
       {/* Video first (behind), photo second (in front): the opaque bezel and
@@ -1691,20 +1698,19 @@ const PhoneInHand: React.FC<{className?: string}> = ({className}) => {
         }}
       >
         <video
-          className="h-full w-full object-cover"
+          key={SCREEN_VIDEO.mp4}
+          className="h-full w-full origin-center scale-[1.01] object-cover"
+          src={SCREEN_VIDEO.mp4}
           poster={SCREEN_VIDEO.poster}
           autoPlay={!reduceMotion}
           muted
           loop
           playsInline
-          preload="metadata"
+          preload="auto"
           disablePictureInPicture
           aria-hidden="true"
           tabIndex={-1}
-        >
-          <source src={SCREEN_VIDEO.webm} type="video/webm" />
-          <source src={SCREEN_VIDEO.mp4} type="video/mp4" />
-        </video>
+        />
       </div>
 
       <img

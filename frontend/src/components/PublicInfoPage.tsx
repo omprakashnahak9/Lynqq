@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -18,6 +18,12 @@ import {
   SITE_SOCIALS,
   type PublicInfoPageId,
 } from '../data/siteInfo';
+import { DocsContent } from './DocsContent';
+import {
+  DocumentModuleSidebar,
+  type DocumentModuleGroup,
+  type SidebarQuickLink,
+} from './DocumentModuleSidebar';
 import { LynqqLogo } from './LynqqLogo';
 
 interface PublicInfoPageProps {
@@ -37,6 +43,14 @@ interface LegalClause {
   title: string;
   paragraphs: string[];
   bullets?: string[];
+}
+
+interface LegalModule {
+  id: string;
+  number: string;
+  title: string;
+  tag: string;
+  clauses: LegalClause[];
 }
 
 const TERMS_CLAUSES: LegalClause[] = [
@@ -281,6 +295,68 @@ const PRIVACY_CLAUSES: LegalClause[] = [
   },
 ];
 
+const TERMS_MODULES: LegalModule[] = [
+  {
+    id: 'terms-mod-core',
+    number: '1',
+    title: 'Platform & Accounts',
+    tag: 'Core',
+    clauses: TERMS_CLAUSES.slice(0, 4),
+  },
+  {
+    id: 'terms-mod-billing',
+    number: '2',
+    title: 'Sessions & Wallet',
+    tag: 'Billing',
+    clauses: TERMS_CLAUSES.slice(4, 7),
+  },
+  {
+    id: 'terms-mod-trust',
+    number: '3',
+    title: 'Recordings & Conduct',
+    tag: 'Trust',
+    clauses: TERMS_CLAUSES.slice(7, 10),
+  },
+  {
+    id: 'terms-mod-legal',
+    number: '4',
+    title: 'Liability & Governance',
+    tag: 'Legal',
+    clauses: TERMS_CLAUSES.slice(10, 12),
+  },
+];
+
+const PRIVACY_MODULES: LegalModule[] = [
+  {
+    id: 'privacy-mod-data',
+    number: '1',
+    title: 'Data Collection & Use',
+    tag: 'Data',
+    clauses: PRIVACY_CLAUSES.slice(0, 2),
+  },
+  {
+    id: 'privacy-mod-media',
+    number: '2',
+    title: 'Recordings, AI & Tools',
+    tag: 'Media',
+    clauses: PRIVACY_CLAUSES.slice(2, 5),
+  },
+  {
+    id: 'privacy-mod-safety',
+    number: '3',
+    title: 'Security & Retention',
+    tag: 'Safety',
+    clauses: PRIVACY_CLAUSES.slice(5, 7),
+  },
+  {
+    id: 'privacy-mod-rights',
+    number: '4',
+    title: 'Rights & Contact',
+    tag: 'Rights',
+    clauses: PRIVACY_CLAUSES.slice(7, 11),
+  },
+];
+
 const ABOUT_PILLARS = [
   {
     number: '01',
@@ -399,6 +475,7 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
   onPrimaryAction,
 }) => {
   const isDark = theme === 'dark';
+  const isDocumentPage = page === 'docs' || page === 'terms' || page === 'privacy';
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -446,9 +523,22 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
         </div>
       </header>
 
+      {/* Fixed Floating Back Button on Docs, Terms & Conditions, and Privacy Policy */}
+      {isDocumentPage && (
+        <button
+          type="button"
+          onClick={onBackToFooter}
+          aria-label="Go back"
+          className="fixed bottom-5 left-4 z-50 inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border border-[#0A131A]/12 bg-white/92 px-4 py-2.5 text-[13.5px] font-semibold tracking-[-0.01em] text-[#0A131A] shadow-[0_14px_34px_-10px_rgba(10,19,26,0.32)] backdrop-blur-md transition-all duration-200 hover:-translate-y-0.5 hover:border-[#0070FF]/45 hover:text-[#0070FF] hover:shadow-[0_18px_38px_-10px_rgba(0,112,255,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] active:translate-y-0 dark:border-white/15 dark:bg-[#0D1526]/92 dark:text-white dark:shadow-[0_16px_38px_-10px_rgba(0,0,0,0.82)] dark:hover:border-[#73EBFF]/55 dark:hover:text-[#73EBFF] sm:bottom-7 sm:left-7 lg:bottom-8 lg:left-10"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back</span>
+        </button>
+      )}
+
       {/* Main Rounded Stage — matches LandingPage's exact rounded canvas geometry */}
       <main className="relative flex w-full flex-1 flex-col px-2 pb-6 pt-[calc(env(safe-area-inset-top,0px)+58px)] sm:px-5 sm:pb-10 sm:pt-[76px] lg:px-9 lg:pb-12">
-        <div className="relative flex w-full flex-col overflow-hidden rounded-[26px] bg-white ring-1 ring-[#0070FF]/[0.06] transition-colors duration-200 dark:bg-[#07090E] dark:ring-white/[0.08] sm:rounded-[36px] lg:rounded-[44px]">
+        <div className="relative flex w-full flex-col overflow-x-clip rounded-[26px] bg-white ring-1 ring-[#0070FF]/[0.06] transition-colors duration-200 dark:bg-[#07090E] dark:ring-white/[0.08] sm:rounded-[36px] lg:rounded-[44px]">
           {/* Signature LYNQQ top atmospheric halo */}
           <div
             aria-hidden="true"
@@ -461,17 +551,19 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
           />
 
           <div className="relative z-10 mx-auto w-full max-w-[1160px] px-5 pb-16 pt-8 sm:px-10 sm:pb-24 sm:pt-12 lg:px-14 lg:pb-28 lg:pt-14">
-            {/* Back button redirecting straight to the landing page footer */}
-            <div className="flex items-center">
-              <button
-                type="button"
-                onClick={onBackToFooter}
-                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border border-[#0A131A]/10 bg-[#F7F9FD] px-4 py-2 text-[13.5px] font-semibold tracking-[-0.01em] text-[#0A131A]/80 transition-all hover:-translate-x-0.5 hover:border-[#0070FF]/35 hover:text-[#0070FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] dark:border-white/12 dark:bg-[#0D1526]/85 dark:text-white/85 dark:hover:border-[#60A5FA]/45 dark:hover:text-[#60A5FA]"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Back</span>
-              </button>
-            </div>
+            {/* Standard Back button for non-document info pages (document pages use the floating Back button) */}
+            {!isDocumentPage && (
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  onClick={onBackToFooter}
+                  className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border border-[#0A131A]/10 bg-[#F7F9FD] px-4 py-2 text-[13.5px] font-semibold tracking-[-0.01em] text-[#0A131A]/80 transition-all hover:-translate-x-0.5 hover:border-[#0070FF]/35 hover:text-[#0070FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF] dark:border-white/12 dark:bg-[#0D1526]/85 dark:text-white/85 dark:hover:border-[#60A5FA]/45 dark:hover:text-[#60A5FA]"
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  <span>Back</span>
+                </button>
+              </div>
+            )}
 
             {page === 'about' && (
               <AboutContent
@@ -488,12 +580,14 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
               />
             )}
             {page === 'contact' && <ContactContent isDark={isDark} />}
+            {page === 'docs' && <DocsContent onNavigatePage={onNavigatePage} />}
             {page === 'terms' && (
               <LegalDocumentContent
                 category="Legal"
+                moduleHeading="Terms Modules"
                 title="Terms & Conditions"
                 lead="Clear rules for booking pay-per-minute consultations, applying as a verified mentor, using the LYNQQ Wallet, and protecting session privacy."
-                clauses={TERMS_CLAUSES}
+                modules={TERMS_MODULES}
                 alternatePage="privacy"
                 alternateLabel="Read Privacy Policy"
                 onNavigatePage={onNavigatePage}
@@ -502,9 +596,10 @@ export const PublicInfoPage: React.FC<PublicInfoPageProps> = ({
             {page === 'privacy' && (
               <LegalDocumentContent
                 category="Privacy"
+                moduleHeading="Privacy Modules"
                 title="Privacy Policy"
                 lead="Exactly what information LYNQQ collects, how live session recordings and AI summaries are handled, and how you control your data."
-                clauses={PRIVACY_CLAUSES}
+                modules={PRIVACY_MODULES}
                 alternatePage="terms"
                 alternateLabel="Read Terms & Conditions"
                 onNavigatePage={onNavigatePage}
@@ -1159,23 +1254,143 @@ const ContactContent: React.FC<{ isDark: boolean }> = ({ isDark }) => {
 
 const LegalDocumentContent: React.FC<{
   category: string;
+  moduleHeading: string;
   title: string;
   lead: string;
-  clauses: LegalClause[];
+  modules: LegalModule[];
   alternatePage: PublicInfoPageId;
   alternateLabel: string;
   onNavigatePage: (page: PublicInfoPageId) => void;
-}> = ({ category, title, lead, clauses, alternatePage, alternateLabel, onNavigatePage }) => {
-  const handleJump = (e: React.MouseEvent<HTMLAnchorElement>, id: string) => {
+}> = ({
+  category,
+  moduleHeading,
+  title,
+  lead,
+  modules,
+  alternatePage,
+  alternateLabel,
+  onNavigatePage,
+}) => {
+  const scrollContainerRef = useRef<HTMLElement | null>(null);
+  const [expandedModuleId, setExpandedModuleId] = useState<string>(modules[0]?.id ?? '');
+  const [activeClauseId, setActiveClauseId] = useState<string>(modules[0]?.clauses[0]?.id ?? '');
+  const [scrollProgress, setScrollProgress] = useState<number>(0);
+  const [canScrollMore, setCanScrollMore] = useState<boolean>(true);
+
+  const sidebarModules = useMemo<DocumentModuleGroup[]>(
+    () =>
+      modules.map((mod) => ({
+        id: mod.id,
+        number: mod.number,
+        title: mod.title,
+        tag: mod.tag,
+        topics: mod.clauses.map((clause) => ({
+          id: clause.id,
+          title: clause.title,
+        })),
+      })),
+    [modules],
+  );
+
+  const flatClauses = useMemo(
+    () =>
+      modules.flatMap((mod) =>
+        mod.clauses.map((clause) => ({ clauseId: clause.id, moduleId: mod.id })),
+      ),
+    [modules],
+  );
+
+  const quickLinks = useMemo<SidebarQuickLink[]>(
+    () => [
+      { label: alternateLabel, page: alternatePage, emphasized: true },
+      { label: 'Read Documentation', page: 'docs' },
+      { label: 'Questions? Contact us', page: 'contact' },
+    ],
+    [alternateLabel, alternatePage],
+  );
+
+  useEffect(() => {
+    setExpandedModuleId(modules[0]?.id ?? '');
+    setActiveClauseId(modules[0]?.clauses[0]?.id ?? '');
+    setScrollProgress(0);
+    const container = scrollContainerRef.current;
+    if (container) {
+      container.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      setCanScrollMore(container.scrollHeight - container.clientHeight > 8);
+    }
+  }, [modules]);
+
+  const scrollToClause = (clauseId: string) => {
+    const target = document.getElementById(clauseId);
+    if (!target) return;
+
+    const container = scrollContainerRef.current;
+    const isSplitScrollable =
+      container && window.innerWidth >= 1024 && container.scrollHeight > container.clientHeight;
+
+    if (isSplitScrollable) {
+      const topDelta =
+        target.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      container.scrollTo({
+        top: Math.max(0, container.scrollTop + topDelta - 14),
+        behavior: 'smooth',
+      });
+      return;
+    }
+
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleSelectModule = (moduleId: string, firstTopicId: string) => {
+    if (expandedModuleId === moduleId) {
+      setExpandedModuleId('');
+      return;
+    }
+    setExpandedModuleId(moduleId);
+    if (firstTopicId) {
+      setActiveClauseId(firstTopicId);
+      scrollToClause(firstTopicId);
+    }
+  };
+
+  const handleSelectTopic = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    clauseId: string,
+    moduleId: string,
+  ) => {
     e.preventDefault();
-    const target = document.getElementById(id);
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setExpandedModuleId(moduleId);
+    setActiveClauseId(clauseId);
+    scrollToClause(clauseId);
+  };
+
+  const handleRightPaneScroll = () => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    setScrollProgress(maxScroll > 0 ? Math.min(1, container.scrollTop / maxScroll) : 0);
+    setCanScrollMore(maxScroll - container.scrollTop > 16);
+
+    const containerTop = container.getBoundingClientRect().top;
+    let current = flatClauses[0];
+    for (const item of flatClauses) {
+      const el = document.getElementById(item.clauseId);
+      if (!el) continue;
+      if (el.getBoundingClientRect().top - containerTop <= 96) {
+        current = item;
+      } else {
+        break;
+      }
+    }
+    if (current) {
+      setActiveClauseId(current.clauseId);
+      setExpandedModuleId((prev) => (prev === current.moduleId ? prev : current.moduleId));
     }
   };
 
   return (
-    <div className="mt-10 sm:mt-14">
+    <div className="mt-4 sm:mt-6">
       <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-[#0A131A]/55 dark:text-white/55">
         <span>{category}</span>
         <span aria-hidden="true">·</span>
@@ -1192,85 +1407,103 @@ const LegalDocumentContent: React.FC<{
         {lead}
       </p>
 
-      <div className="mt-12 grid grid-cols-1 gap-10 border-t border-[#0A131A]/[0.08] pt-10 dark:border-white/[0.08] lg:grid-cols-12 lg:gap-12">
-        {/* Sticky Table of Contents on desktop */}
-        <aside className="lg:col-span-4">
-          <div className="lg:sticky lg:top-28">
-            <h2 className="font-mono text-[11.5px] font-medium tracking-[0.09em] text-[#0A131A]/50 uppercase dark:text-white/50">
-              On this page
-            </h2>
-            <nav aria-label={`${title} sections`} className="mt-4 flex flex-col gap-2">
-              {clauses.map((clause) => (
-                <a
-                  key={clause.id}
-                  href={`#${clause.id}`}
-                  onClick={(e) => handleJump(e, clause.id)}
-                  className="group flex items-baseline gap-2.5 py-1 text-[13.5px] leading-[1.4] text-[#0A131A]/65 transition-colors hover:text-[#0070FF] dark:text-white/65 dark:hover:text-[#60A5FA]"
-                >
-                  <span className="font-mono text-[11px] text-[#0A131A]/40 tabular-nums transition-colors group-hover:text-[#0070FF] dark:text-white/40 dark:group-hover:text-[#60A5FA]">
-                    {clause.number}
-                  </span>
-                  <span>{clause.title}</span>
-                </a>
-              ))}
-            </nav>
+      <div className="mt-10 grid grid-cols-1 gap-8 border-t border-[#0A131A]/[0.08] pt-9 dark:border-white/[0.08] lg:grid-cols-12 lg:items-start lg:gap-10">
+        {/* Fixed Non-Scrolling Module Tree Card */}
+        <DocumentModuleSidebar
+          heading={moduleHeading}
+          modules={sidebarModules}
+          expandedModuleId={expandedModuleId}
+          activeTopicId={activeClauseId}
+          navLabel={`${title} modules`}
+          quickLinks={quickLinks}
+          onSelectModule={handleSelectModule}
+          onSelectTopic={handleSelectTopic}
+          onNavigatePage={onNavigatePage}
+        />
 
-            <div className="mt-8 border-t border-[#0A131A]/[0.08] pt-6 dark:border-white/[0.08]">
-              <div className="flex flex-col gap-3">
-                <button
-                  type="button"
-                  onClick={() => onNavigatePage(alternatePage)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 text-left text-[13.5px] font-semibold text-[#0070FF] transition-opacity hover:opacity-75 dark:text-[#60A5FA]"
-                >
-                  <span>{alternateLabel}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigatePage('contact')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 text-left text-[13.5px] font-medium text-[#0A131A]/65 transition-colors hover:text-[#0A131A] dark:text-white/65 dark:hover:text-white"
-                >
-                  <span>Questions? Contact us</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
+        {/* Independently Scrollable Right-Side Details Pane */}
+        <div className="relative min-w-0 lg:col-span-8 lg:h-[min(740px,calc(100dvh-200px))] lg:min-h-[580px]">
+          <div
+            aria-hidden="true"
+            className="hidden h-[2px] w-full overflow-hidden rounded-full bg-[#0A131A]/[0.06] dark:bg-white/[0.08] lg:block"
+          >
+            <div
+              className="h-full origin-left bg-[#0070FF] transition-transform duration-150 dark:bg-[#73EBFF]"
+              style={{ transform: `scaleX(${Math.max(0.06, scrollProgress)})` }}
+            />
           </div>
-        </aside>
 
-        {/* Clause Body */}
-        <article className="flex flex-col divide-y divide-[#0A131A]/[0.08] dark:divide-white/[0.08] lg:col-span-8">
-          {clauses.map((clause) => (
-            <section
-              key={clause.id}
-              id={clause.id}
-              className="scroll-mt-28 py-8 first:pt-0 last:pb-0"
-            >
-              <div className="flex items-baseline gap-3">
-                <span className="font-mono text-[12px] font-medium text-[#0070FF] tabular-nums dark:text-[#60A5FA]">
-                  {clause.number}
-                </span>
-                <h2 className="font-display text-[20px] leading-[1.25] font-semibold tracking-[-0.025em] text-[#0A131A] dark:text-white sm:text-[22px]">
-                  {clause.title}
-                </h2>
-              </div>
+          <article
+            ref={scrollContainerRef}
+            tabIndex={0}
+            aria-label={`${title} details`}
+            onScroll={handleRightPaneScroll}
+            className="space-y-10 outline-none lg:absolute lg:inset-x-0 lg:bottom-0 lg:top-4 lg:overflow-y-auto lg:overscroll-y-contain lg:pb-14 lg:pr-3"
+          >
+            {modules.map((mod) => (
+              <div key={mod.id} className="space-y-8">
+                <div className="flex flex-wrap items-center gap-2.5 border-b border-[#0A131A]/[0.09] pb-3 pt-1 dark:border-white/[0.1]">
+                  <span className="font-mono text-[12px] font-semibold text-[#0070FF] tabular-nums dark:text-[#73EBFF]">
+                    Module 0{mod.number}
+                  </span>
+                  <span aria-hidden="true" className="text-[#0A131A]/30 dark:text-white/30">
+                    ·
+                  </span>
+                  <h2 className="font-display text-[21px] leading-[1.15] font-semibold tracking-[-0.03em] text-[#0A131A] dark:text-white sm:text-[24px]">
+                    {mod.title}
+                  </h2>
+                  <span aria-hidden="true" className="text-[#0A131A]/30 dark:text-white/30">
+                    ·
+                  </span>
+                  <span className="font-mono text-[11.5px] font-medium text-[#0A131A]/50 dark:text-white/50">
+                    {mod.tag}
+                  </span>
+                </div>
 
-              <div className="mt-4 flex flex-col gap-3.5 text-[15px] leading-[1.7] text-[#0A131A]/72 dark:text-white/72">
-                {clause.paragraphs.map((paragraph, idx) => (
-                  <p key={idx}>{paragraph}</p>
-                ))}
-              </div>
+                <div className="flex flex-col divide-y divide-[#0A131A]/[0.08] dark:divide-white/[0.08]">
+                  {mod.clauses.map((clause) => (
+                    <section
+                      key={clause.id}
+                      id={clause.id}
+                      className="scroll-mt-24 py-7 first:pt-0 last:pb-2 lg:scroll-mt-4"
+                    >
+                      <div className="flex items-baseline gap-3">
+                        <span className="font-mono text-[12px] font-medium text-[#0070FF] tabular-nums dark:text-[#73EBFF]">
+                          {clause.number}
+                        </span>
+                        <h3 className="font-display text-[19px] leading-[1.25] font-semibold tracking-[-0.025em] text-[#0A131A] dark:text-white sm:text-[21px]">
+                          {clause.title}
+                        </h3>
+                      </div>
 
-              {clause.bullets && clause.bullets.length > 0 && (
-                <ul className="mt-4 flex flex-col gap-2.5 pl-5 text-[14.5px] leading-[1.65] text-[#0A131A]/70 list-disc marker:text-[#0070FF]/70 dark:text-white/70 dark:marker:text-[#60A5FA]/70">
-                  {clause.bullets.map((bullet, idx) => (
-                    <li key={idx}>{bullet}</li>
+                      <div className="mt-3.5 flex flex-col gap-3.5 text-[15px] leading-[1.7] text-[#0A131A]/72 dark:text-white/72">
+                        {clause.paragraphs.map((paragraph, idx) => (
+                          <p key={idx}>{paragraph}</p>
+                        ))}
+                      </div>
+
+                      {clause.bullets && clause.bullets.length > 0 && (
+                        <ul className="mt-4 flex flex-col gap-2.5 pl-5 text-[14.5px] leading-[1.65] text-[#0A131A]/70 list-disc marker:text-[#0070FF]/70 dark:text-white/70 dark:marker:text-[#73EBFF]/70">
+                          {clause.bullets.map((bullet, idx) => (
+                            <li key={idx}>{bullet}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
                   ))}
-                </ul>
-              )}
-            </section>
-          ))}
-        </article>
+                </div>
+              </div>
+            ))}
+          </article>
+
+          {/* Subtle bottom fade cue while more clauses remain below on desktop */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-x-0 bottom-0 hidden h-12 bg-gradient-to-t from-white via-white/80 to-transparent transition-opacity duration-200 dark:from-[#07090E] dark:via-[#07090E]/80 lg:block ${
+              canScrollMore ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </div>
       </div>
     </div>
   );
@@ -1341,6 +1574,18 @@ const InfoPageFooter: React.FC<{
                   >
                     MENTORSHIP
                   </button>
+                </li>
+                <li>
+                  <a
+                    href={PUBLIC_INFO_PATHS.docs}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onNavigatePage('docs');
+                    }}
+                    className={linkClass(activePage === 'docs')}
+                  >
+                    DOCS
+                  </a>
                 </li>
               </ul>
             </div>
@@ -1435,6 +1680,20 @@ const InfoPageFooter: React.FC<{
           </p>
 
           <div className="flex flex-wrap items-center gap-6 sm:gap-12 lg:gap-16">
+            <a
+              href={PUBLIC_INFO_PATHS.docs}
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigatePage('docs');
+              }}
+              className={`font-mono text-[11px] leading-none font-medium tracking-[0.08em] uppercase transition-opacity hover:opacity-60 sm:text-[12px] ${
+                activePage === 'docs'
+                  ? 'text-[#0070FF] dark:text-[#73EBFF]'
+                  : 'text-[#0A131A] dark:text-white'
+              }`}
+            >
+              DOCS
+            </a>
             <a
               href={PUBLIC_INFO_PATHS.terms}
               onClick={(e) => {

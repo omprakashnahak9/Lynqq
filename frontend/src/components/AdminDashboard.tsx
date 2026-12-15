@@ -18,6 +18,7 @@ import {
   Mail,
   MapPin,
   Moon,
+  Percent,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -35,6 +36,7 @@ import type { AuthUser } from '../lib/auth';
 import { useAuth } from '../auth/AuthContext';
 import type { WithdrawalRequestDto } from '../lib/wallet';
 import { usePresenceSocket } from '../hooks/usePresenceSocket';
+import { LynqqLogo } from './LynqqLogo';
 import {
   ADMIN_STYLE,
   AdminAvatar,
@@ -64,13 +66,22 @@ import {
 } from './admin/AdminPrimitives';
 import {
   ActivityHeatmap,
+  CommissionMonthlyChart,
   MonthlyActivityChart,
   PlatformDonut,
   type MonthlyBucket,
 } from './admin/AdminAnalyticsCharts';
 
-type AdminSection = 'overview' | 'applications' | 'withdrawals' | 'users' | 'feedback' | 'admins';
+type AdminSection =
+  | 'overview'
+  | 'applications'
+  | 'withdrawals'
+  | 'commission'
+  | 'users'
+  | 'feedback'
+  | 'admins';
 type OverviewScope = 'all' | 'mentors' | 'payouts';
+type CommissionLedgerTab = 'sessions' | 'payouts' | 'calculator';
 type ApplicationStatus = 'Pending Approval' | 'Approved' | 'Rejected';
 type StatusFilter = 'All' | ApplicationStatus;
 type WithdrawalFilter = 'all' | 'pending' | 'approved' | 'rejected';
@@ -192,6 +203,7 @@ const SECTION_TITLES: Record<AdminSection, string> = {
   overview: 'Dashboard',
   applications: 'Applications',
   withdrawals: 'Withdrawals',
+  commission: 'Revenue',
   users: 'Users',
   feedback: 'Feedback',
   admins: 'Admins',
@@ -208,20 +220,6 @@ function getAppPerMinuteRate(app: AdminApplication): number {
     return Math.round(app.perMinuteRatePaise / 100);
   }
   return Math.round((app.hourlyRate || 0) / 60);
-}
-
-function LynqqAdminMark({ className = '' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-      <circle cx="6.5" cy="6.5" r="2.2" fill="currentColor" />
-      <circle cx="6.5" cy="12" r="2.2" fill="currentColor" />
-      <circle cx="6.5" cy="17.5" r="2.2" fill="currentColor" />
-      <circle cx="12" cy="17.5" r="2.2" fill="currentColor" />
-      <circle cx="17.5" cy="17.5" r="2.2" fill="#73EBFF" />
-      <circle cx="17.5" cy="6.5" r="2.2" fill="#60A5FA" />
-      <circle cx="12" cy="12" r="2.2" fill="currentColor" opacity="0.55" />
-    </svg>
-  );
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -248,6 +246,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [userQuery, setUserQuery] = useState('');
   const [feedbackFilter, setFeedbackFilter] = useState<FeedbackFilter>('all');
   const [feedbackQuery, setFeedbackQuery] = useState('');
+  const [commissionChartMode, setCommissionChartMode] = useState<'commission' | 'sessions'>('commission');
+  const [commissionLedgerTab, setCommissionLedgerTab] = useState<CommissionLedgerTab>('sessions');
+  const [commissionQuery, setCommissionQuery] = useState('');
+  const [calcRatePerMin, setCalcRatePerMin] = useState<number>(50);
+  const [calcDurationMin, setCalcDurationMin] = useState<number>(30);
   const [usersPage, setUsersPage] = useState(1);
   const [applicationsPage, setApplicationsPage] = useState(1);
 
@@ -600,6 +603,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       payoutAmount: 0,
       payoutCount: 0,
       feedbackCount: 0,
+      sessionsCompleted: 0,
     }));
 
     const addMonth = (iso: string | undefined | null, fn: (b: MonthlyBucket) => void) => {
@@ -630,6 +634,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         bucket.payoutAmount = row.payoutAmount;
         bucket.payoutCount = row.payoutCount;
         bucket.feedbackCount = row.feedbackCount;
+        bucket.sessionsCompleted = row.sessionsCompleted;
       }
     }
 
@@ -697,6 +702,78 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ? Math.round(appItems.reduce((s, a) => s + getAppPerMinuteRate(a), 0) / appItems.length)
         : 0;
 
+    // 30% Platform Commission Analytics (derived from existing overview + withdrawals)
+    const commissionPercent = overview?.sessions?.commissionPercent ?? 30;
+    const mentorSharePercent = 100 - commissionPercent;
+    const grossRevenue = overview?.sessions?.revenue ?? 0;
+    const platformCommission = overview?.sessions?.commission ?? 0;
+    const mentorEarnings =
+      overview?.sessions?.mentorEarnings ?? Math.max(0, grossRevenue - platformCommission);
+    const completedSessions = overview?.sessions?.completed ?? 0;
+    const totalSessions = overview?.sessions?.total ?? 0;
+    const inProgressSessions = overview?.sessions?.inProgress ?? 0;
+    const acceptedSessions = overview?.sessions?.accepted ?? 0;
+    const pendingSessions = overview?.sessions?.pending ?? 0;
+    const cancelledSessions = overview?.sessions?.cancelled ?? 0;
+    const declinedSessions = overview?.sessions?.declined ?? 0;
+
+    const avgCommissionPerSession =
+      completedSessions > 0 ? platformCommission / completedSessions : 0;
+    const avgGrossPerSession =
+      completedSessions > 0 ? grossRevenue / completedSessions : 0;
+    const effectiveCommissionRate =
+      grossRevenue > 0 ? (platformCommission / grossRevenue) * 100 : commissionPercent;
+    const sessionCompletionRate =
+      totalSessions > 0 ? completedSessions / totalSessions : 0;
+    const mentorPayoutCoverage =
+      mentorEarnings > 0 ? Math.min(1, approvedPayoutSum / mentorEarnings) : 0;
+    const unwithdrawnMentorBalance = Math.max(
+      0,
+      mentorEarnings - approvedPayoutSum - pendingPayoutSum,
+    );
+
+    const monthlyCommission = buckets.map((b) => {
+      if (b.sessionsCompleted > 0 && avgCommissionPerSession > 0) {
+        return Math.round(b.sessionsCompleted * avgCommissionPerSession);
+      }
+      if (b.payoutAmount > 0 && mentorSharePercent > 0) {
+        return Math.round((b.payoutAmount * commissionPercent) / mentorSharePercent);
+      }
+      return 0;
+    });
+
+    const last3Commission = [2, 1, 0].map((offset) => {
+      const idx = (curMonth - offset + 12) % 12;
+      return Math.max(1, monthlyCommission[idx] ?? 0);
+    });
+
+    const sessionSparkSeries = Array.from({ length: 8 }, (_, idx) => {
+      const mIdx = (curMonth - 7 + idx + 12) % 12;
+      return buckets[mIdx]?.sessionsCompleted ?? 0;
+    });
+
+    const statusCounts = [
+      completedSessions,
+      inProgressSessions,
+      acceptedSessions,
+      pendingSessions,
+      cancelledSessions,
+      declinedSessions,
+    ];
+    const maxStatusCount = Math.max(1, ...statusCounts);
+    const sessionStatusEqualiser = [
+      completedSessions / maxStatusCount,
+      0.24,
+      inProgressSessions / maxStatusCount,
+      0.34,
+      acceptedSessions / maxStatusCount,
+      0.42,
+      pendingSessions / maxStatusCount,
+      cancelledSessions / maxStatusCount,
+      declinedSessions / maxStatusCount,
+      sessionCompletionRate || 0.3,
+    ];
+
     return {
       totalUsers,
       pendingApps,
@@ -723,6 +800,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       sparkSeries,
       equaliserSeries,
       avgRate,
+      commissionPercent,
+      mentorSharePercent,
+      grossRevenue,
+      platformCommission,
+      mentorEarnings,
+      completedSessions,
+      totalSessions,
+      inProgressSessions,
+      acceptedSessions,
+      pendingSessions,
+      cancelledSessions,
+      declinedSessions,
+      avgCommissionPerSession,
+      avgGrossPerSession,
+      effectiveCommissionRate,
+      sessionCompletionRate,
+      mentorPayoutCoverage,
+      unwithdrawnMentorBalance,
+      monthlyCommission,
+      last3Commission,
+      sessionSparkSeries,
+      sessionStatusEqualiser,
     };
   }, [overview, users, applications, withdrawals, feedback, scope, chartYear]);
 
@@ -794,6 +893,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       ['Pending Withdrawals Count', derived.pendingWithdrawals.length],
       ['Pending Payout Total (INR)', derived.pendingPayoutSum],
       ['Approved Payout Total (INR)', derived.approvedPayoutSum],
+      ['Gross Session Billing (INR)', derived.grossRevenue],
+      [`Platform Revenue (${derived.commissionPercent}%) (INR)`, derived.platformCommission],
+      [`Mentor Net Share (${derived.mentorSharePercent}%) (INR)`, derived.mentorEarnings],
+      ['Completed Billable Sessions', derived.completedSessions],
       ['Session Feedback Count', feedback.length],
       ['Average Rating', derived.avgRating.toFixed(2)],
     ];
@@ -874,10 +977,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const selectedFeedback =
     feedback.find((f) => f.id === selectedFeedbackId) ?? null;
 
+  const filteredCommissionWithdrawals = useMemo(() => {
+    const q = commissionQuery.trim().toLowerCase();
+    return withdrawals.filter((w) => {
+      if (w.status === 'rejected') return false;
+      if (!q) return true;
+      return `${w.mentor?.name ?? ''} ${w.mentor?.email ?? ''} ${w.methodLabel} ${w.status}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [withdrawals, commissionQuery]);
+
   const topTabs = [
     { id: 'overview' as const, label: 'Dashboard' },
     { id: 'applications' as const, label: 'Applications', count: derived.pendingApps },
     { id: 'withdrawals' as const, label: 'Withdrawals', count: derived.pendingWithdrawals.length },
+    { id: 'commission' as const, label: 'Revenue' },
     { id: 'users' as const, label: 'Users' },
     { id: 'feedback' as const, label: 'Feedback', count: derived.unreviewedFeedback.length },
     { id: 'admins' as const, label: 'Admins', count: admins.length || undefined },
@@ -1049,6 +1164,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => navigateTo('commission')}
+                aria-current={section === 'commission' ? 'page' : undefined}
+                aria-label="Revenue"
+                className="la-dock-btn lg:hidden"
+              >
+                <Percent size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
                 onClick={() => navigateTo('users')}
                 aria-current={section === 'users' ? 'page' : undefined}
                 aria-label="Users"
@@ -1205,19 +1329,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={() => navigateTo('overview')}
-              className="inline-flex min-w-0 items-center gap-2.5 rounded-[14px] text-left"
+              className="inline-flex min-w-0 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070FF]"
               aria-label="LYNQQ Admin dashboard"
             >
-              <span className="grid h-10 w-10 flex-none place-items-center rounded-[13px] bg-[var(--la-pill)] text-[var(--la-on-pill)] shadow-[0_8px_20px_-10px_rgba(0,112,255,.55)]">
-                <LynqqAdminMark className="h-5 w-5" />
-              </span>
-              <span className="grid min-w-0 leading-[1.2]">
-                <b className="font-display truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">
-                  LYNQQ Admin
-                </b>
-                <small className="la-muted whitespace-nowrap text-xs max-xl:hidden">
-                  Mentorship operations &amp; payouts
-                </small>
+              <LynqqLogo className="h-5 w-auto text-[var(--la-text)] sm:h-6" decorative />
+              <span className="rounded-full border border-[#0A131A]/20 bg-lynqq-cta-gradient px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#0A131A] [.la[data-theme=dark]_&]:border-transparent">
+                Admin
               </span>
             </button>
 
@@ -1464,15 +1581,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   />
                                   <span className="max-sm:hidden">of {withdrawals.length}</span>
                                 </p>
-                                <p className="la-faint text-[12px]">
-                                  Platform commission ({overview?.sessions?.commissionPercent ?? 30}%):{' '}
-                                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                <button
+                                  type="button"
+                                  onClick={() => navigateTo('commission')}
+                                  className="la-faint inline-flex items-center gap-1 text-left text-[12px] transition-colors hover:text-[var(--la-text)]"
+                                >
+                                  <span>Platform revenue ({derived.commissionPercent}%):</span>
+                                  <span className="font-semibold text-[var(--la-up)] underline decoration-current/40 underline-offset-2">
                                     <Count
-                                      value={overview?.sessions?.commission ?? 0}
+                                      value={derived.platformCommission}
                                       format={inrCompact}
                                     />
                                   </span>
-                                </p>
+                                </button>
                               </div>
                               <div className="flex h-11 w-[84px] flex-none items-end justify-end max-sm:hidden" aria-hidden="true">
                                 <SparkLine points={derived.sparkSeries} delay={0.35} />
@@ -1994,6 +2115,645 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         )}
                       </div>
                     </Land>
+                  </div>
+                )}
+
+                {/* ════════════════════════════════════════════════════════
+                   VIEW 3B: COMMISSION (30% Platform Share & Revenue Analytics)
+                   ════════════════════════════════════════════════════════ */}
+                {section === 'commission' && (
+                  <div className="flex flex-col gap-4">
+                    {/* Toolbar Row */}
+                    <motion.div
+                      className="flex flex-wrap items-center justify-between gap-2.5"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.55, delay: 0.08 }}
+                    >
+                      <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                        <span className="font-semibold text-[var(--la-text)]">
+                          {derived.commissionPercent}% platform revenue share
+                        </span>
+                        <span className="la-faint" aria-hidden="true">·</span>
+                        <span className="la-muted">
+                          {derived.mentorSharePercent}% mentor net share on every completed consultation
+                        </span>
+                      </div>
+
+                      <div className="flex gap-2 max-sm:w-full">
+                        <button
+                          type="button"
+                          className="la-btn max-sm:flex-1"
+                          onClick={() => navigateTo('withdrawals')}
+                        >
+                          <Wallet size={15} aria-hidden="true" />
+                          Withdrawals
+                        </button>
+                        <button
+                          type="button"
+                          className="la-btn la-btn-ink max-sm:flex-1"
+                          onClick={handleExportCsv}
+                        >
+                          <motion.span
+                            key={String(exported)}
+                            initial={{ scale: 0.72 }}
+                            animate={{ scale: 1 }}
+                            transition={{ duration: 0.45, ease: BACK }}
+                            className="inline-flex"
+                          >
+                            {exported ? <Check size={15} aria-hidden="true" /> : <Download size={15} aria-hidden="true" />}
+                          </motion.span>
+                          Export
+                        </button>
+                      </div>
+                    </motion.div>
+
+                    {/* 12-Col Commission Analytics Bento Grid */}
+                    <div className="@container">
+                      <div className="grid grid-cols-12 gap-4 max-sm:gap-3">
+                        {/* 4 Bento Commission KPI Tiles */}
+                        <section
+                          aria-label="Revenue key figures"
+                          className="col-span-12 grid grid-cols-2 gap-4 max-sm:gap-2.5 @[760px]:grid-cols-4"
+                        >
+                          {/* Tile 1 — Hero Cobalt: 30% Platform Revenue */}
+                          <motion.article
+                            className="la-tile la-tile-hero grid min-w-0 gap-3 px-5 pb-4 pt-[18px] max-sm:gap-2 max-sm:p-3.5"
+                            initial={{ opacity: 0, y: 14 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.55, ease: BACK, delay: 0.12 }}
+                            whileHover={{ y: -3, transition: { duration: 0.4, ease: BACK } }}
+                          >
+                            <h2 className="la-muted flex items-center gap-1.5 text-[12.5px] font-semibold">
+                              Platform revenue ({derived.commissionPercent}%)
+                              <InfoDot text="Total 30% platform revenue retained across all completed 1-on-1 consultations." />
+                            </h2>
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="grid min-w-0 gap-2">
+                                <p
+                                  className="font-display whitespace-nowrap text-[26px] font-bold leading-[1.1] tracking-[-0.025em] max-sm:text-[21px]"
+                                  title={inr(derived.platformCommission)}
+                                >
+                                  <Count value={derived.platformCommission} format={inrCompact} />
+                                </p>
+                                <p className="la-faint flex flex-wrap items-center gap-1.5 text-[12px]">
+                                  <DeltaBadge
+                                    label={`${derived.effectiveCommissionRate.toFixed(1)}% effective`}
+                                    tone="up"
+                                    showArrow={false}
+                                  />
+                                </p>
+                              </div>
+                              <div className="flex h-11 w-[72px] flex-none items-end justify-end max-sm:hidden" aria-hidden="true">
+                                <MiniBars values={derived.last3Commission} delay={0.3} />
+                              </div>
+                            </div>
+                            <p className="la-muted border-t border-dashed border-[var(--la-line-2)] pt-2.5 text-[12px]">
+                              Exact retained: <b className="font-semibold text-[var(--la-text)]">{inr(derived.platformCommission)}</b>
+                            </p>
+                          </motion.article>
+
+                          {/* Tile 2 — Crisp White/Glass: Gross Session Revenue */}
+                          <motion.article
+                            className="la-tile la-tile-2 grid min-w-0 gap-3 px-5 pb-4 pt-[18px] max-sm:gap-2 max-sm:p-3.5"
+                            initial={{ opacity: 0, y: 14 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.55, ease: BACK, delay: 0.19 }}
+                            whileHover={{ y: -3, transition: { duration: 0.4, ease: BACK } }}
+                          >
+                            <h2 className="la-muted flex items-center gap-1.5 text-[12.5px] font-semibold">
+                              Gross session billing
+                              <InfoDot text="Total consultation charges billed before the 30% platform / 70% mentor split." />
+                            </h2>
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="grid min-w-0 gap-2">
+                                <p
+                                  className="font-display whitespace-nowrap text-[26px] font-bold leading-[1.1] tracking-[-0.025em] max-sm:text-[21px]"
+                                  title={inr(derived.grossRevenue)}
+                                >
+                                  <Count value={derived.grossRevenue} format={inrCompact} />
+                                </p>
+                                <p className="la-faint flex flex-wrap items-center gap-1.5 text-[12px]">
+                                  <DeltaBadge
+                                    label={`${num(derived.completedSessions)} completed`}
+                                    tone="up"
+                                    showArrow={false}
+                                  />
+                                </p>
+                              </div>
+                              <div className="flex h-11 w-[84px] flex-none items-end justify-end max-sm:hidden" aria-hidden="true">
+                                <SparkLine points={derived.sessionSparkSeries} delay={0.35} />
+                              </div>
+                            </div>
+                            <p className="la-muted border-t border-dashed border-[var(--la-line-2)] pt-2.5 text-[12px]">
+                              Avg gross / session: <b className="font-semibold text-[var(--la-text)]">{inr(derived.avgGrossPerSession)}</b>
+                            </p>
+                          </motion.article>
+
+                          {/* Tile 3 — Mist Ice: Mentor Net Share (70%) */}
+                          <motion.article
+                            className="la-tile la-tile-3 grid min-w-0 gap-3 px-5 pb-4 pt-[18px] max-sm:gap-2 max-sm:p-3.5"
+                            initial={{ opacity: 0, y: 14 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.55, ease: BACK, delay: 0.26 }}
+                            whileHover={{ y: -3, transition: { duration: 0.4, ease: BACK } }}
+                          >
+                            <h2 className="la-muted flex items-center gap-1.5 text-[12.5px] font-semibold">
+                              Mentor net share ({derived.mentorSharePercent}%)
+                              <InfoDot text="Net earnings credited to mentor wallets after deducting the 30% platform revenue share." />
+                            </h2>
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="grid min-w-0 gap-2">
+                                <p
+                                  className="font-display whitespace-nowrap text-[26px] font-bold leading-[1.1] tracking-[-0.025em] max-sm:text-[21px]"
+                                  title={inr(derived.mentorEarnings)}
+                                >
+                                  <Count value={derived.mentorEarnings} format={inrCompact} />
+                                </p>
+                                <p className="la-faint flex flex-wrap items-center gap-1.5 text-[12px]">
+                                  <DeltaBadge
+                                    label={`${inrCompact(derived.approvedPayoutSum)} paid out`}
+                                    tone="up"
+                                    showArrow={false}
+                                  />
+                                </p>
+                              </div>
+                              <div className="flex h-11 w-[52px] flex-none items-end justify-end max-sm:hidden" aria-hidden="true">
+                                <MiniRing share={derived.mentorPayoutCoverage} delay={0.35} />
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => navigateTo('withdrawals')}
+                              className="la-muted inline-flex w-full items-center gap-1.5 border-t border-dashed border-[var(--la-line-2)] pt-2.5 text-left text-[12.5px] font-semibold underline decoration-[var(--la-line-2)] underline-offset-[3px] hover:decoration-current max-sm:text-xs"
+                            >
+                              Review mentor payouts
+                            </button>
+                          </motion.article>
+
+                          {/* Tile 4 — Cool Slate-Sky: Avg Commission / Session */}
+                          <motion.article
+                            className="la-tile la-tile-4 grid min-w-0 gap-3 px-5 pb-4 pt-[18px] max-sm:gap-2 max-sm:p-3.5"
+                            initial={{ opacity: 0, y: 14 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.55, ease: BACK, delay: 0.33 }}
+                            whileHover={{ y: -3, transition: { duration: 0.4, ease: BACK } }}
+                          >
+                            <h2 className="la-muted flex items-center gap-1.5 text-[12.5px] font-semibold">
+                              Avg revenue / session
+                              <InfoDot text="Average 30% platform revenue earned per completed consultation." />
+                            </h2>
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="grid min-w-0 gap-2">
+                                <p className="font-display whitespace-nowrap text-[26px] font-bold leading-[1.1] tracking-[-0.025em] max-sm:text-[21px]">
+                                  <Count value={derived.avgCommissionPerSession} format={inr} />
+                                </p>
+                                <p className="la-faint flex flex-wrap items-center gap-1.5 text-[12px]">
+                                  <DeltaBadge
+                                    label={`${derived.inProgressSessions} live · ${derived.acceptedSessions} booked`}
+                                    tone={derived.inProgressSessions > 0 ? 'up' : 'warn'}
+                                    showArrow={false}
+                                  />
+                                </p>
+                              </div>
+                              <div className="flex h-11 w-[74px] flex-none items-end justify-end max-sm:hidden" aria-hidden="true">
+                                <Equaliser values={derived.sessionStatusEqualiser} delay={0.35} />
+                              </div>
+                            </div>
+                            <p className="la-muted border-t border-dashed border-[var(--la-line-2)] pt-2.5 text-[12px]">
+                              Completion rate:{' '}
+                              <b className="font-semibold text-[var(--la-text)]">
+                                {Math.round(derived.sessionCompletionRate * 100)}%
+                              </b>{' '}
+                              ({derived.completedSessions}/{derived.totalSessions})
+                            </p>
+                          </motion.article>
+                        </section>
+
+                        {/* Left 4-Col Ocean Card: Effective Take-Rate Gauge & Waterfall Split */}
+                        <Land
+                          i={1}
+                          className="la-ocean col-span-12 flex flex-col p-5 max-sm:p-4 @[700px]:grid @[700px]:grid-cols-2 @[700px]:items-center @[700px]:gap-x-6 @[1100px]:col-span-4 @[1100px]:flex"
+                          label="Revenue capture rate"
+                        >
+                          <header className="mb-3.5 flex min-h-8 items-center @[700px]:col-span-2">
+                            <h2 className="font-display flex items-center gap-1.5 text-[15px] font-bold">
+                              Revenue capture
+                              <InfoDot text="Share of gross completed session billing retained as LYNQQ platform revenue (target: 30%)." />
+                            </h2>
+                          </header>
+                          <HealthGauge
+                            score={Math.round(derived.effectiveCommissionRate)}
+                            badgeText={`${derived.commissionPercent}% target`}
+                            badgeTone={
+                              derived.grossRevenue === 0 || derived.effectiveCommissionRate >= derived.commissionPercent - 1
+                                ? 'up'
+                                : 'warn'
+                            }
+                            subtitle="percent of gross billing"
+                          />
+                          <div className="mt-4 flex flex-col gap-3 @[1100px]:w-full">
+                            {/* Proportional 30 / 70 split bar */}
+                            <div className="grid gap-1.5">
+                              <div className="flex items-center justify-between text-xs font-semibold">
+                                <span>LYNQQ ({derived.commissionPercent}%)</span>
+                                <span>Mentors ({derived.mentorSharePercent}%)</span>
+                              </div>
+                              <div
+                                className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--la-well)]"
+                                role="img"
+                                aria-label={`${derived.commissionPercent}% platform revenue and ${derived.mentorSharePercent}% mentor share`}
+                              >
+                                <div
+                                  className="h-full rounded-l-full bg-[var(--la-primary)] transition-all duration-500"
+                                  style={{
+                                    width: `${Math.max(4, Math.min(96, derived.grossRevenue > 0 ? derived.effectiveCommissionRate : derived.commissionPercent))}%`,
+                                  }}
+                                />
+                                <div className="h-full flex-1 bg-[var(--la-c2)] opacity-55" />
+                              </div>
+                            </div>
+
+                            <dl className="m-0 grid gap-2 border-t border-dashed border-[var(--la-line-2)] pt-3 text-xs">
+                              <div className="flex items-center justify-between gap-3">
+                                <dt className="la-muted">Gross billed</dt>
+                                <dd className="m-0 font-semibold">{inr(derived.grossRevenue)}</dd>
+                              </div>
+                              <div className="flex items-center justify-between gap-3">
+                                <dt className="la-muted">Platform revenue ({derived.commissionPercent}%)</dt>
+                                <dd className="m-0 font-bold text-[var(--la-up)]">{inr(derived.platformCommission)}</dd>
+                              </div>
+                              <div className="flex items-center justify-between gap-3">
+                                <dt className="la-muted">Mentor share ({derived.mentorSharePercent}%)</dt>
+                                <dd className="m-0 font-semibold">{inr(derived.mentorEarnings)}</dd>
+                              </div>
+                              <div className="flex items-center justify-between gap-3">
+                                <dt className="la-muted">Unwithdrawn mentor wallets</dt>
+                                <dd className="m-0 font-semibold">{inr(derived.unwithdrawnMentorBalance)}</dd>
+                              </div>
+                            </dl>
+                          </div>
+                        </Land>
+
+                        {/* Right 8-Col Monthly Commission & Billable Sessions Bar Chart */}
+                        <Land
+                          i={2}
+                          className="la-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-8"
+                          label="Monthly revenue trend"
+                        >
+                          <CommissionMonthlyChart
+                            year={chartYear}
+                            onYearChange={setChartYear}
+                            years={[currentYear - 1, currentYear]}
+                            buckets={derived.buckets}
+                            monthlyCommission={derived.monthlyCommission}
+                            commissionPercent={derived.commissionPercent}
+                            mode={commissionChartMode}
+                            onModeChange={setCommissionChartMode}
+                          />
+                        </Land>
+
+                        {/* Left 5-Col Revenue Split Donut */}
+                        <Land
+                          i={3}
+                          className="la-pane col-span-12 p-5 max-sm:p-4 @[1100px]:col-span-5"
+                          label="Gross revenue allocation"
+                        >
+                          <PlatformDonut
+                            title="Revenue allocation"
+                            tip="How gross completed session billing splits between LYNQQ's 30% revenue share, approved mentor payouts, pending holds, and wallet balances."
+                            total={derived.grossRevenue}
+                            badgeText={`${derived.commissionPercent}/${derived.mentorSharePercent} split`}
+                            badgeTone="up"
+                            valueFormat={inrCompact}
+                            parts={[
+                              {
+                                label: `Revenue (${derived.commissionPercent}%)`,
+                                value: derived.platformCommission,
+                              },
+                              {
+                                label: 'Approved payouts',
+                                value: derived.approvedPayoutSum,
+                              },
+                              {
+                                label: 'Pending payouts',
+                                value: derived.pendingPayoutSum,
+                              },
+                              {
+                                label: 'Mentor wallets',
+                                value: derived.unwithdrawnMentorBalance,
+                              },
+                            ]}
+                          />
+                        </Land>
+
+                        {/* Right 7-Col Revenue Analytics Ledger & Calculator */}
+                        <Land
+                          i={4}
+                          className="la-pane col-span-12 flex flex-col overflow-hidden @[1100px]:col-span-7"
+                          label="Revenue breakdown"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--la-line)] px-5 py-4 max-sm:px-4">
+                            <div>
+                              <h2 className="font-display text-[15px] font-bold">
+                                Revenue analytics &amp; ledger
+                              </h2>
+                              <p className="la-faint text-xs">
+                                Session funnel, payout attribution, and {derived.commissionPercent}% split preview
+                              </p>
+                            </div>
+                            <Segmented<CommissionLedgerTab>
+                              small
+                              tabs
+                              label="Revenue breakdown view"
+                              value={commissionLedgerTab}
+                              onChange={setCommissionLedgerTab}
+                              items={[
+                                { id: 'sessions', label: 'Session funnel' },
+                                { id: 'payouts', label: 'Payout impact' },
+                                { id: 'calculator', label: '30% Simulator' },
+                              ]}
+                            />
+                          </div>
+
+                          {commissionLedgerTab === 'sessions' && (
+                            <div className="overflow-x-auto">
+                              <table className="w-full border-collapse text-[13px]">
+                                <thead>
+                                  <tr className="la-muted bg-[var(--la-surface-2)] text-left text-xs">
+                                    <th className="whitespace-nowrap border-b border-[var(--la-line)] py-2.5 pl-5 pr-3 font-semibold">
+                                      Session status
+                                    </th>
+                                    <th className="whitespace-nowrap border-b border-[var(--la-line)] px-3 py-2.5 text-right font-semibold">
+                                      Count
+                                    </th>
+                                    <th className="whitespace-nowrap border-b border-[var(--la-line)] px-3 py-2.5 font-semibold max-sm:hidden">
+                                      Share
+                                    </th>
+                                    <th className="whitespace-nowrap border-b border-[var(--la-line)] py-2.5 pl-3 pr-5 text-right font-semibold">
+                                      Revenue impact
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {[
+                                    {
+                                      label: 'Completed',
+                                      count: derived.completedSessions,
+                                      tone: 'up' as const,
+                                      impact: `${inr(derived.platformCommission)} retained`,
+                                    },
+                                    {
+                                      label: 'In progress',
+                                      count: derived.inProgressSessions,
+                                      tone: 'sea' as const,
+                                      impact: 'Accruing live (30%)',
+                                    },
+                                    {
+                                      label: 'Accepted / booked',
+                                      count: derived.acceptedSessions,
+                                      tone: 'sea' as const,
+                                      impact: 'Pending completion',
+                                    },
+                                    {
+                                      label: 'Pending request',
+                                      count: derived.pendingSessions,
+                                      tone: 'warn' as const,
+                                      impact: 'Awaiting mentor',
+                                    },
+                                    {
+                                      label: 'Cancelled',
+                                      count: derived.cancelledSessions,
+                                      tone: 'down' as const,
+                                      impact: 'No revenue',
+                                    },
+                                    {
+                                      label: 'Declined',
+                                      count: derived.declinedSessions,
+                                      tone: 'down' as const,
+                                      impact: 'No revenue',
+                                    },
+                                  ].map((row) => {
+                                    const sharePct =
+                                      derived.totalSessions > 0
+                                        ? Math.round((row.count / derived.totalSessions) * 100)
+                                        : 0;
+                                    return (
+                                      <tr
+                                        key={row.label}
+                                        className="la-row border-b border-[var(--la-line)] last:border-b-0"
+                                      >
+                                        <td className="whitespace-nowrap py-2.5 pl-5 pr-3">
+                                          <StatusDot label={row.label} tone={row.tone} />
+                                        </td>
+                                        <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">
+                                          {num(row.count)}
+                                        </td>
+                                        <td className="w-[140px] px-3 py-2.5 max-sm:hidden">
+                                          <div className="flex items-center gap-2">
+                                            <div className="la-well h-1.5 flex-1 overflow-hidden rounded-full">
+                                              <div
+                                                className="h-full rounded-full bg-[var(--la-primary)]"
+                                                style={{ width: `${sharePct}%` }}
+                                              />
+                                            </div>
+                                            <span className="la-faint w-8 text-right text-[11.5px]">
+                                              {sharePct}%
+                                            </span>
+                                          </div>
+                                        </td>
+                                        <td className="la-muted whitespace-nowrap py-2.5 pl-3 pr-5 text-right text-xs font-medium">
+                                          {row.impact}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+
+                          {commissionLedgerTab === 'payouts' && (
+                            <div className="flex flex-col">
+                              <div className="flex items-center justify-between gap-3 border-b border-[var(--la-line)] px-5 py-3 max-sm:px-4">
+                                <span className="la-faint text-xs">
+                                  Implied {derived.commissionPercent}% revenue from mentor {derived.mentorSharePercent}% payout requests
+                                </span>
+                                <label className="relative w-[200px] max-sm:w-[150px]">
+                                  <span className="sr-only">Filter mentor payouts</span>
+                                  <Search
+                                    size={14}
+                                    className="la-faint pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                                    aria-hidden="true"
+                                  />
+                                  <input
+                                    className="la-input h-8 pl-8 text-xs"
+                                    placeholder="Search mentor"
+                                    value={commissionQuery}
+                                    onChange={(e) => setCommissionQuery(e.target.value)}
+                                  />
+                                </label>
+                              </div>
+                              <div className="max-h-[296px] overflow-auto">
+                                <table className="w-full border-collapse text-[13px]">
+                                  <thead>
+                                    <tr className="la-muted bg-[var(--la-surface-2)] text-left text-xs">
+                                      <th className="whitespace-nowrap border-b border-[var(--la-line)] py-2.5 pl-5 pr-3 font-semibold">
+                                        Mentor
+                                      </th>
+                                      <th className="whitespace-nowrap border-b border-[var(--la-line)] px-3 py-2.5 text-right font-semibold">
+                                        Net ({derived.mentorSharePercent}%)
+                                      </th>
+                                      <th className="whitespace-nowrap border-b border-[var(--la-line)] px-3 py-2.5 text-right font-semibold max-sm:hidden">
+                                        Implied gross
+                                      </th>
+                                      <th className="whitespace-nowrap border-b border-[var(--la-line)] py-2.5 pl-3 pr-5 text-right font-semibold">
+                                        LYNQQ ({derived.commissionPercent}%)
+                                      </th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {filteredCommissionWithdrawals.map((w) => {
+                                      const impliedGross =
+                                        derived.mentorSharePercent > 0
+                                          ? (w.amount * 100) / derived.mentorSharePercent
+                                          : w.amount;
+                                      const impliedCommission = Math.max(0, impliedGross - w.amount);
+                                      return (
+                                        <tr
+                                          key={w.id}
+                                          tabIndex={0}
+                                          onClick={() => setSelectedWithdrawalId(w.id)}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter' || e.key === ' ') {
+                                              e.preventDefault();
+                                              setSelectedWithdrawalId(w.id);
+                                            }
+                                          }}
+                                          className="la-row cursor-pointer border-b border-[var(--la-line)] last:border-b-0"
+                                        >
+                                          <td className="py-2.5 pl-5 pr-3">
+                                            <b className="block truncate font-semibold">
+                                              {w.mentor?.name ?? 'Mentor'}
+                                            </b>
+                                            <small className="la-faint block text-[11px]">
+                                              {w.status === 'approved' ? 'Approved' : 'Pending'} · {relTimeFromIso(w.createdAt)}
+                                            </small>
+                                          </td>
+                                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold">
+                                            {inr(w.amount)}
+                                          </td>
+                                          <td className="la-muted whitespace-nowrap px-3 py-2.5 text-right max-sm:hidden">
+                                            {inr(impliedGross)}
+                                          </td>
+                                          <td className="whitespace-nowrap py-2.5 pl-3 pr-5 text-right font-bold text-[var(--la-up)]">
+                                            {inr(impliedCommission)}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                                {!loading && filteredCommissionWithdrawals.length === 0 && (
+                                  <div className="la-muted grid place-items-center gap-1 px-4 py-12 text-center">
+                                    <b className="font-display text-sm font-bold text-[var(--la-text)]">
+                                      No payout activity yet
+                                    </b>
+                                    <span className="text-xs">
+                                      Mentor withdrawals and their corresponding {derived.commissionPercent}% revenue attribution appear here.
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {commissionLedgerTab === 'calculator' && (() => {
+                            const simGross = Math.max(0, calcRatePerMin * calcDurationMin);
+                            const simCommission = Math.round((simGross * derived.commissionPercent) / 100);
+                            const simMentor = Math.max(0, simGross - simCommission);
+                            return (
+                              <div className="grid gap-4 p-5 max-sm:p-4">
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                  <label className="grid gap-1.5 text-xs">
+                                    <span className="flex items-center justify-between font-semibold">
+                                      <span className="la-muted">Mentor rate (Rs / min)</span>
+                                      <span className="font-display text-sm font-bold">Rs {calcRatePerMin}/min</span>
+                                    </span>
+                                    <input
+                                      type="range"
+                                      min={5}
+                                      max={500}
+                                      step={5}
+                                      value={calcRatePerMin}
+                                      onChange={(e) => setCalcRatePerMin(Number(e.target.value))}
+                                      className="accent-[var(--la-primary)]"
+                                    />
+                                    <span className="la-faint flex justify-between text-[11px]">
+                                      <span>Rs 5</span>
+                                      {derived.avgRate > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setCalcRatePerMin(derived.avgRate)}
+                                          className="font-semibold text-[var(--la-primary)] hover:underline"
+                                        >
+                                          Use avg (Rs {derived.avgRate})
+                                        </button>
+                                      )}
+                                      <span>Rs 500</span>
+                                    </span>
+                                  </label>
+
+                                  <label className="grid gap-1.5 text-xs">
+                                    <span className="flex items-center justify-between font-semibold">
+                                      <span className="la-muted">Session duration</span>
+                                      <span className="font-display text-sm font-bold">{calcDurationMin} min</span>
+                                    </span>
+                                    <input
+                                      type="range"
+                                      min={5}
+                                      max={120}
+                                      step={5}
+                                      value={calcDurationMin}
+                                      onChange={(e) => setCalcDurationMin(Number(e.target.value))}
+                                      className="accent-[var(--la-primary)]"
+                                    />
+                                    <span className="la-faint flex justify-between text-[11px]">
+                                      <span>5 min</span>
+                                      <span>60 min</span>
+                                      <span>120 min</span>
+                                    </span>
+                                  </label>
+                                </div>
+
+                                <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
+                                  <div className="la-well rounded-2xl p-3.5">
+                                    <p className="la-faint text-[11.5px] font-semibold">Member pays (100%)</p>
+                                    <p className="font-display mt-1 text-xl font-bold">{inr(simGross)}</p>
+                                  </div>
+                                  <div className="rounded-2xl bg-[var(--la-primary-soft)] p-3.5">
+                                    <p className="text-[11.5px] font-semibold text-[var(--la-primary-ink)]">
+                                      LYNQQ keeps ({derived.commissionPercent}%)
+                                    </p>
+                                    <p className="font-display mt-1 text-xl font-bold text-[var(--la-primary-ink)]">
+                                      {inr(simCommission)}
+                                    </p>
+                                  </div>
+                                  <div className="la-well rounded-2xl p-3.5">
+                                    <p className="la-faint text-[11.5px] font-semibold">
+                                      Mentor receives ({derived.mentorSharePercent}%)
+                                    </p>
+                                    <p className="font-display mt-1 text-xl font-bold text-[var(--la-up)]">
+                                      {inr(simMentor)}
+                                    </p>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </Land>
+                      </div>
+                    </div>
                   </div>
                 )}
 

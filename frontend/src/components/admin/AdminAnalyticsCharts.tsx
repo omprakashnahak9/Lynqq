@@ -27,6 +27,7 @@ export interface MonthlyBucket {
   payoutAmount: number;
   payoutCount: number;
   feedbackCount: number;
+  sessionsCompleted: number;
 }
 
 /** Corbel 12-month diagonal-hatched bar chart with gliding cobalt lens & floating dark tooltip. */
@@ -84,6 +85,7 @@ export function MonthlyActivityChart({
     payoutAmount: 0,
     payoutCount: 0,
     feedbackCount: 0,
+    sessionsCompleted: 0,
   };
   const v = values[shown] ?? 0;
   const H = plot.h || 236;
@@ -447,6 +449,7 @@ export function PlatformDonut({
   badgeText,
   badgeTone = 'up',
   parts,
+  valueFormat = num,
 }: {
   title: string;
   tip: string;
@@ -454,6 +457,7 @@ export function PlatformDonut({
   badgeText: string;
   badgeTone?: 'up' | 'down' | 'warn';
   parts: { label: string; value: number }[];
+  valueFormat?: (n: number) => string;
 }) {
   const [focus, setFocus] = useState(-1);
   const first = useRef(true);
@@ -483,7 +487,7 @@ export function PlatformDonut({
       <div className="grid grid-cols-[minmax(0,1fr)_164px] items-center gap-[18px] max-sm:grid-cols-1">
         <div className="min-w-0">
           <p className="font-display text-[26px] font-bold leading-[1.1] tracking-[-0.025em]">
-            <Count value={total} format={num} duration={1.15} delay={first.current ? 0.55 : 0.1} />
+            <Count value={total} format={valueFormat} duration={1.15} delay={first.current ? 0.55 : 0.1} />
           </p>
           <p className="la-faint mt-1.5 flex items-center gap-1.5 text-[12.5px]">
             <DeltaBadge label={badgeText} tone={badgeTone} showArrow={false} />
@@ -509,7 +513,7 @@ export function PlatformDonut({
                   />
                   <span className="la-muted flex-1 text-left text-[12.5px]">{part.label}</span>
                   <b className="text-[12.5px] font-bold">
-                    <Count value={part.value} format={num} duration={1.0} delay={first.current ? 0.55 : 0.1} />
+                    <Count value={part.value} format={valueFormat} duration={1.0} delay={first.current ? 0.55 : 0.1} />
                   </b>
                 </button>
               </li>
@@ -559,6 +563,326 @@ export function PlatformDonut({
               />
             </b>
             <small className="la-faint max-w-[92px] truncate text-xs">{activePart?.label ?? '—'}</small>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** 12-month Commission (30%) & Completed Sessions analytics bar chart. */
+export function CommissionMonthlyChart({
+  year,
+  onYearChange,
+  years,
+  buckets,
+  monthlyCommission,
+  commissionPercent,
+  mode,
+  onModeChange,
+}: {
+  year: number;
+  onYearChange: (y: number) => void;
+  years: [number, number];
+  buckets: MonthlyBucket[];
+  monthlyCommission: number[];
+  commissionPercent: number;
+  mode: 'commission' | 'sessions';
+  onModeChange: (next: 'commission' | 'sessions') => void;
+}) {
+  const currentMonth = new Date().getMonth();
+  const [pinned, setPinned] = useState(currentMonth);
+  const [shown, setShown] = useState(currentMonth);
+  const [capKey, setCapKey] = useState(0);
+  const [entered, setEntered] = useState(false);
+  const [plotRef, plot] = useSize<HTMLDivElement>();
+  const colsRef = useRef<HTMLDivElement>(null);
+  const btns = useRef<(HTMLButtonElement | null)[]>([]);
+  const reduce = useReducedMotion();
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setEntered(true), reduce ? 0 : 1200);
+    return () => window.clearTimeout(t);
+  }, [reduce]);
+
+  const values = buckets.map((b, idx) =>
+    mode === 'commission' ? (monthlyCommission[idx] ?? 0) : b.sessionsCompleted,
+  );
+  const rawMax = Math.max(1, ...values);
+  const axisTop = (() => {
+    if (mode === 'commission') {
+      const steps = [500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000];
+      const step = steps.find((s) => s * 4 >= rawMax * 1.15) ?? Math.ceil((rawMax * 1.15) / 4);
+      return step * 4;
+    }
+    const steps = [2, 5, 10, 15, 25, 50, 100, 250];
+    const step = steps.find((s) => s * 4 >= rawMax * 1.18) ?? Math.ceil((rawMax * 1.18) / 4);
+    return step * 4;
+  })();
+
+  const total = values.reduce((a, b) => a + b, 0);
+  const activeMonths = values.filter((v) => v > 0).length || 1;
+  const avg = total / Math.max(activeMonths, year === new Date().getFullYear() ? currentMonth + 1 : 12);
+
+  const selectedBucket = buckets[shown] ?? {
+    monthIndex: shown,
+    signups: 0,
+    applications: 0,
+    payoutAmount: 0,
+    payoutCount: 0,
+    feedbackCount: 0,
+    sessionsCompleted: 0,
+  };
+  const selectedCommission = monthlyCommission[shown] ?? 0;
+  const v = values[shown] ?? 0;
+  const H = plot.h || 236;
+  const barTop = (H * fillY(v, axisTop)) / 100;
+  const tipY = Math.max(-8, Math.min(H - 116, barTop - 108));
+
+  const nearest = (x: number) => {
+    const box = colsRef.current?.getBoundingClientRect();
+    if (!box || !box.width) return shown;
+    return Math.max(0, Math.min(11, Math.floor(((x - box.left) / box.width) * 12)));
+  };
+
+  const onKey = (i: number) => (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    const n =
+      e.key === 'ArrowRight'
+        ? i + 1
+        : e.key === 'ArrowLeft'
+          ? i - 1
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? 11
+              : -1;
+    if (n < 0 || n > 11) return;
+    e.preventDefault();
+    setPinned(n);
+    setShown(n);
+    btns.current[n]?.focus();
+  };
+
+  const glide = entered ? { duration: 0.52, ease: EXPO } : { duration: 0.65, ease: EXPO, delay: 0.9 };
+
+  return (
+    <>
+      <header className="mb-3.5 flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-2">
+        <h2 className="font-display flex items-center gap-1.5 text-[15px] font-bold">
+          {mode === 'commission' ? `Monthly ${commissionPercent}% revenue` : 'Completed billable sessions'}
+          <InfoDot
+            text={
+              mode === 'commission'
+                ? `Estimated monthly platform revenue (${commissionPercent}%) distributed from completed sessions and payout volume in ${year}.`
+                : `Completed 1-on-1 consultations settled in ${year} that generate platform revenue.`
+            }
+          />
+        </h2>
+        <span className="la-faint text-[12.5px] max-sm:order-3 max-sm:w-full">
+          {mode === 'commission'
+            ? `${inr(total)} in ${year}`
+            : `${num(total)} completed sessions in ${year}`}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Segmented
+            small
+            label="Revenue metric"
+            items={[
+              { id: 'commission', label: `${commissionPercent}% Revenue` },
+              { id: 'sessions', label: 'Sessions' },
+            ]}
+            value={mode}
+            onChange={(next) => onModeChange(next as 'commission' | 'sessions')}
+          />
+          <Segmented
+            small
+            label="Year"
+            items={[
+              { id: String(years[0]), label: String(years[0]) },
+              { id: String(years[1]), label: String(years[1]) },
+            ]}
+            value={String(year)}
+            onChange={(y) => onYearChange(Number(y))}
+          />
+        </div>
+      </header>
+
+      <div className="relative pb-7">
+        <div ref={plotRef} className="relative h-[236px] max-sm:h-[208px]">
+          <div className="absolute inset-0 flex flex-col justify-between" aria-hidden="true">
+            {Array.from({ length: 5 }, (_, i) => (
+              <div key={i} className="relative h-0 pl-12 max-sm:pl-10">
+                <motion.i
+                  className="block origin-left border-t border-dashed border-[var(--la-line-2)]"
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 1.0, ease: EXPO, delay: 0.4 + i * 0.05 }}
+                />
+                <span className="la-faint absolute -top-2 left-0 w-10 text-right text-[11px] max-sm:w-9">
+                  <Count
+                    value={axisTop * (1 - i / 4)}
+                    format={(n) =>
+                      mode === 'commission'
+                        ? n < 1
+                          ? 'Rs 0'
+                          : inrCompact(n)
+                        : String(Math.round(n))
+                    }
+                    duration={0.85}
+                  />
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <motion.div
+            className="pointer-events-none absolute left-12 right-0 top-0 z-[2] h-0 border-t-[1.5px] border-dashed border-[var(--la-c2)] max-sm:left-10"
+            initial={{ opacity: 0, y: H }}
+            animate={{ opacity: 1, y: H * (1 - Math.min(1, avg / axisTop)) }}
+            transition={{ duration: 0.95, ease: EXPO, delay: entered ? 0.1 : 1.0 }}
+            aria-hidden="true"
+          >
+            <span className="absolute -top-[21px] right-0 rounded-md bg-[var(--la-sea-soft)] px-[7px] py-px text-[11px] font-semibold text-[var(--la-sea)]">
+              avg {mode === 'commission' ? inrCompact(avg) : avg.toFixed(1)}
+            </span>
+          </motion.div>
+
+          <div
+            ref={colsRef}
+            role="group"
+            aria-label={`Monthly revenue breakdown for ${year}. Use arrow keys to inspect each month.`}
+            className="absolute inset-y-0 left-12 right-0 grid grid-cols-12 max-sm:left-10"
+            onPointerMove={(e) => {
+              if (e.pointerType === 'mouse') {
+                const i = nearest(e.clientX);
+                if (i !== shown) setShown(i);
+              }
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === 'mouse') setShown(pinned);
+            }}
+            onClick={(e) => {
+              const i = nearest(e.clientX);
+              setPinned(i);
+              setShown(i);
+              setCapKey((k) => k + 1);
+            }}
+          >
+            <motion.div
+              className="pointer-events-none absolute inset-y-0 left-0 z-[1] flex justify-center"
+              style={{ width: 'calc(100% / 12)' }}
+              initial={{ x: '0%', opacity: 0 }}
+              animate={{ x: `${shown * 100}%`, opacity: 1 }}
+              transition={{ x: glide, opacity: { duration: 0.3, delay: entered ? 0 : 0.9 } }}
+              aria-hidden="true"
+            >
+              <span className="relative h-full w-[min(30px,66%)] overflow-hidden rounded-full">
+                <motion.span
+                  className="la-lens absolute inset-0 rounded-full"
+                  initial={{ y: '100%' }}
+                  animate={{ y: `${fillY(Math.max(axisTop * 0.08, v), axisTop)}%` }}
+                  transition={entered ? { duration: 0.55, ease: EXPO } : { duration: 0.75, ease: EXPO, delay: 0.95 }}
+                >
+                  <motion.span
+                    key={capKey}
+                    className="absolute left-1/2 top-[7px] -ml-[5px] h-2.5 w-2.5 rounded-full bg-white shadow-[0_0_0_4px_rgba(255,255,255,.3)]"
+                    initial={{ scale: capKey ? 1.7 : 1 }}
+                    animate={{ scale: 1 }}
+                    transition={{ duration: 0.55, ease: BACK }}
+                  />
+                </motion.span>
+              </span>
+            </motion.div>
+
+            {MONTHS.map((m, i) => {
+              const barVal = values[i] ?? 0;
+              return (
+                <button
+                  key={m}
+                  ref={(el) => {
+                    btns.current[i] = el;
+                  }}
+                  type="button"
+                  tabIndex={i === pinned ? 0 : -1}
+                  aria-label={`${m} ${year}: ${mode === 'commission' ? inr(barVal) : `${barVal} sessions`}`}
+                  onFocus={() => setShown(i)}
+                  onBlur={() => setShown(pinned)}
+                  onKeyDown={onKey(i)}
+                  className="group relative flex h-full justify-center rounded-[10px] focus-visible:outline-offset-[-2px]"
+                >
+                  <span className="relative h-full w-[min(30px,66%)] overflow-hidden rounded-full">
+                    <motion.span
+                      className="la-hatch absolute inset-0 rounded-full"
+                      initial={{ y: '100%' }}
+                      animate={{
+                        y: `${fillY(barVal > 0 ? Math.max(axisTop * 0.08, barVal) : axisTop * 0.04, axisTop)}%`,
+                      }}
+                      transition={{
+                        duration: entered ? 0.7 : 1.0,
+                        ease: EXPO,
+                        delay: (entered ? 0.04 : 0.45) + i * (entered ? 0.025 : 0.04),
+                      }}
+                    />
+                  </span>
+                  <motion.span
+                    className={`absolute -bottom-[25px] text-[11px] transition-colors ${
+                      i === shown ? 'font-bold text-[var(--la-text)]' : 'la-faint'
+                    }`}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.45, delay: 0.4 + i * 0.025 }}
+                  >
+                    {m}
+                  </motion.span>
+                </button>
+              );
+            })}
+
+            <motion.div
+              className="pointer-events-none absolute left-0 top-0 z-[3]"
+              style={{ width: 'calc(100% / 12)' }}
+              initial={{ x: '0%', y: tipY, opacity: 0, scale: 0.92 }}
+              animate={{ x: `${shown * 100}%`, y: tipY, opacity: 1, scale: 1 }}
+              transition={{
+                x: glide,
+                y: glide,
+                opacity: { duration: 0.35, delay: entered ? 0 : 1.2 },
+                scale: { duration: 0.45, ease: BACK, delay: entered ? 0 : 1.2 },
+              }}
+              aria-hidden="true"
+            >
+              <motion.div
+                className="la-tip absolute left-1/2 top-0 min-w-[186px] rounded-2xl px-3.5 py-2.5 text-xs"
+                initial={false}
+                animate={{ x: `-${10 + (shown / 11) * 80}%` }}
+                transition={glide}
+              >
+                <p className="mb-1.5 flex items-center justify-between gap-2 font-bold">
+                  <span>
+                    {MONTHS[shown]} {year}
+                  </span>
+                  {shown === currentMonth && year === new Date().getFullYear() && (
+                    <em className="rounded-md bg-[#0070ff]/25 px-1.5 py-px text-[10px] font-semibold not-italic text-[#73ebff] [.la[data-theme=dark]_&]:text-[#0b42b8]">
+                      Current
+                    </em>
+                  )}
+                </p>
+                <dl className="m-0 grid gap-1">
+                  <div className="flex justify-between gap-4">
+                    <dt className="opacity-70">{commissionPercent}% Revenue</dt>
+                    <dd className="m-0 font-semibold is-up">{inrCompact(selectedCommission)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="opacity-70">Sessions</dt>
+                    <dd className="m-0 font-semibold">{selectedBucket.sessionsCompleted}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="opacity-70">Mentor payouts</dt>
+                    <dd className="m-0 font-semibold">{inrCompact(selectedBucket.payoutAmount)}</dd>
+                  </div>
+                </dl>
+              </motion.div>
+            </motion.div>
           </div>
         </div>
       </div>
