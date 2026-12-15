@@ -6,6 +6,7 @@ import {
   Headphones,
   Mail,
   MessageCircle,
+  Phone,
   Wallet,
 } from 'lucide-react';
 import type { WalletTransaction } from './UserWalletPanel';
@@ -184,6 +185,45 @@ export const WalletSupportScreen: React.FC<WalletSupportScreenProps> = ({
               Tell us what happened and we&apos;ll look into top-ups, deductions, and refunds.
               Typical reply time is under 24 hours.
             </p>
+          </div>
+        </div>
+
+        {/* Direct contact details (single source: SITE_CONTACT in siteInfo) */}
+        <div>
+          <p className="text-xs font-medium text-[#0A131A]/75 dark:text-white/80 mb-2">
+            Reach us directly
+          </p>
+          <div className="space-y-2">
+            <a
+              href={SITE_CONTACT.phoneHref}
+              className="w-full min-h-[56px] rounded-2xl border border-[#0A131A]/12 dark:border-white/[0.1] bg-white dark:bg-[#141720] px-3.5 py-2.5 flex items-center gap-3 hover:border-[#0070FF]/60 dark:hover:border-[#73EBFF]/60 transition-colors"
+            >
+              <span className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/[0.08] flex items-center justify-center shrink-0">
+                <Phone className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-semibold truncate">Call customer care</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {SITE_CONTACT.phoneDisplay} · {SITE_CONTACT.grievanceContactName}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+            </a>
+            <a
+              href={SITE_CONTACT.emailHref}
+              className="w-full min-h-[56px] rounded-2xl border border-[#0A131A]/12 dark:border-white/[0.1] bg-white dark:bg-[#141720] px-3.5 py-2.5 flex items-center gap-3 hover:border-[#0070FF]/60 dark:hover:border-[#73EBFF]/60 transition-colors"
+            >
+              <span className="w-9 h-9 rounded-full bg-slate-100 dark:bg-white/[0.08] flex items-center justify-center shrink-0">
+                <Mail className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-semibold truncate">Email customer care</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {SITE_CONTACT.email}
+                </span>
+              </span>
+              <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" aria-hidden="true" />
+            </a>
           </div>
         </div>
 
