@@ -57,31 +57,36 @@ function wrapEmailHtml(innerHtml: string): string {
   // dark base #030408, hero blues #1648d8 → #071952, CTA gradient blue→cyan.
   // Images from the Canva export are NOT hot-linked (they expire); the hero
   // is pure CSS/text so the mail never shows broken images.
-  const siteUrl = env.FRONTEND_URL;
+  const siteUrl = env.FRONTEND_URL.replace(/\/+$/, '');
+  // Same hosted logo + fonts as the website (frontend/public/icon.svg is
+  // the dot-matrix LYNQQ mark; display font is Plus Jakarta Sans, body is
+  // DM Sans — see frontend/src/index.css).
+  const displayFont = `'Plus Jakarta Sans',Arial,Helvetica,sans-serif`;
+  const bodyFont = `'DM Sans',Arial,Helvetica,sans-serif`;
   return `<!DOCTYPE html>
 <html lang="en"><body style="margin:0;padding:0;background-color:#030408;">
 <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#030408;">
 <tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#060710;border-radius:16px;overflow:hidden;">
 <tr><td style="background:linear-gradient(180deg,#1648d8 0%,#071952 55%,#030408 100%);padding:44px 24px 36px;text-align:center;">
-<span style="font-family:Arial,Helvetica,sans-serif;font-size:34px;font-weight:bold;letter-spacing:3px;color:#ffffff;">LYNQQ</span>
-<div style="margin-top:8px;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:2px;color:#73ebff;">EXPERT MENTORSHIP NETWORK</div>
+<img src="${siteUrl}/icon.svg" width="64" height="64" alt="LYNQQ" style="display:block;margin:0 auto;border-radius:14px;">
+<div style="margin-top:12px;font-family:${displayFont};font-size:12px;font-weight:600;letter-spacing:2px;color:#73ebff;">EXPERT MENTORSHIP NETWORK</div>
 </td></tr>
-<tr><td style="padding:28px 24px 8px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#ffffff;">
+<tr><td style="padding:28px 24px 8px;font-family:${bodyFont};font-size:15px;line-height:1.6;color:#ffffff;">
 ${innerHtml}
 </td></tr>
 <tr><td style="padding:16px 24px 28px;text-align:center;">
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center"><tr>
 <td bgcolor="#1648d8" style="border-radius:25px;background:linear-gradient(90deg,#1648d8,#5b8cff);">
-<a href="${siteUrl}" target="_blank" rel="noopener" style="display:block;padding:10px 36px;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:25px;">Open LYNQQ</a>
+<a href="${siteUrl}" target="_blank" rel="noopener" style="display:block;padding:10px 36px;font-family:${displayFont};font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:25px;">Open LYNQQ</a>
 </td></tr></table>
 </td></tr>
-<tr><td style="padding:0 24px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:13px;">
+<tr><td style="padding:0 24px 24px;text-align:center;font-family:${bodyFont};font-size:13px;">
 <a href="https://www.linkedin.com/in/omprakashnahak" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">LinkedIn</a>
 <a href="https://x.com" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">X</a>
 <a href="https://www.instagram.com/om_prakashnahak/" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">Instagram</a>
 </td></tr>
-<tr><td style="background:linear-gradient(180deg,#030408 0%,#071952 60%,#1648d8 100%);padding:28px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#c8e1ff;">
+<tr><td style="background:linear-gradient(180deg,#030408 0%,#071952 60%,#1648d8 100%);padding:28px 24px;text-align:center;font-family:${bodyFont};font-size:12px;line-height:1.7;color:#c8e1ff;">
 This is an automated email from LYNQQ. Please do not reply directly.<br>
 Need help? Contact us at omprakashnahak9@gmail.com<br>
 © LYNQQ — Expert Mentorship Network
