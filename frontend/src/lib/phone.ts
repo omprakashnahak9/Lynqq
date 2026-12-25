@@ -97,15 +97,15 @@ export function filterPhoneCountries(rawQuery: string): PhoneCountry[] {
   return scored.map((entry) => entry.country);
 }
 
-/** Guess the user's country from browser locale, defaulting to India. */
+/**
+ * Phone prefix preselected for every signup: India (+91). Users can change
+ * it in the country-code dropdown; an explicit `?country=XX` URL parameter
+ * still wins for deep links.
+ */
 export function guessPhoneCountryIso(): string {
   try {
     const region = new URLSearchParams(window.location.search).get('country');
     if (region && phoneCountryByIso(region)) return region.toUpperCase();
-    const locale = navigator.language || '';
-    const parts = locale.split('-');
-    const regionPart = parts.length > 1 ? parts[parts.length - 1].toUpperCase() : '';
-    if (regionPart && phoneCountryByIso(regionPart)) return regionPart;
   } catch {
     // Fall through to the default below.
   }

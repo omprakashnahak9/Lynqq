@@ -14,7 +14,6 @@ import {
   getCities,
   getCountries,
   getCountryFlag,
-  getStates,
   type LocationCities,
   type LocationCountry,
   type LocationState,
@@ -156,11 +155,10 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
 
   useEffect(() => {
     let active = true;
-    Promise.all([getCountries(), getStates()])
-      .then(([countries, states]) => {
+    getCountries()
+      .then((countries) => {
         if (!active) return;
         setLocationCountries(countries);
-        setLocationStates(states);
       })
       .catch(() => {
         if (active) {
@@ -203,7 +201,13 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
     if (!code) return;
 
     getCities(code)
-      .then((data) => setLocationCities(data))
+      .then((data) => {
+        setLocationCities(data);
+        // States are the city-group keys in the live payload.
+        setLocationStates(
+          Object.keys(data).map((name) => ({ id: 0, name, code: name, country: code })),
+        );
+      })
       .catch(() => setLocationError('Could not load cities for this country.'));
   };
 
