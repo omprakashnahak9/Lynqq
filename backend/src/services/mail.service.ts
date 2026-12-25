@@ -43,6 +43,36 @@ interface MailPayload {
   html: string;
 }
 
+/**
+ * Lightweight branded wrapper around every transactional email's HTML:
+ * dark LYNQQ header band (pure CSS, no hosted images — image-heavy
+ * templates hurt deliverability and break when images are blocked),
+ * the message body, and a plain footer. Text part is sent unchanged so
+ * plain-text clients still get a clean message.
+ */
+function wrapEmailHtml(innerHtml: string): string {
+  return `<!DOCTYPE html>
+<html lang="en"><body style="margin:0;padding:0;background-color:#f0f1f5;">
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#f0f1f5;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#ffffff;border-radius:16px;overflow:hidden;">
+<tr><td style="background-color:#060710;padding:28px 24px;text-align:center;">
+<span style="font-family:Arial,Helvetica,sans-serif;font-size:24px;font-weight:bold;letter-spacing:2px;color:#ffffff;">LYNQQ</span>
+<div style="margin-top:6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:1px;color:#9db4ff;">EXPERT MENTORSHIP NETWORK</div>
+</td></tr>
+<tr><td style="padding:28px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#111827;">
+${innerHtml}
+</td></tr>
+<tr><td style="background-color:#060710;padding:20px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#c7cdea;">
+This is an automated email from LYNQQ. Please do not reply directly.<br>
+Need help? Contact us at omprakashnahak9@gmail.com
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body></html>`;
+}
+
 function fromAddress(): string {
   return (
     env.MAIL_FROM ??
@@ -80,7 +110,8 @@ async function deliverViaResend(payload: MailPayload): Promise<void> {
   }
 }
 
-async function deliver(payload: MailPayload): Promise<void> {
+async function deliver(rawPayload: MailPayload): Promise<void> {
+  const payload: MailPayload = { ...rawPayload, html: wrapEmailHtml(rawPayload.html) };
   if (env.RESEND_API_KEY) {
     try {
       await deliverViaResend(payload);
