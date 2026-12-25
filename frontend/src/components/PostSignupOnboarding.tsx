@@ -140,7 +140,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
   };
 
   // Real location: browser geolocation + reverse geocode (free, no API key).
-  // User can always type/edit the result manually — no dropdown selection.
+  // User can always type/edit the result manually - no dropdown selection.
   const handleDetectLocation = () => {
     if (detectingLocation) return;
     if (!('geolocation' in navigator)) {
@@ -712,7 +712,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                     ) : (
                       <LocateFixed className="w-3.5 h-3.5" aria-hidden="true" />
                     )}
-                    {detectingLocation ? 'Detecting…' : 'Detect my location'}
+                    {detectingLocation ? 'Detecting...' : 'Detect my location'}
                   </button>
                   {location && (
                     <span
