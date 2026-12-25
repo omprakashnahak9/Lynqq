@@ -51,19 +51,22 @@ interface MailPayload {
  * plain-text clients still get a clean message.
  */
 function wrapEmailHtml(innerHtml: string): string {
+  // Colors mirror the app theme (frontend/src/index.css): dark base
+  // #030408, hero blues #1648d8 → #071952, CTA gradient blue→cyan.
   return `<!DOCTYPE html>
-<html lang="en"><body style="margin:0;padding:0;background-color:#f0f1f5;">
-<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#f0f1f5;">
+<html lang="en"><body style="margin:0;padding:0;background-color:#030408;">
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#030408;">
 <tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#ffffff;border-radius:16px;overflow:hidden;">
-<tr><td style="background-color:#060710;padding:28px 24px;text-align:center;">
+<tr><td style="background:linear-gradient(135deg,#1648d8 0%,#071952 55%,#030408 100%);padding:30px 24px;text-align:center;">
 <span style="font-family:Arial,Helvetica,sans-serif;font-size:24px;font-weight:bold;letter-spacing:2px;color:#ffffff;">LYNQQ</span>
-<div style="margin-top:6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:1px;color:#9db4ff;">EXPERT MENTORSHIP NETWORK</div>
+<div style="margin-top:6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:1px;color:#73ebff;">EXPERT MENTORSHIP NETWORK</div>
 </td></tr>
-<tr><td style="padding:28px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#111827;">
+<tr><td style="height:4px;background:linear-gradient(95deg,#5b8cff 0%,#eef6ff 50%,#73ebff 100%);font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr><td style="padding:28px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#0a131a;">
 ${innerHtml}
 </td></tr>
-<tr><td style="background-color:#060710;padding:20px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#c7cdea;">
+<tr><td style="background-color:#030408;padding:20px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#8ec0ff;">
 This is an automated email from LYNQQ. Please do not reply directly.<br>
 Need help? Contact us at omprakashnahak9@gmail.com
 </td></tr>
