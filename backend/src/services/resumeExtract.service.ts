@@ -90,7 +90,13 @@ export async function extractResumeFields(
 
   const ai = geminiClient();
   let lastError: unknown = null;
-  for (const model of geminiModels()) {
+  // Resume reading is latency-sensitive (user is staring at a spinner):
+  // try the fast lite model first with a tighter timeout instead of
+  // burning up to 60s on the slow rolling alias before falling back.
+  const orderedModels = Array.from(
+    new Set(['gemini-3.5-flash-lite', 'gemini-3.5-flash', ...geminiModels()]),
+  );
+  for (const model of orderedModels) {
     try {
       const response = await ai.models.generateContent({
         model,
@@ -107,7 +113,7 @@ export async function extractResumeFields(
           responseMimeType: 'application/json',
           responseSchema: EXTRACT_SCHEMA,
           temperature: 0,
-          abortSignal: AbortSignal.timeout(60_000),
+          abortSignal: AbortSignal.timeout(30_000),
         },
       });
 
