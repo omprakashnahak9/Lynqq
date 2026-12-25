@@ -421,6 +421,10 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       setResumeFilledFields(filled);
       if (filled.length === 0) {
         setErrorMsg('We could not read details from this resume. Please fill the form manually.');
+      } else {
+        // Straight into the form with everything pre-filled (brief pause
+        // so the user sees the "auto-filled" confirmation first).
+        window.setTimeout(() => setStep(2), 900);
       }
     } catch (error) {
       setErrorMsg(
@@ -452,6 +456,12 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
     }
     if (step === RESUME_STEP) {
       if (resumeExtracting) return;
+      // No upload yet: don't silently skip extraction — the user must
+      // either upload a resume or explicitly choose the Skip link.
+      if (resumeFilledFields.length === 0) {
+        setErrorMsg('Please upload your resume to auto-fill the form, or tap "Skip — fill the form manually".');
+        return;
+      }
       setStep(2);
       return;
     }
@@ -580,7 +590,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
         ? 'Reading your resume...'
         : resumeFilledFields.length > 0
           ? 'Continue to Application'
-          : 'Continue'
+          : 'Upload Resume to Continue'
       : step === 1
       ? 'Start Application'
       : step === 5
