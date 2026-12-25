@@ -135,6 +135,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (adminOnly && (next === 'signup-email' || next === 'signup-password')) return;
     setErrorMsg('');
     setResetSent(false);
+    // Never carry a typed/autofilled password across views: a login
+    // password must not leak into the signup "new password" field.
+    setPassword('');
+    setConfirmPassword('');
     setView(next);
   };
 
@@ -209,6 +213,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setView('login');
         return;
       }
+      setPassword('');
+      setConfirmPassword('');
       setView('signup-password');
       return;
     }
@@ -503,6 +509,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </label>
               <input
                 id="auth-name"
+                name="name"
                 type="text"
                 autoComplete="name"
                 value={fullName}
@@ -541,6 +548,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <input
                   ref={phoneInputRef}
                   id="auth-phone"
+                  name="phone"
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel-national"
@@ -574,6 +582,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </label>
               <input
                 id="auth-email"
+                name="email"
                 type="email"
                 autoComplete="email"
                 required
@@ -590,8 +599,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <label htmlFor="auth-password" className="sr-only">
                 {view === 'reset' ? 'New password' : 'Password'}
               </label>
+              {view !== 'login' && (
+                // Password managers key off a username field in the same
+                // form. Signup/reset hide the email input (step 1), so
+                // without this the browser treats the form as a login
+                // form and autofills the SAVED password into signup.
+                <input
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  value={email}
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="sr-only"
+                />
+              )}
               <input
                 id="auth-password"
+                name="password"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete={view === 'login' ? 'current-password' : 'new-password'}
                 required
@@ -620,6 +646,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </label>
               <input
                 id="auth-confirm-password"
+                name="confirmPassword"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
