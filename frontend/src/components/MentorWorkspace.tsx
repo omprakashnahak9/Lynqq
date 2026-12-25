@@ -223,6 +223,43 @@ function consultationToRequest(consultation: Consultation): ClientRequest {
   };
 }
 
+/** Major Indian banks offered in the payout-method bank dropdown. */
+const INDIAN_BANKS = [
+  'State Bank of India',
+  'HDFC Bank',
+  'ICICI Bank',
+  'Axis Bank',
+  'Kotak Mahindra Bank',
+  'Punjab National Bank',
+  'Bank of Baroda',
+  'Canara Bank',
+  'Union Bank of India',
+  'Indian Bank',
+  'Bank of India',
+  'Central Bank of India',
+  'Indian Overseas Bank',
+  'UCO Bank',
+  'Punjab & Sind Bank',
+  'Bank of Maharashtra',
+  'IDBI Bank',
+  'IndusInd Bank',
+  'Yes Bank',
+  'IDFC FIRST Bank',
+  'RBL Bank',
+  'Federal Bank',
+  'Bandhan Bank',
+  'Karur Vysya Bank',
+  'City Union Bank',
+  'Tamilnad Mercantile Bank',
+  'South Indian Bank',
+  'DCB Bank',
+  'Jammu & Kashmir Bank',
+  'Karnataka Bank',
+  'Catholic Syrian Bank',
+  'Dhanlaxmi Bank',
+  'Other Bank',
+] as const;
+
 const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
   { id: 'ach', kind: 'bank', label: 'Bank Account (ACH ·••• 4821)', eta: '1–2 business days · Rs 0 fee' },
   { id: 'debit', kind: 'card', label: 'Instant Debit (Visa •••• 9014)', eta: 'Instant transfer · Rs 0 fee' },
@@ -394,6 +431,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [newMethodKind, setNewMethodKind] = useState<'bank' | 'card' | 'wallet'>('bank');
   const [bankHolderName, setBankHolderName] = useState(() => user?.name || 'Elena Rostova');
   const [bankName, setBankName] = useState('');
+  const [bankNameCustom, setBankNameCustom] = useState(false);
   const [bankAccountType, setBankAccountType] = useState<'Checking' | 'Savings'>('Checking');
   const [routingNumber, setRoutingNumber] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
@@ -1112,6 +1150,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       setPayoutMethodId(created.id);
       setWithdrawSuccess(`Added ${created.label} as your active payout method.`);
       setBankName('');
+      setBankNameCustom(false);
       setRoutingNumber('');
       setAccountNumber('');
       setCardNumber('');
@@ -4727,15 +4766,39 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                       <label htmlFor="bank-name" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                         Bank Name
                       </label>
-                      <input
+                      <select
                         id="bank-name"
-                        type="text"
-                        required
-                        value={bankName}
-                        onChange={(e) => setBankName(e.target.value)}
-                        placeholder="e.g., Mercury, Chase"
-                        className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
-                      />
+                        required={!bankNameCustom}
+                        value={bankNameCustom ? 'Other Bank' : bankName}
+                        onChange={(e) => {
+                          if (e.target.value === 'Other Bank') {
+                            setBankNameCustom(true);
+                            setBankName('');
+                            window.setTimeout(() => document.getElementById('bank-name-custom')?.focus(), 50);
+                          } else {
+                            setBankNameCustom(false);
+                            setBankName(e.target.value);
+                          }
+                        }}
+                        className="w-full min-h-[42px] px-3 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                      >
+                        <option value="" disabled>Select bank</option>
+                        {INDIAN_BANKS.map((bank) => (
+                          <option key={bank} value={bank}>{bank}</option>
+                        ))}
+                      </select>
+                      {bankNameCustom && (
+                        <input
+                          id="bank-name-custom"
+                          type="text"
+                          required
+                          value={bankName}
+                          onChange={(e) => setBankName(e.target.value)}
+                          placeholder="Type your bank name"
+                          aria-label="Custom bank name"
+                          className="mt-2 w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                        />
+                      )}
                     </div>
                     <div>
                       <label htmlFor="bank-type" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
