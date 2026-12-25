@@ -90,12 +90,6 @@ const DOCUMENT_REQUIREMENTS: DocumentRequirement[] = [
     description: 'Employment letter, company ID, incorporation doc, or degree · PDF, JPG, PNG',
     required: true,
   },
-  {
-    id: 'certifications',
-    label: 'Portfolio or Certifications',
-    description: 'Advisory deck, published case study, or license · PDF, JPG, PNG',
-    required: false,
-  },
 ];
 
 const SECTOR_EXPERTISE_SUGGESTIONS: Record<Sector, string[]> = {
@@ -1445,6 +1439,66 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Portfolio as a link (not a file upload) — public proof the
+                  review team can open directly; same field as step 4. */}
+              <div
+                className={`rounded-3xl border p-4 ${
+                  isDark
+                    ? 'border-white/[0.12] bg-[#0B1020]/75'
+                    : 'border-[#0A131A]/18 bg-white/95 shadow-xs'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 mt-0.5 ${
+                      isDark ? 'bg-white/[0.08] text-white/75' : 'bg-slate-100 text-[#0A131A]/70'
+                    }`}
+                  >
+                    <Globe className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-semibold">Portfolio or Certifications</p>
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          isDark ? 'text-white/45' : 'text-[#0A131A]/45'
+                        }`}
+                      >
+                        Optional
+                      </span>
+                    </div>
+                    <p
+                      className={`mt-0.5 text-xs leading-relaxed ${
+                        isDark ? 'text-white/60' : 'text-[#0A131A]/60'
+                      }`}
+                    >
+                      Link to your portfolio, LinkedIn, published work, or certifications page.
+                    </p>
+                    <input
+                      id="mentor-portfolio-link"
+                      type="url"
+                      inputMode="url"
+                      value={portfolioUrl}
+                      onChange={(e) => {
+                        setPortfolioUrl(e.target.value);
+                        setErrorMsg('');
+                      }}
+                      placeholder="https://linkedin.com/in/you or your portfolio page"
+                      className={`mt-3 w-full min-h-[46px] px-4 rounded-full text-sm focus:outline-none transition-colors ${
+                        isDark
+                          ? 'bg-white/[0.06] border border-white/[0.14] text-white placeholder:text-white/40 focus:border-[#73EBFF]/60'
+                          : 'bg-white border border-[#0A131A]/25 text-[#0A131A] placeholder:text-[#0A131A]/40 focus:border-[#0070FF]'
+                      }`}
+                    />
+                    {portfolioUrl.trim() && portfolioUrlError && (
+                      <p role="alert" className="mt-1.5 text-[11px] text-rose-500">
+                        {portfolioUrlError}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <p
