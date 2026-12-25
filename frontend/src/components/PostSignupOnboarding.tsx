@@ -3,24 +3,16 @@ import {
   ArrowLeft,
   Camera,
   Check,
+  Loader2,
+  LocateFixed,
   MapPin,
   Moon,
   Sun,
   Trash2,
 } from 'lucide-react';
 import type {ThemeMode} from '../App';
-import {
-  allCities,
-  getCities,
-  getCountries,
-  getCountryFlag,
-  type LocationCities,
-  type LocationCountry,
-  type LocationState,
-} from '../lib/locations';
 import {LynqqLogo} from './LynqqLogo';
 import {PWAInstallButton} from './PWAInstallButton';
-import {OverlaySelect} from './OverlaySelect';
 
 export interface OnboardingProfile {
   role: string;
@@ -107,14 +99,8 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
   const [language, setLanguage] = useState<string>('English');
   const [customLanguage, setCustomLanguage] = useState<string>('');
   const [location, setLocation] = useState<string>('');
-  const [locationCountries, setLocationCountries] = useState<LocationCountry[]>([]);
-  const [locationStates, setLocationStates] = useState<LocationState[]>([]);
-  const [locationCities, setLocationCities] = useState<LocationCities>({});
-  const [locationCountry, setLocationCountry] = useState('');
-  const [locationStateCode, setLocationStateCode] = useState('');
-  const [locationCity, setLocationCity] = useState('');
-  const [locationCustom, setLocationCustom] = useState(false);
   const [locationError, setLocationError] = useState('');
+  const [detectingLocation, setDetectingLocation] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -153,91 +139,49 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
     reader.readAsDataURL(file);
   };
 
-  useEffect(() => {
-    let active = true;
-    getCountries()
-      .then((countries) => {
-        if (!active) return;
-        setLocationCountries(countries);
-      })
-      .catch(() => {
-        if (active) {
-          setLocationError('Could not load locations. Type your location instead.');
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const countryOptions = useMemo(
-    () =>
-      locationCountries.map((country) => ({
-        value: country.code,
-        label: country.name,
-        flag: getCountryFlag(country.code),
-      })),
-    [locationCountries],
-  );
-
-  const countryStates = locationCountry
-    ? locationStates.filter((state) => state.country === locationCountry)
-    : [];
-  const cityOptions =
-    locationCountry && (countryStates.length === 0 || locationStateCode)
-      ? locationStateCode
-        ? (locationCities[locationStateCode] ?? [])
-        : allCities(locationCities)
-      : [];
-
-  const handleCountryChange = (code: string) => {
-    setLocationCountry(code);
-    setLocationStateCode('');
-    setLocationCity('');
-    setLocationCities({});
-    setLocationCustom(false);
-    setLocation('');
-    setLocationError('');
-    if (!code) return;
-
-    getCities(code)
-      .then((data) => {
-        setLocationCities(data);
-        // States are the city-group keys in the live payload.
-        setLocationStates(
-          Object.keys(data).map((name) => ({ id: 0, name, code: name, country: code })),
-        );
-      })
-      .catch(() => setLocationError('Could not load cities for this country.'));
-  };
-
-  const handleStateChange = (code: string) => {
-    setLocationStateCode(code);
-    setLocationCity('');
-    setLocationCustom(false);
-    setLocation('');
-  };
-
-  const handleCityChange = (city: string) => {
-    setLocationCity(city);
-    setLocationCustom(false);
-    if (!city) {
-      setLocation('');
+  // Real location: browser geolocation + reverse geocode (free, no API key).
+  // User can always type/edit the result manually — no dropdown selection.
+  const handleDetectLocation = () => {
+    if (detectingLocation) return;
+    if (!('geolocation' in navigator)) {
+      setLocationError('Location detection is not supported on this device. Type your location instead.');
       return;
     }
-    const stateName = countryStates.find((state) => state.code === locationStateCode)?.name;
-    const countryName =
-      locationCountries.find((country) => country.code === locationCountry)?.name ?? '';
-    setLocation(
-      stateName ? `${city}, ${stateName}, ${countryName}` : `${city}, ${countryName}`,
+    setLocationError('');
+    setDetectingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const { latitude, longitude } = position.coords;
+          const response = await fetch(
+            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
+            { signal: AbortSignal.timeout(10_000) },
+          );
+          if (!response.ok) throw new Error('reverse geocode failed');
+          const data = (await response.json()) as {
+            city?: string;
+            locality?: string;
+            principalSubdivision?: string;
+            countryName?: string;
+          };
+          const parts = [data.city || data.locality, data.principalSubdivision, data.countryName].filter(
+            (part): part is string => Boolean(part?.trim()),
+          );
+          if (parts.length === 0) throw new Error('no locality in response');
+          setLocation(parts.join(', '));
+        } catch {
+          setLocationError('Could not detect your location. Type it manually instead.');
+        } finally {
+          setDetectingLocation(false);
+        }
+      },
+      () => {
+        setDetectingLocation(false);
+        setLocationError('Location permission denied. Type your location manually instead.');
+      },
+      { timeout: 15_000, maximumAge: 60_000 },
     );
   };
-
-  const handleCustomLocationChange = (value: string) => {
-    setLocationCustom(true);
-    setLocation(value);
-  };
-
   const handleBack = () => {
     setErrorMsg('');
     if (step === 1) {
@@ -726,7 +670,7 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
               {/* Optional Location */}
               <div>
                 <label
-                  htmlFor="onboarding-location-country"
+                  htmlFor="onboarding-location"
                   className={`block text-xs font-semibold mb-1.5 ${
                     isDark ? 'text-white/80' : 'text-[#0A131A]'
                   }`}
@@ -734,77 +678,41 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                   Location (optional)
                 </label>
 
-                {locationCustom ? (
-                  <div className="relative">
-                    <MapPin
-                      className={`w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 ${
-                        isDark ? 'text-white/45' : 'text-[#0A131A]/50'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="onboarding-location"
-                      type="text"
-                      value={location}
-                      onChange={(e) => handleCustomLocationChange(e.target.value)}
-                      placeholder="City, State, Country"
-                      className={`w-full min-h-[46px] sm:min-h-[50px] pl-11 pr-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
-                    />
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <OverlaySelect
-                      id="onboarding-location-country"
-                      options={countryOptions}
-                      value={locationCountry}
-                      onChange={handleCountryChange}
-                      isDark={isDark}
-                      placeholder="Select country"
-                    />
-
-                    {locationCountry && (
-                      <OverlaySelect
-                        id="onboarding-location-state"
-                        options={countryStates.map((state) => ({
-                          value: state.code,
-                          label: state.name,
-                        }))}
-                        value={locationStateCode}
-                        onChange={handleStateChange}
-                        isDark={isDark}
-                        disabled={countryStates.length === 0}
-                        placeholder={
-                          countryStates.length === 0 ? 'No states listed' : 'Select state / region'
-                        }
-                      />
-                    )}
-
-                    {locationCountry && (countryStates.length === 0 || locationStateCode) && (
-                      <OverlaySelect
-                        id="onboarding-location-city"
-                        options={cityOptions.map((city) => ({value: city, label: city}))}
-                        value={locationCity}
-                        onChange={handleCityChange}
-                        isDark={isDark}
-                        placeholder="Select city"
-                      />
-                    )}
-                  </div>
-                )}
+                <div className="relative">
+                  <MapPin
+                    className={`w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 ${
+                      isDark ? 'text-white/45' : 'text-[#0A131A]/50'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="onboarding-location"
+                    type="text"
+                    value={location}
+                    onChange={(e) => {
+                      setLocation(e.target.value);
+                      if (locationError) setLocationError('');
+                    }}
+                    placeholder="City, State, Country"
+                    className={`w-full min-h-[46px] sm:min-h-[50px] pl-11 pr-5 rounded-full text-sm focus:outline-none transition-colors ${inputSurfaceClass}`}
+                  />
+                </div>
 
                 <div className="mt-1.5 flex items-center justify-between gap-3">
                   <button
                     type="button"
-                    onClick={() => {
-                      setLocationCustom((current) => !current);
-                      setLocation('');
-                      setLocationError('');
-                    }}
-                    className={`text-[11px] font-semibold underline underline-offset-2 cursor-pointer ${
+                    onClick={handleDetectLocation}
+                    disabled={detectingLocation}
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-semibold underline underline-offset-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                       isDark ? 'text-white/70' : 'text-[#0A131A]/70'
                     }`}
                   >
-                    {locationCustom ? 'Select from list' : 'Type instead'}
+                    {detectingLocation ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <LocateFixed className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    {detectingLocation ? 'Detecting…' : 'Detect my location'}
                   </button>
                   {location && (
                     <span
@@ -816,7 +724,6 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
                     </span>
                   )}
                 </div>
-
                 {locationError && (
                   <p
                     role="alert"
