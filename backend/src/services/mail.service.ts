@@ -261,6 +261,14 @@ export async function sendWithdrawalStatusEmail(
   to: string,
   input: { amountRupees: number; status: 'approved' | 'rejected'; methodLabel: string },
 ): Promise<void> {
+  // Defense in depth: never let a legacy "(ACH ...)" label reach an email.
+  input = {
+    ...input,
+    methodLabel: input.methodLabel
+      .replace(/^Instant Debit \(/i, '')
+      .replace(/\s*\(ACH\s*••••\s*/i, '•••• ')
+      .replace(/\)$/, ''),
+  };
   const approved = input.status === 'approved';
   await deliver({
     to,

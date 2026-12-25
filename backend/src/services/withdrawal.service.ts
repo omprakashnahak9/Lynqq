@@ -56,6 +56,19 @@ function emit(change: WithdrawalChange): void {
 
 const toRupees = (paise: number): number => Math.round(paise) / 100;
 
+/**
+ * Legacy method labels stored before the label-format change contain the
+ * US term "(ACH •••• 1234)" / "Instant Debit (...)". Normalize everywhere
+ * a label is stored or shown so emails/UI never surface the old format.
+ */
+export function sanitizeMethodLabel(label: string): string {
+  return label
+    .replace(/^Instant Debit \(/i, '')
+    .replace(/\s*\(ACH\s*••••\s*/i, '•••• ')
+    .replace(/\)$/, '')
+    .trim();
+}
+
 interface MentorRef {
   _id: unknown;
   name: string;
@@ -73,7 +86,7 @@ function toPublicWithdrawal(
   return {
     id: String(doc._id),
     amount: toRupees(doc.amountPaise),
-    methodLabel: doc.methodLabel,
+    methodLabel: sanitizeMethodLabel(doc.methodLabel),
     status: doc.status,
     mentor: mentor
       ? { id: String(mentor._id), name: mentor.name, email: mentor.email }
@@ -107,11 +120,11 @@ export async function requestWithdrawal(
   // Snapshot the destination at request time so the admin can pay out even
   // if the mentor later edits/removes the method. Full secrets stay encrypted.
   let snapshot: Partial<IWithdrawalRequest> = {};
-  let methodLabel = input.methodLabel.trim();
+  let methodLabel = sanitizeMethodLabel(input.methodLabel.trim());
   if (input.payoutMethodId) {
     const method = await PayoutMethod.findOne({ _id: input.payoutMethodId, userId: mentorId }).lean();
     if (!method) throw AppError.notFound('Payout method not found.');
-    methodLabel = method.label;
+    methodLabel = sanitizeMethodLabel(method.label);
     snapshot = {
       payoutKind: method.kind,
       payoutBankName: method.bankName,
@@ -138,7 +151,7 @@ export async function requestWithdrawal(
   });
 
   try {
-    await debitWallet(mentorId, amountPaise, `Withdrawal to ${input.methodLabel.trim()}`, {
+    await debitWallet(mentorId, amountPaise, `Withdrawal to ${methodLabel}`, {
       reference: `withdrawal:${String(id)}:debit`,
       type: 'withdrawal',
     });
