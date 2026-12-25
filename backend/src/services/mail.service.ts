@@ -64,15 +64,15 @@ function wrapEmailHtml(innerHtml: string): string {
   const displayFont = `'Plus Jakarta Sans',Arial,Helvetica,sans-serif`;
   const bodyFont = `'DM Sans',Arial,Helvetica,sans-serif`;
   return `<!DOCTYPE html>
-<html lang="en"><body style="margin:0;padding:0;background-color:#030408;">
-<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#030408;">
+<html lang="en"><body style="margin:0;padding:0;background-color:#f7f9fc;">
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#f7f9fc;">
 <tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#060710;border-radius:16px;overflow:hidden;">
+<table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
 <tr><td style="background:linear-gradient(180deg,#1648d8 0%,#071952 55%,#030408 100%);padding:44px 24px 36px;text-align:center;">
 <img src="${siteUrl}/icon.svg" width="64" height="64" alt="LYNQQ" style="display:block;margin:0 auto;border-radius:14px;">
 <div style="margin-top:12px;font-family:${displayFont};font-size:12px;font-weight:600;letter-spacing:2px;color:#73ebff;">EXPERT MENTORSHIP NETWORK</div>
 </td></tr>
-<tr><td style="padding:28px 24px 8px;font-family:${bodyFont};font-size:15px;line-height:1.6;color:#ffffff;">
+<tr><td style="padding:28px 24px 8px;font-family:${bodyFont};font-size:15px;line-height:1.6;color:#0a131a;">
 ${innerHtml}
 </td></tr>
 <tr><td style="padding:16px 24px 28px;text-align:center;">
@@ -82,11 +82,11 @@ ${innerHtml}
 </td></tr></table>
 </td></tr>
 <tr><td style="padding:0 24px 24px;text-align:center;font-family:${bodyFont};font-size:13px;">
-<a href="https://www.linkedin.com/in/omprakashnahak" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">LinkedIn</a>
-<a href="https://x.com" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">X</a>
-<a href="https://www.instagram.com/om_prakashnahak/" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">Instagram</a>
+<a href="https://www.linkedin.com/in/omprakashnahak" target="_blank" rel="noopener" style="color:#0070ff;text-decoration:none;margin:0 10px;">LinkedIn</a>
+<a href="https://x.com" target="_blank" rel="noopener" style="color:#0070ff;text-decoration:none;margin:0 10px;">X</a>
+<a href="https://www.instagram.com/om_prakashnahak/" target="_blank" rel="noopener" style="color:#0070ff;text-decoration:none;margin:0 10px;">Instagram</a>
 </td></tr>
-<tr><td style="background:linear-gradient(180deg,#030408 0%,#071952 60%,#1648d8 100%);padding:28px 24px;text-align:center;font-family:${bodyFont};font-size:12px;line-height:1.7;color:#c8e1ff;">
+<tr><td style="background-color:#f7f9fc;border-top:1px solid #e2e8f0;padding:28px 24px;text-align:center;font-family:${bodyFont};font-size:12px;line-height:1.7;color:#475569;">
 This is an automated email from LYNQQ. Please do not reply directly.<br>
 Need help? Contact us at omprakashnahak9@gmail.com<br>
 © LYNQQ — Expert Mentorship Network
