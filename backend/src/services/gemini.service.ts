@@ -6,15 +6,19 @@ import { env } from '../config/env.js';
  * GEMINI_MODEL as an override and fall back to the rolling "latest" alias so
  * summaries keep working after a retirement without a redeploy.
  */
-export const FALLBACK_GEMINI_MODELS = ['gemini-flash-latest'] as const;
+// Verified live against the project key (Dec 2026): the 2.5-flash family
+// returns 404 "no longer available to new users" for this key, and the
+// rolling `gemini-flash-latest` alias can be very slow. The 3.5-flash
+// family is the current free-tier generation and responds correctly.
+export const FALLBACK_GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'] as const;
 /**
  * Non-streaming fallback for live-note excerpts when the Live API session is
  * unavailable. These must be generateContent-capable models (the streaming
  * `gemini-transcribe-live-1` cannot be used here).
  */
 export const FALLBACK_LIVE_MODELS = [
-  'gemini-flash-lite-latest',
-  'gemini-flash-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
 ] as const;
 
 let client: GoogleGenAI | null = null;
