@@ -27,8 +27,10 @@ const EXTRACT_SCHEMA = {
   properties: {
     roleTitle: { type: 'string' },
     company: { type: 'string' },
-    sector: { type: 'string', enum: [...SECTORS, ''] },
-    experienceBucket: { type: 'string', enum: [...EXPERIENCE_BUCKETS, ''] },
+    // No enum here: Gemini rejects empty-string enum members, and the
+    // values are validated against SECTORS/EXPERIENCE_BUCKETS below anyway.
+    sector: { type: 'string' },
+    experienceBucket: { type: 'string' },
     expertise: { type: 'array', items: { type: 'string' } },
     portfolioUrl: { type: 'string' },
     pitch: { type: 'string' },
@@ -113,7 +115,8 @@ export async function extractResumeFields(
       const parsed = JSON.parse(cleaned) as Record<string, unknown>;
 
       const sectorRaw = cleanString(parsed.sector, 40);
-      const bucketRaw = cleanString(parsed.experienceBucket, 40);
+      // Models may return "3-5 years" (hyphen) while buckets use "3–5 years".
+      const bucketRaw = cleanString(parsed.experienceBucket, 40)?.replace(/-/g, '–').replace(/\s+/g, ' ');
       const portfolio = cleanString(parsed.portfolioUrl, 300);
       let portfolioUrl: string | null = null;
       if (portfolio) {
