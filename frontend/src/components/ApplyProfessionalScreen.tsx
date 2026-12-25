@@ -7,6 +7,7 @@ import {
   FileCheck2,
   FileText,
   Globe,
+  Loader2,
   Moon,
   Plus,
   ShieldCheck,
@@ -15,7 +16,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type {ThemeMode} from '../App';
-import {ApiError} from '../lib/api';
+import {ApiError, api} from '../lib/api';
 import type {Sector} from '../data/lynqqCatalog';
 import {LynqqLogo} from './LynqqLogo';
 
@@ -134,6 +135,18 @@ const SECTOR_EXPERTISE_SUGGESTIONS: Record<Sector, string[]> = {
 
 const FORM_STEPS = 6;
 const STATUS_STEP = 7;
+/** Resume upload + OCR pre-fill, shown after the intro (step 1) CTA. */
+const RESUME_STEP = 8;
+
+interface ResumeExtractedFields {
+  roleTitle: string | null;
+  company: string | null;
+  sector: Sector | null;
+  experienceYears: string | null;
+  expertise: string[];
+  portfolioUrl: string | null;
+  pitch: string | null;
+}
 
 const formatFileSize = (bytes: number): string => {
   if (bytes < 1024) return `${bytes} B`;
@@ -220,6 +233,10 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
   });
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
+  const [resumeFileName, setResumeFileName] = useState<string | null>(null);
+  const [resumeExtracting, setResumeExtracting] = useState(false);
+  const [resumeFilledFields, setResumeFilledFields] = useState<string[]>([]);
+  const resumeInputRef = useRef<HTMLInputElement | null>(null);
 
   const fileInputRefs = useRef<Partial<Record<DocumentSlotId, HTMLInputElement | null>>>({});
   const documentFiles = useRef<Partial<Record<DocumentSlotId, File>>>({});
@@ -252,6 +269,9 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       setStep(STATUS_STEP);
     } else {
       setRoleTitle((prev) => prev || defaultRole || '');
+      setResumeFileName(null);
+      setResumeFilledFields([]);
+      setResumeExtracting(false);
       setStep(1);
     }
   }, [isOpen, existingApplication, defaultRole]);
@@ -356,9 +376,68 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
     });
   };
 
+  const handleResumeSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setErrorMsg('');
+    if (file.size > 10 * 1024 * 1024) {
+      setErrorMsg(`"${file.name}" exceeds the 10 MB limit. Please upload a smaller resume.`);
+      return;
+    }
+    setResumeFileName(file.name);
+    setResumeFilledFields([]);
+    setResumeExtracting(true);
+    try {
+      const form = new FormData();
+      form.append('resume', file);
+      const { fields } = await api.post<{ fields: ResumeExtractedFields }>(
+        '/applications/resume/extract',
+        form,
+      );
+      const filled: string[] = [];
+      if (fields.roleTitle) { setRoleTitle(fields.roleTitle); filled.push('role'); }
+      if (fields.company) { setCompany(fields.company); filled.push('company'); }
+      if (fields.sector && SECTORS.includes(fields.sector)) { setSector(fields.sector); filled.push('sector'); }
+      if (fields.experienceYears && EXPERIENCE_OPTIONS.includes(fields.experienceYears)) {
+        setExperienceYears(fields.experienceYears);
+        filled.push('experience');
+      }
+      if (fields.expertise.length > 0) {
+        setExpertise((prev) => {
+          const merged = [...prev];
+          for (const topic of fields.expertise) {
+            if (!merged.some((item) => item.toLowerCase() === topic.toLowerCase())) merged.push(topic);
+          }
+          return merged.slice(0, 12);
+        });
+        filled.push('expertise');
+      }
+      if (fields.portfolioUrl && isValidHttpUrl(fields.portfolioUrl)) {
+        setPortfolioUrl(fields.portfolioUrl);
+        filled.push('portfolio');
+      }
+      if (fields.pitch) { setPitch(fields.pitch); filled.push('pitch'); }
+      setResumeFilledFields(filled);
+      if (filled.length === 0) {
+        setErrorMsg('We could not read details from this resume. Please fill the form manually.');
+      }
+    } catch (error) {
+      setErrorMsg(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not read this resume. Please fill the form manually.',
+      );
+    } finally {
+      setResumeExtracting(false);
+    }
+  };
+
   const handleBack = () => {
     setErrorMsg('');
-    if (step === 1 || step === STATUS_STEP) {
+    if (step === RESUME_STEP) {
+      setStep(1);
+    } else if (step === 1 || step === STATUS_STEP) {
       onClose();
     } else {
       setStep((prev) => prev - 1);
@@ -368,6 +447,11 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
   const handleNext = () => {
     setErrorMsg('');
     if (step === 1) {
+      setStep(RESUME_STEP);
+      return;
+    }
+    if (step === RESUME_STEP) {
+      if (resumeExtracting) return;
       setStep(2);
       return;
     }
@@ -491,7 +575,13 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
   }`;
 
   const ctaLabel =
-    step === 1
+    step === RESUME_STEP
+      ? resumeExtracting
+        ? 'Reading your resume...'
+        : resumeFilledFields.length > 0
+          ? 'Continue to Application'
+          : 'Continue'
+      : step === 1
       ? 'Start Application'
       : step === 5
         ? 'Review Application'
@@ -694,6 +784,95 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                   </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* RESUME — Upload & auto-fill (OCR) */}
+          {step === RESUME_STEP && (
+            <div className="w-full space-y-5">
+              <div className="text-center">
+                <h1
+                  className={`font-display text-[1.55rem] sm:text-[1.9rem] font-bold tracking-[-0.025em] leading-tight [text-wrap:balance] ${
+                    isDark ? 'text-white' : 'text-[#0A131A]'
+                  }`}
+                >
+                  Upload your resume.
+                </h1>
+                <p
+                  className={`mt-1.5 text-xs sm:text-sm ${
+                    isDark ? 'text-white/70' : 'text-[#0A131A]/70'
+                  }`}
+                >
+                  We will read it and auto-fill the application for you — you can review and edit everything.
+                </p>
+              </div>
+
+              <input
+                ref={resumeInputRef}
+                type="file"
+                accept="application/pdf,image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(event) => void handleResumeSelected(event)}
+              />
+              <button
+                type="button"
+                onClick={() => resumeInputRef.current?.click()}
+                disabled={resumeExtracting}
+                className={`w-full rounded-3xl border border-dashed p-6 text-center transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                  isDark
+                    ? 'border-white/25 bg-white/[0.04] hover:bg-white/[0.08]'
+                    : 'border-[#0A131A]/30 bg-white/80 hover:bg-slate-50'
+                }`}
+              >
+                <span
+                  className={`mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full ${
+                    isDark ? 'bg-white/10 text-white' : 'bg-[#0070FF]/10 text-[#0070FF]'
+                  }`}
+                >
+                  {resumeExtracting ? (
+                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Upload className="w-5 h-5" aria-hidden="true" />
+                  )}
+                </span>
+                <span className="block text-sm font-semibold">
+                  {resumeExtracting
+                    ? 'Reading your resume...'
+                    : resumeFileName
+                      ? resumeFileName
+                      : 'Choose resume file'}
+                </span>
+                <span
+                  className={`mt-1 block text-xs ${isDark ? 'text-white/60' : 'text-slate-500'}`}
+                >
+                  PDF, JPG, PNG or WebP · max 10 MB · read only, never stored
+                </span>
+              </button>
+
+              {resumeFilledFields.length > 0 && (
+                <div
+                  className={`rounded-2xl border px-4 py-3 text-xs leading-relaxed ${
+                    isDark
+                      ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-200'
+                      : 'border-emerald-600/25 bg-emerald-50 text-emerald-700'
+                  }`}
+                  role="status"
+                >
+                  <span className="font-semibold">Resume read successfully.</span> Auto-filled:{' '}
+                  {resumeFilledFields.join(', ')}. Please review on the next pages before submitting.
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                disabled={resumeExtracting}
+                className={`w-full text-center text-xs font-semibold underline underline-offset-2 cursor-pointer disabled:opacity-50 ${
+                  isDark ? 'text-white/70' : 'text-[#0A131A]/70'
+                }`}
+              >
+                Skip — fill the form manually
+              </button>
             </div>
           )}
 
@@ -1504,7 +1683,7 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       <footer className="w-full max-w-[460px] mx-auto px-5 sm:px-6 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] shrink-0 space-y-2">
         <button
           type="button"
-          disabled={isSaving}
+          disabled={isSaving || (step === RESUME_STEP && resumeExtracting)}
           onClick={
             step === 6
               ? handleSubmitApplication

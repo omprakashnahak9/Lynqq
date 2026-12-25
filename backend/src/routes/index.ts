@@ -66,6 +66,15 @@ apiRouter.post(
   asyncHandler(applicationController.submit),
 );
 
+apiRouter.post(
+  '/applications/resume/extract',
+  authenticate,
+  verifyOrigin,
+  uploadLimiter,
+  applicationUpload.single('resume'),
+  asyncHandler(applicationController.extractResume),
+);
+
 apiRouter.get(
   '/applications/me',
   authenticate,

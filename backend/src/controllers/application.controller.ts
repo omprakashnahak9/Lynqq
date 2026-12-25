@@ -13,6 +13,8 @@ import {
   professionalApplicationSchema,
   updateApplicationRateSchema,
 } from '../validators/application.validators.js';
+import { extractResumeFields } from '../services/resumeExtract.service.js';
+import { AppError } from '../utils/AppError.js';
 import { broadcastMentorPresence } from '../realtime/socket.js';
 import { notifyMentorFree } from '../services/notify.service.js';
 import { sendData, sendNoContent } from '../utils/http.js';
@@ -38,6 +40,19 @@ export async function submit(req: Request, res: Response): Promise<void> {
     uploadedFiles(req),
   );
   sendData(res, { application }, 201);
+}
+
+/**
+ * Resume OCR extraction for application pre-fill. The file is read by the
+ * model and discarded — never stored.
+ */
+export async function extractResume(req: Request, res: Response): Promise<void> {
+  const file = (req as Request & { file?: Express.Multer.File }).file;
+  if (!file) {
+    throw AppError.validation('Upload a resume file (PDF, JPG, PNG, or WebP) to continue.');
+  }
+  const fields = await extractResumeFields(file.buffer, file.mimetype);
+  sendData(res, { fields });
 }
 
 export async function getMine(req: Request, res: Response): Promise<void> {
