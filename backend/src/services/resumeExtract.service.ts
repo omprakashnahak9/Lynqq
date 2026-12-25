@@ -1,11 +1,8 @@
 import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
 import { AppError } from '../utils/AppError.js';
 import { detectImageType, detectPdf } from '../utils/fileSignature.js';
-import {
-  geminiClient,
-  geminiModels,
-  isGeminiModelUnavailable,
-} from './gemini.service.js';
+import { geminiClient, geminiModels } from './gemini.service.js';
 
 export interface ExtractedResumeFields {
   roleTitle: string | null;
@@ -22,16 +19,19 @@ export interface ExtractedResumeFields {
 const SECTORS = ['Product & AI', 'Venture', 'Design', 'Growth'] as const;
 const EXPERIENCE_BUCKETS = ['3–5 years', '5–8 years', '8–12 years', '12+ years'] as const;
 
+// NOTE: no `nullable: true` — Gemini's schema subset rejects it (400),
+// which surfaced as a generic 503. Missing values come back as "" and are
+// normalized to null below.
 const EXTRACT_SCHEMA = {
   type: 'object',
   properties: {
-    roleTitle: { type: 'string', nullable: true },
-    company: { type: 'string', nullable: true },
-    sector: { type: 'string', enum: [...SECTORS], nullable: true },
-    experienceBucket: { type: 'string', enum: [...EXPERIENCE_BUCKETS], nullable: true },
+    roleTitle: { type: 'string' },
+    company: { type: 'string' },
+    sector: { type: 'string', enum: [...SECTORS, ''] },
+    experienceBucket: { type: 'string', enum: [...EXPERIENCE_BUCKETS, ''] },
     expertise: { type: 'array', items: { type: 'string' } },
-    portfolioUrl: { type: 'string', nullable: true },
-    pitch: { type: 'string', nullable: true },
+    portfolioUrl: { type: 'string' },
+    pitch: { type: 'string' },
   },
   required: ['roleTitle', 'company', 'sector', 'experienceBucket', 'expertise', 'portfolioUrl', 'pitch'],
 } as const;
@@ -45,7 +45,7 @@ Return JSON only, based strictly on what is written in the document — never in
 - expertise: 4 to 10 concrete skills/topics from the resume (short phrases).
 - portfolioUrl: LinkedIn or portfolio URL if present, else null.
 - pitch: a 2–3 sentence professional summary written in first person, based only on the resume.
-Use null for anything not present.`;
+Use an empty string "" for anything not present.`;
 
 /** Gemini accepts PDF inline; images keep their detected type. HEIC is out. */
 const MIME_BY_KIND: Record<string, string> = {
@@ -146,10 +146,16 @@ export async function extractResumeFields(
       };
     } catch (error) {
       lastError = error;
-      if (!isGeminiModelUnavailable(error)) {
-        throw AppError.serviceUnavailable('Could not read this resume. Please fill the form manually.');
-      }
+      // Log the real Gemini error — a generic 503 with no cause is
+      // impossible to debug from logs alone (this bit us once already).
+      logger.warn(
+        { err: error, model },
+        'Resume extraction attempt failed',
+      );
+      // Continue to the next model on ANY failure (transient API errors
+      // included); the final 503 still hides internals from the client.
     }
   }
-  throw lastError ?? AppError.serviceUnavailable('Could not read this resume. Please fill the form manually.');
+  void lastError;
+  throw AppError.serviceUnavailable('Could not read this resume. Please fill the form manually.');
 }
