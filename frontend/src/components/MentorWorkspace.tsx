@@ -438,7 +438,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [cardBrand, setCardBrand] = useState<'Visa' | 'Mastercard'>('Visa');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
-  const [walletProvider, setWalletProvider] = useState<'UPI' | 'PayPal' | 'Wise' | 'Payoneer'>('UPI');
+
   const [walletHandle, setWalletHandle] = useState('');
   const [addMethodError, setAddMethodError] = useState('');
 
@@ -1117,7 +1117,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
         return;
       }
     } else if (!walletHandle.trim()) {
-      setAddMethodError(`Enter your ${walletProvider} payout email or handle.`);
+      setAddMethodError('Enter your UPI ID.');
       return;
     }
 
@@ -1140,8 +1140,10 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 cardExpiry: cardExpiry.trim(),
               }
             : {
+                // Backend stores this as kind 'wallet' (existing enum);
+                // for mentors it is always a UPI payout now.
                 kind: 'wallet',
-                walletProvider,
+                walletProvider: 'UPI',
                 walletHandle: walletHandle.trim(),
               },
       );
@@ -4726,7 +4728,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                   [
                     { key: 'bank', label: 'Bank (ACH)' },
                     { key: 'card', label: 'Debit Card' },
-                    { key: 'wallet', label: 'Wallet' },
+                    { key: 'wallet', label: 'UPI' },
                   ] as const
                 ).map((item) => (
                   <button
@@ -4924,26 +4926,8 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               {newMethodKind === 'wallet' && (
                 <div className="space-y-3">
                   <div>
-                    <label htmlFor="wallet-provider" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Payout Provider
-                    </label>
-                    <select
-                      id="wallet-provider"
-                      value={walletProvider}
-                      onChange={(e) =>
-                        setWalletProvider(e.target.value as 'UPI' | 'PayPal' | 'Wise' | 'Payoneer')
-                      }
-                      className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
-                    >
-                      <option value="UPI">UPI</option>
-                      <option value="PayPal">PayPal</option>
-                      <option value="Wise">Wise</option>
-                      <option value="Payoneer">Payoneer</option>
-                    </select>
-                  </div>
-                  <div>
                     <label htmlFor="wallet-handle" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      {walletProvider === 'UPI' ? 'UPI ID' : 'Account Email or Handle'}
+                      UPI ID
                     </label>
                     <input
                       id="wallet-handle"
@@ -4951,9 +4935,12 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                       required
                       value={walletHandle}
                       onChange={(e) => setWalletHandle(e.target.value)}
-                      placeholder={walletProvider === 'UPI' ? 'e.g., elena@okaxis' : 'e.g., elena@studio.co'}
+                      placeholder="e.g., yourname@okaxis"
                       className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
                     />
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      Payouts are sent to this UPI ID (GPay, PhonePe, Paytm, etc.).
+                    </p>
                   </div>
                 </div>
               )}
