@@ -51,24 +51,40 @@ interface MailPayload {
  * plain-text clients still get a clean message.
  */
 function wrapEmailHtml(innerHtml: string): string {
-  // Colors mirror the app theme (frontend/src/index.css): dark base
-  // #030408, hero blues #1648d8 → #071952, CTA gradient blue→cyan.
+  // Layout follows the Canva template the team picked (dark 600px frame,
+  // hero block, centered CTA button, social row, gradient footer), rebuilt
+  // with LYNQQ content + app theme colors (`frontend/src/index.css`):
+  // dark base #030408, hero blues #1648d8 → #071952, CTA gradient blue→cyan.
+  // Images from the Canva export are NOT hot-linked (they expire); the hero
+  // is pure CSS/text so the mail never shows broken images.
+  const siteUrl = env.FRONTEND_URL;
   return `<!DOCTYPE html>
 <html lang="en"><body style="margin:0;padding:0;background-color:#030408;">
 <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color:#030408;">
 <tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#ffffff;border-radius:16px;overflow:hidden;">
-<tr><td style="background:linear-gradient(135deg,#1648d8 0%,#071952 55%,#030408 100%);padding:30px 24px;text-align:center;">
-<span style="font-family:Arial,Helvetica,sans-serif;font-size:24px;font-weight:bold;letter-spacing:2px;color:#ffffff;">LYNQQ</span>
-<div style="margin-top:6px;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:1px;color:#73ebff;">EXPERT MENTORSHIP NETWORK</div>
+<table role="presentation" width="600" border="0" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#060710;border-radius:16px;overflow:hidden;">
+<tr><td style="background:linear-gradient(180deg,#1648d8 0%,#071952 55%,#030408 100%);padding:44px 24px 36px;text-align:center;">
+<span style="font-family:Arial,Helvetica,sans-serif;font-size:34px;font-weight:bold;letter-spacing:3px;color:#ffffff;">LYNQQ</span>
+<div style="margin-top:8px;font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:2px;color:#73ebff;">EXPERT MENTORSHIP NETWORK</div>
 </td></tr>
-<tr><td style="height:4px;background:linear-gradient(95deg,#5b8cff 0%,#eef6ff 50%,#73ebff 100%);font-size:0;line-height:0;">&nbsp;</td></tr>
-<tr><td style="padding:28px 24px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#0a131a;">
+<tr><td style="padding:28px 24px 8px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#ffffff;">
 ${innerHtml}
 </td></tr>
-<tr><td style="background-color:#030408;padding:20px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.6;color:#8ec0ff;">
+<tr><td style="padding:16px 24px 28px;text-align:center;">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" align="center"><tr>
+<td bgcolor="#1648d8" style="border-radius:25px;background:linear-gradient(90deg,#1648d8,#5b8cff);">
+<a href="${siteUrl}" target="_blank" rel="noopener" style="display:block;padding:10px 36px;font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:25px;">Open LYNQQ</a>
+</td></tr></table>
+</td></tr>
+<tr><td style="padding:0 24px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:13px;">
+<a href="https://www.linkedin.com/in/omprakashnahak" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">LinkedIn</a>
+<a href="https://x.com" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">X</a>
+<a href="https://www.instagram.com/om_prakashnahak/" target="_blank" rel="noopener" style="color:#8ec0ff;text-decoration:none;margin:0 10px;">Instagram</a>
+</td></tr>
+<tr><td style="background:linear-gradient(180deg,#030408 0%,#071952 60%,#1648d8 100%);padding:28px 24px;text-align:center;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.7;color:#c8e1ff;">
 This is an automated email from LYNQQ. Please do not reply directly.<br>
-Need help? Contact us at omprakashnahak9@gmail.com
+Need help? Contact us at omprakashnahak9@gmail.com<br>
+© LYNQQ — Expert Mentorship Network
 </td></tr>
 </table>
 </td></tr>
