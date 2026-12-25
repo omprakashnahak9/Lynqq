@@ -77,17 +77,27 @@ const EXPERIENCE_OPTIONS = ['3–5 years', '5–8 years', '8–12 years', '12+ y
 
 const RATE_PRESETS = [2, 3, 5, 8];
 
+/** Proof-of-role document types — applicant picks the one that fits their situation. */
+const ROLE_PROOF_TYPES = [
+  'Employment Letter',
+  'Payslip (last 3 months)',
+  'Incorporation Certificate',
+  'Degree / Certificate',
+  'Professional License',
+  'Work Sample / Portfolio',
+] as const;
+
 const DOCUMENT_REQUIREMENTS: DocumentRequirement[] = [
   {
     id: 'gov_id',
     label: 'Government-Issued ID',
-    description: 'Passport, National ID, or Driver’s License · PDF, JPG, PNG (max 10 MB)',
+    description: 'PAN Card, Passport, or Driver’s License · PDF, JPG, PNG (max 10 MB)',
     required: true,
   },
   {
     id: 'role_proof',
     label: 'Proof of Role or Experience',
-    description: 'Employment letter, company ID, incorporation doc, or degree · PDF, JPG, PNG',
+    description: 'Pick the type that fits you, then upload it · PDF, JPG, PNG',
     required: true,
   },
 ];
@@ -231,6 +241,9 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
   const [resumeExtracting, setResumeExtracting] = useState(false);
   const [resumeFilledFields, setResumeFilledFields] = useState<string[]>([]);
   const resumeInputRef = useRef<HTMLInputElement | null>(null);
+  const [roleProofType, setRoleProofType] = useState<(typeof ROLE_PROOF_TYPES)[number]>(
+    ROLE_PROOF_TYPES[0],
+  );
 
   const fileInputRefs = useRef<Partial<Record<DocumentSlotId, HTMLInputElement | null>>>({});
   const documentFiles = useRef<Partial<Record<DocumentSlotId, File>>>({});
@@ -351,7 +364,8 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
       ...prev,
       [req.id]: {
         id: req.id,
-        label: req.label,
+        // Record which proof type was supplied so reviewers see it as-is.
+        label: req.id === 'role_proof' ? `Proof of Role — ${roleProofType}` : req.label,
         required: req.required,
         fileName: file.name,
         fileSize: formatFileSize(file.size),
@@ -1393,6 +1407,34 @@ export const ApplyProfessionalScreen: React.FC<ApplyProfessionalScreenProps> = (
                           </div>
                         </div>
                       </div>
+
+                      {req.id === 'role_proof' && !uploaded && (
+                        <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Proof of role type">
+                          {ROLE_PROOF_TYPES.map((type) => {
+                            const selected = roleProofType === type;
+                            return (
+                              <button
+                                key={type}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                onClick={() => { setRoleProofType(type); setErrorMsg(''); }}
+                                className={`min-h-[36px] px-3 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                  selected
+                                    ? isDark
+                                      ? 'border-[#73EBFF] bg-[#0070FF]/20 text-[#73EBFF]'
+                                      : 'border-[#0070FF] bg-[#0070FF]/10 text-[#0070FF]'
+                                    : isDark
+                                      ? 'border-white/[0.15] text-white/70 hover:border-white/40'
+                                      : 'border-[#0A131A]/20 text-[#0A131A]/70 hover:border-[#0A131A]/50'
+                                }`}
+                              >
+                                {type}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       <div className="mt-3 flex items-center justify-end gap-2">
                         {uploaded ? (
