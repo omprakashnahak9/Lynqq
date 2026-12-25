@@ -7,7 +7,18 @@ import { User, toPublicUser, type PublicUser, type UserRole } from '../models/Us
 import { AppError } from '../utils/AppError.js';
 import { normalizePhone } from '../utils/phone.js';
 import { uploadAvatar as uploadAvatarToCloudinary } from './cloudinary.service.js';
-import { sendPasswordResetEmail, sendVerificationCodeEmail } from './mail.service.js';
+import {
+  sendPasswordResetEmail,
+  sendVerificationCodeEmail,
+  sendWelcomeEmail,
+} from './mail.service.js';
+
+/** Fire-and-forget welcome mail — never blocks or fails signup/verify. */
+function sendWelcomeQuietly(email: string, name: string): void {
+  void sendWelcomeEmail(email, { name }).catch((error) => {
+    logger.error({ err: error, email }, 'Welcome email delivery failed');
+  });
+}
 import {
   EMAIL_VERIFICATION_CODE_MAX_ATTEMPTS,
   EMAIL_VERIFICATION_CODE_TTL_MS,
@@ -293,6 +304,7 @@ export async function signup(
   }
 
   const publicUser = toPublicUser(user);
+  sendWelcomeQuietly(email, input.name);
   return issueSessionForUser(publicUser.id, meta, {
     tokenVersion: user.tokenVersion,
     user: publicUser,
@@ -512,6 +524,7 @@ export async function verifyEmail(
         existing.emailVerified = true;
         existing.emailVerifiedAt = new Date();
         await existing.save();
+        sendWelcomeQuietly(existing.email, existing.name);
       }
       const publicUser = toPublicUser(existing);
       return issueSessionForUser(publicUser.id, meta, {
@@ -522,6 +535,7 @@ export async function verifyEmail(
 
     await PendingSignup.deleteOne({ _id: pending._id });
     const publicUser = toPublicUser(user);
+    sendWelcomeQuietly(pending.email, pending.name);
     return issueSessionForUser(publicUser.id, meta, {
       tokenVersion: user.tokenVersion,
       user: publicUser,
@@ -548,6 +562,7 @@ export async function verifyEmail(
 
   // Verifying proves ownership of the email address, so sign the user in
   // immediately instead of bouncing them back to the login form.
+  sendWelcomeQuietly(verifiedUser.email, verifiedUser.name);
   const publicUser = toPublicUser(verifiedUser);
   return issueSessionForUser(publicUser.id, meta, {
     tokenVersion: verifiedUser.tokenVersion,

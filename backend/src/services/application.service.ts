@@ -15,6 +15,8 @@ import {
 import type { ProfessionalApplicationInput } from '../validators/application.validators.js';
 import { detectImageType, detectPdf } from '../utils/fileSignature.js';
 import { User } from '../models/User.js';
+import { sendApplicationReceivedEmail } from './mail.service.js';
+import { logger } from '../config/logger.js';
 
 export interface ApplicationFile {
   buffer: Buffer;
@@ -122,6 +124,17 @@ export async function submitApplication(
     status: 'Pending Approval',
     submittedAt: new Date(),
   });
+
+  // Application-received email (fire-and-forget — never fail a submission
+  // because mail is down).
+  void (async () => {
+    const user = await User.findById(userId).select('email').lean<{ email: string } | null>();
+    if (user?.email) {
+      await sendApplicationReceivedEmail(user.email, { roleTitle: input.roleTitle }).catch(
+        (error) => logger.error({ err: error, userId }, 'Application received email delivery failed'),
+      );
+    }
+  })();
 
   return toPublicProfessionalApplication(application);
 }

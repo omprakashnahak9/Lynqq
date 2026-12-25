@@ -250,6 +250,43 @@ export async function sendWalletTopupEmail(
   });
 }
 
+/** Sent once, when an account first becomes active (signup completed). */
+export async function sendWelcomeEmail(to: string, input: { name: string }): Promise<void> {
+  const firstName = escapeHtml(input.name.trim().split(/\s+/)[0] || 'there');
+  await deliver({
+    to,
+    subject: 'Welcome to LYNQQ 🎉',
+    text: `Hi ${input.name.trim().split(/\s+/)[0] || 'there'},\n\nWelcome to LYNQQ — your account is ready. Discover verified mentors, connect instantly for 1-on-1 sessions, and publish insights to the community.\n\nOpen LYNQQ: ${env.FRONTEND_URL}`,
+    html: `<p>Hi ${firstName},</p><p>Welcome to <strong>LYNQQ</strong> — your account is ready. Discover verified mentors, connect instantly for 1-on-1 sessions, and publish insights to the community.</p><p><a href="${env.FRONTEND_URL}">Open LYNQQ</a></p>`,
+  });
+}
+
+/** Sent when a professional application is submitted and under review. */
+export async function sendApplicationReceivedEmail(
+  to: string,
+  input: { roleTitle: string },
+): Promise<void> {
+  await deliver({
+    to,
+    subject: 'We received your LYNQQ mentor application',
+    text: `Thank you for applying as ${input.roleTitle} on LYNQQ. Your application is now under review by our team.\n\nWe will email you once a decision is made. You can track your application status any time in the app.\n\nOpen LYNQQ: ${env.FRONTEND_URL}`,
+    html: `<p>Thank you for applying as <strong>${escapeHtml(input.roleTitle)}</strong> on LYNQQ.</p><p>Your application is now <strong>under review</strong> by our team. We will email you once a decision is made — you can track the status any time in the app.</p><p><a href="${env.FRONTEND_URL}">Open LYNQQ</a></p>`,
+  });
+}
+
+/** Sent when a wallet top-up payment could not be verified/completed. */
+export async function sendWalletTopupFailureEmail(
+  to: string,
+  input: { amountRupees: number },
+): Promise<void> {
+  await deliver({
+    to,
+    subject: 'Your LYNQQ wallet top-up did not go through',
+    text: `We could not complete your wallet top-up of Rs ${input.amountRupees.toFixed(2)}, and no amount has been added to your wallet.\n\nIf money was deducted from your account, it will be refunded automatically by Razorpay within 3–5 business days. You can try adding money again from your wallet.\n\nIf the amount is not refunded within 5 business days, please contact LYNQQ support.`,
+    html: `<p>We could not complete your wallet top-up of <strong>Rs ${input.amountRupees.toFixed(2)}</strong>, and no amount has been added to your wallet.</p><p>If money was deducted, it will be refunded automatically by Razorpay within 3–5 business days. You can try adding money again from your wallet.</p><p>If it is not refunded within 5 business days, please contact LYNQQ support.</p>`,
+  });
+}
+
 export async function sendVerificationCodeEmail(to: string, code: string): Promise<void> {
   await deliver({
     to,

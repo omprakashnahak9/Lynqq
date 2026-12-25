@@ -152,6 +152,17 @@ export async function verifyTopUp(
       signature: input.signature,
     })
   ) {
+    // Failure notification (fire-and-forget; the validation error below is
+    // the user-facing outcome). Amount comes from our own order record.
+    void (async () => {
+      const { sendWalletTopupFailureEmail } = await import('./mail.service.js');
+      const user = await User.findById(userId).select('email').lean<{ email: string } | null>();
+      if (user?.email) {
+        await sendWalletTopupFailureEmail(user.email, {
+          amountRupees: Math.round(order.amountPaise) / 100,
+        }).catch(() => undefined);
+      }
+    })();
     throw AppError.validation('The payment signature could not be verified.');
   }
 
