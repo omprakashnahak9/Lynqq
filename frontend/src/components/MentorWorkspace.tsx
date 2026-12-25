@@ -267,10 +267,17 @@ const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
 ];
 
 function toUiPayoutMethod(dto: PayoutMethodDto): PayoutMethod {
+  // Older saved methods carry legacy labels ("Bank (ACH •••• 1234)",
+  // "Instant Debit (Visa •••• 9014)") — normalize them for display so
+  // re-adding is not required after the label format change.
+  const label = dto.label
+    .replace(/^Instant Debit \(/, '')
+    .replace(/\s*\(ACH\s*••••\s*/i, '•••• ')
+    .replace(/\)$/, '');
   return {
     id: dto.id,
     kind: dto.kind,
-    label: dto.label,
+    label,
     eta:
       dto.kind === 'bank'
         ? '1–2 business days · Rs 0 fee'
@@ -4726,7 +4733,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { key: 'bank', label: 'Bank (ACH)' },
+                    { key: 'bank', label: 'Bank' },
                     { key: 'card', label: 'Debit Card' },
                     { key: 'wallet', label: 'UPI' },
                   ] as const
