@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   BadgeCheck,
-  BarChart3,
   Bookmark,
   Globe,
   MessageSquare,
@@ -30,8 +29,6 @@ interface ProfilePostCardProps {
   onOpen: () => void;
   onDelete?: () => void;
   onBookmark?: () => void;
-  /** Override the derived impression count when real analytics exist. */
-  impressions?: number;
   className?: string;
 }
 
@@ -52,7 +49,6 @@ export const ProfilePostCard: React.FC<ProfilePostCardProps> = ({
   onOpen,
   onDelete,
   onBookmark,
-  impressions,
   className = '',
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -105,8 +101,6 @@ export const ProfilePostCard: React.FC<ProfilePostCardProps> = ({
       ? [post.videoDuration]
       : [];
   const hasMultiMedia = mediaUrls.length > 1;
-  const impressionCount =
-    impressions ?? Math.max(60 + post.likes * 17 + post.comments.length * 9, 60);
   const hasMenu = Boolean(onDelete || onBookmark);
 
   const handleShare = async () => {
@@ -339,21 +333,6 @@ export const ProfilePostCard: React.FC<ProfilePostCardProps> = ({
             <span>{shares}</span>
           </button>
         </div>
-      </div>
-
-      {/* Analytics footer */}
-      <div className="mt-2 flex items-center justify-between border-t border-[#0A131A]/10 pt-2 text-[11px] dark:border-white/10">
-        <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
-          <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="tabular-nums">{impressionCount.toLocaleString()}</span> impressions
-        </span>
-        <button
-          type="button"
-          onClick={onOpen}
-          className="font-semibold text-[#0070FF] hover:underline dark:text-[#66B2FF]"
-        >
-          View analytics
-        </button>
       </div>
     </article>
   );

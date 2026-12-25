@@ -953,6 +953,26 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
     });
   }, [experts, activeTab, sectorFilter, deferredSearchQuery]);
 
+  // Rank mentors for the single-row "Top-rated specialists" showcase on Home:
+  // highest star rating first, then completed sessions, followers, and posts.
+  const topRankedExperts = useMemo(() => {
+    const parseRating = (value: string) => {
+      const n = Number.parseFloat(value);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+    return [...filteredExperts]
+      .sort((a, b) => {
+        const ratingDiff = parseRating(b.rating) - parseRating(a.rating);
+        if (ratingDiff !== 0) return ratingDiff;
+        const sessionsDiff = (b.sessionsCompleted ?? 0) - (a.sessionsCompleted ?? 0);
+        if (sessionsDiff !== 0) return sessionsDiff;
+        const followersDiff = (b.followersCount ?? 0) - (a.followersCount ?? 0);
+        if (followersDiff !== 0) return followersDiff;
+        return (b.postCount ?? 0) - (a.postCount ?? 0);
+      })
+      .slice(0, 5);
+  }, [filteredExperts]);
+
   const filteredPosts = useMemo(
     () =>
       // Posts are not searched — the search bar is mentor-only by design.
@@ -1793,13 +1813,13 @@ export const LynqqWorkspace: React.FC<LynqqWorkspaceProps> = ({
                 </button>
               </div>
 
-              {filteredExperts.length === 0 ? (
+              {topRankedExperts.length === 0 ? (
                 <div className="rounded-2xl border border-[#0A131A]/15 dark:border-slate-800 p-6 text-center text-sm text-slate-500 dark:text-slate-400">
                   No specialists match &ldquo;{searchQuery}&rdquo;.
                 </div>
               ) : (
                 <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory lg:grid lg:grid-cols-5 lg:overflow-visible">
-                  {filteredExperts.map((expert) => (
+                  {topRankedExperts.map((expert) => (
                     <button
                       key={expert.id}
                       type="button"

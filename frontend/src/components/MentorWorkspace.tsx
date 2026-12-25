@@ -146,6 +146,12 @@ interface PayoutMethod {
   label: string;
   eta: string;
   custom?: boolean;
+  bankName?: string | null;
+  holderName?: string | null;
+  accountLast4?: string | null;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
+  walletProvider?: string | null;
 }
 
 interface ClientRequest {
@@ -261,19 +267,54 @@ const INDIAN_BANKS = [
 ] as const;
 
 const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
-  { id: 'ach', kind: 'bank', label: 'State Bank of India •••• 4821', eta: '1–2 business days · Rs 0 fee' },
-  { id: 'debit', kind: 'card', label: 'RuPay •••• 9014', eta: 'Instant transfer · Rs 0 fee' },
-  { id: 'stripe', kind: 'wallet', label: 'UPI', eta: 'Same-day settlement · Rs 0 fee' },
+  {
+    id: 'ach',
+    kind: 'bank',
+    label: 'State Bank of India •••• 4821',
+    eta: '1–2 business days · Rs 0 fee',
+    bankName: 'State Bank of India',
+    accountLast4: '4821',
+  },
+  {
+    id: 'debit',
+    kind: 'card',
+    label: 'RuPay •••• 9014',
+    eta: 'Instant transfer · Rs 0 fee',
+    cardBrand: 'RuPay',
+    cardLast4: '9014',
+  },
+  {
+    id: 'stripe',
+    kind: 'wallet',
+    label: 'UPI',
+    eta: 'Same-day settlement · Rs 0 fee',
+    walletProvider: 'UPI',
+  },
 ];
 
 function toUiPayoutMethod(dto: PayoutMethodDto): PayoutMethod {
   // Older saved methods carry legacy labels ("Bank (ACH •••• 1234)",
   // "Instant Debit (Visa •••• 9014)") — normalize them for display so
   // re-adding is not required after the label format change.
-  const label = dto.label
+  let label = dto.label
     .replace(/^Instant Debit \(/, '')
-    .replace(/\s*\(ACH\s*••••\s*/i, '•••• ')
-    .replace(/\)$/, '');
+    .replace(/\s*\(ACH\s*••••\s*/i, ' •••• ')
+    .replace(/\)$/, '')
+    .trim();
+
+  if (dto.kind === 'bank' && dto.bankName?.trim()) {
+    const last4 = dto.accountLast4 ?? dto.label.match(/(\d{4})/)?.[1] ?? '';
+    label = last4 ? `${dto.bankName.trim()} •••• ${last4}` : dto.bankName.trim();
+  } else if (dto.kind === 'card' && dto.cardBrand?.trim()) {
+    const last4 = dto.cardLast4 ?? dto.label.match(/(\d{4})/)?.[1] ?? '';
+    label = last4 ? `${dto.cardBrand.trim()} •••• ${last4}` : dto.cardBrand.trim();
+  } else if (
+    dto.kind === 'wallet' &&
+    (dto.walletProvider?.toUpperCase() === 'UPI' || /\bupi\b/i.test(dto.label))
+  ) {
+    label = 'UPI';
+  }
+
   return {
     id: dto.id,
     kind: dto.kind,
@@ -285,6 +326,12 @@ function toUiPayoutMethod(dto: PayoutMethodDto): PayoutMethod {
           ? 'Instant transfer · Rs 0 fee'
           : 'Same-day settlement',
     custom: true,
+    bankName: dto.bankName,
+    holderName: dto.holderName,
+    accountLast4: dto.accountLast4,
+    cardBrand: dto.cardBrand,
+    cardLast4: dto.cardLast4,
+    walletProvider: dto.walletProvider,
   };
 }
 
@@ -2934,73 +2981,6 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                 </div>
               )}
 
-
-              {/* Payout methods (server-backed; details encrypted at rest) */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display text-base sm:text-lg font-bold text-[#0A131A] dark:text-white">
-                    Payout methods
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddMethodError('');
-                      setShowAddPayoutModal(true);
-                    }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#0070FF] px-3.5 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    Add bank / card
-                  </button>
-                </div>
-                {payoutMethods.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    No payout method yet. Add your bank account or UPI ID so withdrawals can be paid out.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {payoutMethods.map((method) => (
-                      <div
-                        key={method.id}
-                        className="flex items-center justify-between gap-3 rounded-2xl border border-[#0A131A]/12 dark:border-white/10 bg-white/80 dark:bg-white/[0.04] px-4 py-3"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setPayoutMethodId(method.id)}
-                          aria-pressed={payoutMethodId === method.id}
-                          className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
-                        >
-                          <span
-                            className={`h-2.5 w-2.5 shrink-0 rounded-full border-2 ${
-                              payoutMethodId === method.id
-                                ? 'border-[#0070FF] bg-[#0070FF]'
-                                : 'border-slate-400 bg-transparent'
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span className="min-w-0">
-                            <span className="block truncate text-sm font-semibold text-[#0A131A] dark:text-white">
-                              {method.label}
-                            </span>
-                            <span className="block text-[11px] text-slate-500 dark:text-slate-400">
-                              {method.eta}
-                              {payoutMethodId === method.id ? ' · Active' : ''}
-                            </span>
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePayoutMethod(method.id)}
-                          aria-label={`Remove ${method.label}`}
-                          className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
 
               {/* Transactions List */}
               <div className="pt-1 space-y-3">

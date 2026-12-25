@@ -14,26 +14,55 @@ interface AccountsScreenProps {
   onClose: () => void;
 }
 
+function cleanLabelName(raw: string): string {
+  return raw
+    .replace(/^Instant Debit\s*\(/i, '')
+    .replace(/\s*\(ACH[^)]*\)/gi, '')
+    .replace(/[•*]{2,}\s*\d{0,4}/g, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\)$/, '')
+    .replace(/\s*[-–·]\s*$/, '')
+    .trim();
+}
+
 function getCardMeta(method: WithdrawPayoutMethod) {
-  const last4Match = method.label.match(/(\d{4})/);
-  const last4 = last4Match ? `**** ${last4Match[1]}` : 'Verified';
+  const digitsLast4 =
+    method.accountLast4 ||
+    method.cardLast4 ||
+    method.label.match(/(\d{4})/)?.[1] ||
+    '';
+  const last4 = digitsLast4 ? `**** ${digitsLast4}` : 'Verified';
 
-  let shortTitle = method.label.replace(/\s*\([^)]*\)\s*/g, '').trim();
-  if (!shortTitle) shortTitle = 'Payout Account';
-
-  let brand = 'PAYOUT';
+  let brand = 'Payout';
   let subBrand = last4;
+  let shortTitle = cleanLabelName(method.label) || 'Payout Account';
 
   if (method.kind === 'bank') {
-    brand = 'ACH';
+    const savedBank = method.bankName?.trim() || cleanLabelName(method.label);
+    brand = savedBank || 'Bank';
+    shortTitle = brand;
     subBrand = `Bank · ${last4}`;
   } else if (method.kind === 'card') {
-    brand = method.label.toLowerCase().includes('mastercard') ? 'MC' : 'VISA';
-    subBrand = `Debit · ${last4}`;
+    const savedBrand = method.cardBrand?.trim() || cleanLabelName(method.label);
+    brand = savedBrand || 'Card';
+    shortTitle = brand;
+    subBrand = `Card · ${last4}`;
   } else {
-    const provider = method.label.split('(')[0].trim().split(' ')[0].toUpperCase();
-    brand = provider || 'WALLET';
-    subBrand = 'Payouts';
+    const isUpi =
+      method.walletProvider?.toUpperCase() === 'UPI' ||
+      /\bupi\b/i.test(method.label);
+    if (isUpi) {
+      brand = 'UPI';
+      shortTitle = 'UPI';
+      subBrand = '';
+    } else {
+      const provider =
+        method.walletProvider?.trim() ||
+        cleanLabelName(method.label.split('(')[0] ?? '');
+      brand = provider || 'Wallet';
+      shortTitle = brand;
+      subBrand = '';
+    }
   }
 
   // Split eta like "1–2 business days · Rs 0 fee" into primary + secondary
@@ -45,6 +74,7 @@ function getCardMeta(method: WithdrawPayoutMethod) {
     shortTitle,
     brand,
     subBrand,
+    holderName: method.holderName?.trim() || '',
     primaryMetric,
     secondaryMetric,
   };
@@ -283,7 +313,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                       selectCardAtIndex(idx);
                     }
                   }}
-                  aria-label={`${meta.shortTitle} ${meta.subBrand}`}
+                  aria-label={meta.subBrand ? `${meta.shortTitle} ${meta.subBrand}` : meta.shortTitle}
                   className={`shrink-0 rounded-[30px] p-2.5 border transition-all duration-300 cursor-pointer ${
                     isCentered
                       ? 'bg-white/95 dark:bg-white/[0.06] border-[#0A131A]/10 dark:border-white/[0.15] shadow-[0_14px_34px_rgba(10,19,26,0.1)] dark:shadow-[0_18px_40px_rgba(0,0,0,0.5)] scale-100 opacity-100'
@@ -292,19 +322,19 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                   style={{width: `${cardWidth}px`, height: '366px'}}
                 >
                   <div
-                    className="w-full h-full rounded-[22px] p-5 relative overflow-hidden flex flex-col justify-between"
+                    className="w-full h-full rounded-[22px] p-5 relative overflow-hidden flex flex-col justify-between gap-3"
                     style={{background: finish.background}}
                   >
                     {/* Top Row: Vertical Holder Name + Active / Remove Pill */}
-                    <div className="flex items-start justify-between">
+                    <div className="flex items-start justify-between min-h-0">
                       <span
-                        className={`font-display text-[11px] font-medium uppercase tracking-[0.2em] select-none ${finish.inkClass}`}
+                        className={`font-display max-h-[112px] overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-medium uppercase tracking-[0.2em] select-none ${finish.inkClass}`}
                         style={{writingMode: 'vertical-rl'}}
                       >
-                        {mentorName}
+                        {meta.holderName || mentorName}
                       </span>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {isActiveMethod && (
                           <span className="px-2.5 py-1 rounded-full bg-black/15 backdrop-blur-xs text-[10px] font-semibold text-white inline-flex items-center gap-1">
                             <Check className="w-3 h-3" aria-hidden="true" />
@@ -327,18 +357,28 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = ({
                       </div>
                     </div>
 
-                    {/* Bottom Row: Vertical Network Brand + Contactless Symbol */}
-                    <div className="flex items-end justify-between">
+                    {/* Bottom Row: Vertical Bank / Card / UPI Name + Contactless Symbol */}
+                    <div className="flex items-end justify-between gap-2 min-h-0">
                       <div
-                        className={`flex items-baseline gap-2 ${finish.inkClass}`}
+                        className={`flex flex-col items-start gap-1 min-h-0 ${finish.inkClass}`}
                         style={{writingMode: 'vertical-rl'}}
                       >
-                        <span className="font-display text-[1.65rem] font-extrabold italic tracking-tight leading-none">
+                        <span
+                          className={`font-display max-h-[175px] overflow-hidden text-ellipsis whitespace-nowrap font-extrabold italic tracking-tight leading-none ${
+                            meta.brand.length <= 6
+                              ? 'text-[1.55rem]'
+                              : meta.brand.length <= 12
+                                ? 'text-[1.12rem]'
+                                : 'text-[0.92rem]'
+                          }`}
+                        >
                           {meta.brand}
                         </span>
-                        <span className={`text-[11px] font-medium tracking-wide ${finish.mutedInkClass}`}>
-                          {meta.subBrand}
-                        </span>
+                        {meta.subBrand && (
+                          <span className={`text-[11px] font-medium tracking-wide whitespace-nowrap ${finish.mutedInkClass}`}>
+                            {meta.subBrand}
+                          </span>
+                        )}
                       </div>
 
                       {/* Contactless Waves SVG (matches bottom-right mark in reference) */}

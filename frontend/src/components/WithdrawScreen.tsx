@@ -20,6 +20,12 @@ export interface WithdrawPayoutMethod {
   label: string;
   eta: string;
   custom?: boolean;
+  bankName?: string | null;
+  holderName?: string | null;
+  accountLast4?: string | null;
+  cardBrand?: string | null;
+  cardLast4?: string | null;
+  walletProvider?: string | null;
 }
 
 type WithdrawResult =
