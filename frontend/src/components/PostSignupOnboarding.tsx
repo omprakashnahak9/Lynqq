@@ -182,6 +182,21 @@ export const PostSignupOnboarding: React.FC<PostSignupOnboardingProps> = ({
       { timeout: 15_000, maximumAge: 60_000 },
     );
   };
+
+  // Auto-detect as soon as the user reaches the final details page
+  // (step 5) instead of waiting for a manual click. Runs once per
+  // onboarding session; the button stays available for retry/manual edit.
+  const autoDetectTriedRef = useRef(false);
+  useEffect(() => {
+    if (step === 5 && !autoDetectTriedRef.current) {
+      autoDetectTriedRef.current = true;
+      handleDetectLocation();
+    }
+    // handleDetectLocation is re-created each render; step transition is
+    // the only intended trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
   const handleBack = () => {
     setErrorMsg('');
     if (step === 1) {
