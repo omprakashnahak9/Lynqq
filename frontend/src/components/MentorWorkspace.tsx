@@ -431,7 +431,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [newMethodKind, setNewMethodKind] = useState<'bank' | 'card' | 'wallet'>('bank');
   const [bankHolderName, setBankHolderName] = useState(() => user?.name || 'Elena Rostova');
   const [bankName, setBankName] = useState('');
-  const [bankNameCustom, setBankNameCustom] = useState(false);
+  const [bankListOpen, setBankListOpen] = useState(false);
   const [bankAccountType, setBankAccountType] = useState<'Checking' | 'Savings'>('Checking');
   const [routingNumber, setRoutingNumber] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
@@ -1150,7 +1150,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
       setPayoutMethodId(created.id);
       setWithdrawSuccess(`Added ${created.label} as your active payout method.`);
       setBankName('');
-      setBankNameCustom(false);
+      setBankListOpen(false);
       setRoutingNumber('');
       setAccountNumber('');
       setCardNumber('');
@@ -4766,39 +4766,57 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                       <label htmlFor="bank-name" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                         Bank Name
                       </label>
-                      <select
-                        id="bank-name"
-                        required={!bankNameCustom}
-                        value={bankNameCustom ? 'Other Bank' : bankName}
-                        onChange={(e) => {
-                          if (e.target.value === 'Other Bank') {
-                            setBankNameCustom(true);
-                            setBankName('');
-                            window.setTimeout(() => document.getElementById('bank-name-custom')?.focus(), 50);
-                          } else {
-                            setBankNameCustom(false);
-                            setBankName(e.target.value);
-                          }
-                        }}
-                        className="w-full min-h-[42px] px-3 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
-                      >
-                        <option value="" disabled>Select bank</option>
-                        {INDIAN_BANKS.map((bank) => (
-                          <option key={bank} value={bank}>{bank}</option>
-                        ))}
-                      </select>
-                      {bankNameCustom && (
+                      <div className="relative">
                         <input
-                          id="bank-name-custom"
+                          id="bank-name"
                           type="text"
                           required
+                          autoComplete="off"
                           value={bankName}
-                          onChange={(e) => setBankName(e.target.value)}
-                          placeholder="Type your bank name"
-                          aria-label="Custom bank name"
-                          className="mt-2 w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
+                          onChange={(e) => {
+                            setBankName(e.target.value);
+                            setBankListOpen(true);
+                          }}
+                          onFocus={() => setBankListOpen(true)}
+                          onBlur={() =>
+                            window.setTimeout(() => setBankListOpen(false), 150)
+                          }
+                          placeholder="Type or select your bank"
+                          className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
                         />
-                      )}
+                        {bankListOpen &&
+                          (() => {
+                            const query = bankName.trim().toLowerCase();
+                            const suggestions = INDIAN_BANKS.filter(
+                              (bank) =>
+                                bank !== 'Other Bank' &&
+                                (!query || bank.toLowerCase().includes(query)),
+                            );
+                            if (suggestions.length === 0) return null;
+                            return (
+                              <ul
+                                className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-2xl border border-[#0A131A]/20 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg"
+                                aria-label="Bank suggestions"
+                              >
+                                {suggestions.map((bank) => (
+                                  <li key={bank}>
+                                    <button
+                                      type="button"
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        setBankName(bank);
+                                        setBankListOpen(false);
+                                      }}
+                                      className="w-full px-4 py-2 text-left text-sm text-[#0A131A] dark:text-white hover:bg-[#0070FF]/10 dark:hover:bg-white/10 cursor-pointer"
+                                    >
+                                      {bank}
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            );
+                          })()}
+                      </div>
                     </div>
                     <div>
                       <label htmlFor="bank-type" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
