@@ -22,6 +22,11 @@ export interface IWithdrawalRequest {
   status: WithdrawalStatus;
   reviewedBy: Types.ObjectId | null;
   reviewedAt: Date | null;
+  /** RazorpayX transfer id once payout is initiated (real or simulated). */
+  payoutTransferId: string | null;
+  /** True when the transfer is simulated (RazorpayX not activated yet). */
+  payoutSimulated: boolean;
+  payoutProcessedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -59,6 +64,9 @@ const withdrawalRequestSchema = new Schema<IWithdrawalRequest>(
     },
     reviewedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     reviewedAt: { type: Date, default: null },
+    payoutTransferId: { type: String, default: null, trim: true, maxlength: 80 },
+    payoutSimulated: { type: Boolean, default: false },
+    payoutProcessedAt: { type: Date, default: null },
   },
   { timestamps: true, versionKey: false },
 );

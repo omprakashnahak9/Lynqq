@@ -7,6 +7,8 @@ import {
   type WithdrawalStatus,
 } from '../models/WithdrawalRequest.js';
 import { creditWallet, debitWallet } from './wallet.service.js';
+import { env } from '../config/env.js';
+import { randomUUID } from 'node:crypto';
 import { PayoutMethod } from '../models/PayoutMethod.js';
 import { decryptPayoutSnapshot } from './payoutMethod.service.js';
 
@@ -20,6 +22,10 @@ export interface PublicWithdrawal {
   payoutDetails: import('./payoutMethod.service.js').PayoutDestinationDetails | null;
   createdAt: string;
   reviewedAt: string | null;
+  /** Transfer reference once payout is initiated (simulated until RazorpayX). */
+  payoutTransferId: string | null;
+  payoutSimulated: boolean;
+  payoutProcessedAt: string | null;
 }
 
 export interface WithdrawalChange {
@@ -77,6 +83,11 @@ function toPublicWithdrawal(
       : null,
     createdAt: new Date(doc.createdAt).toISOString(),
     reviewedAt: doc.reviewedAt ? new Date(doc.reviewedAt).toISOString() : null,
+    payoutTransferId: doc.payoutTransferId ?? null,
+    payoutSimulated: doc.payoutSimulated ?? false,
+    payoutProcessedAt: doc.payoutProcessedAt
+      ? new Date(doc.payoutProcessedAt).toISOString()
+      : null,
   };
 }
 
@@ -183,6 +194,23 @@ export async function reviewWithdrawal(
   doc.status = status;
   doc.reviewedBy = new Types.ObjectId(adminId);
   doc.reviewedAt = new Date();
+  if (status === 'approved') {
+    // Payout initiation. Until RazorpayX is activated (keys configured),
+    // the transfer is SIMULATED: a reference is recorded and the payout is
+    // marked processed so the full approve→paid flow is exercised and
+    // visible in admin — no money moves. When RazorpayX keys land, this
+    // branch calls the real transfer API instead.
+    if (env.razorpayxConfigured) {
+      logger.warn(
+        { withdrawalId },
+        'RazorpayX keys configured but transfer integration not enabled yet; recording payout as pending manual processing',
+      );
+    } else {
+      doc.payoutTransferId = `sim_${randomUUID().slice(0, 12)}`;
+      doc.payoutSimulated = true;
+      doc.payoutProcessedAt = new Date();
+    }
+  }
   await doc.save();
 
   if (status === 'rejected') {

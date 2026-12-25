@@ -3631,12 +3631,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       ? `Reviewed ${formatDate(selectedWithdrawal.reviewedAt)}`
                       : 'Funds held in escrow'}
                   </p>
+                  {selectedWithdrawal.payoutTransferId && (
+                    <p className="mt-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      Payout {selectedWithdrawal.payoutSimulated ? 'simulated' : 'processed'}
+                      {selectedWithdrawal.payoutProcessedAt
+                        ? ` · ${formatDate(selectedWithdrawal.payoutProcessedAt)}`
+                        : ''}
+                      {' · Ref '}
+                      {selectedWithdrawal.payoutTransferId}
+                      {selectedWithdrawal.payoutSimulated ? ' (RazorpayX not activated yet)' : ''}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="rounded-2xl bg-[var(--la-primary-soft)] p-4 text-xs leading-relaxed text-[var(--la-primary-ink)]">
-                Approving releases the payout status so you can complete transfer via{' '}
-                <strong>{selectedWithdrawal.methodLabel}</strong>. Rejecting immediately refunds{' '}
+                Approving initiates the payout to <strong>{selectedWithdrawal.methodLabel}</strong> —
+                currently <strong>simulated</strong> until RazorpayX is activated. Rejecting immediately refunds{' '}
                 <strong>{inr(selectedWithdrawal.amount)}</strong> back to the mentor’s LYNQQ wallet.
               </div>
             </>

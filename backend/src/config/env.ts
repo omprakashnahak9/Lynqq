@@ -82,6 +82,10 @@ const envSchema = z
     // these values the wallet still loads, but top-up orders return 503.
     RAZORPAY_KEY_ID: z.string().trim().optional(),
     RAZORPAY_KEY_SECRET: z.string().trim().optional(),
+    // RazorpayX (outgoing payouts). Absent = withdrawals are simulated on
+    // approval until RazorpayX is activated and these keys are set.
+    RAZORPAYX_KEY_ID: z.string().trim().optional(),
+    RAZORPAYX_KEY_SECRET: z.string().trim().optional(),
 
     // WebRTC meetings. MEETING_TOKEN_SECRET signs short-lived recorder/media
     // tokens; it MUST be its own secret in production (no fallback reuse of
@@ -286,6 +290,7 @@ export const env = {
     raw.CLOUDINARY_CLOUD_NAME && raw.CLOUDINARY_API_KEY && raw.CLOUDINARY_API_SECRET,
   ),
   razorpayConfigured: Boolean(raw.RAZORPAY_KEY_ID && raw.RAZORPAY_KEY_SECRET),
+  razorpayxConfigured: Boolean(raw.RAZORPAYX_KEY_ID && raw.RAZORPAYX_KEY_SECRET),
   accessTokenSecret,
   meetingTokenSecret,
   iceServers,

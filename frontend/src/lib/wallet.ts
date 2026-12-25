@@ -61,6 +61,10 @@ export interface WithdrawalRequestDto {
   payoutDetails: PayoutDestinationDetails | null;
   createdAt: string;
   reviewedAt: string | null;
+  /** Transfer reference after approval (simulated until RazorpayX is live). */
+  payoutTransferId?: string | null;
+  payoutSimulated?: boolean;
+  payoutProcessedAt?: string | null;
 }
 
 /** Mentor withdrawal: funds are held server-side until an admin reviews. */
