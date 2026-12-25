@@ -261,9 +261,9 @@ const INDIAN_BANKS = [
 ] as const;
 
 const INITIAL_PAYOUT_METHODS: PayoutMethod[] = [
-  { id: 'ach', kind: 'bank', label: 'Bank Account (ACH ·••• 4821)', eta: '1–2 business days · Rs 0 fee' },
-  { id: 'debit', kind: 'card', label: 'Instant Debit (Visa •••• 9014)', eta: 'Instant transfer · Rs 0 fee' },
-  { id: 'stripe', kind: 'wallet', label: 'Stripe Connect Payouts', eta: 'Same-day settlement · Rs 0 fee' },
+  { id: 'ach', kind: 'bank', label: 'State Bank of India •••• 4821', eta: '1–2 business days · Rs 0 fee' },
+  { id: 'debit', kind: 'card', label: 'RuPay •••• 9014', eta: 'Instant transfer · Rs 0 fee' },
+  { id: 'stripe', kind: 'wallet', label: 'UPI', eta: 'Same-day settlement · Rs 0 fee' },
 ];
 
 function toUiPayoutMethod(dto: PayoutMethodDto): PayoutMethod {
@@ -435,7 +435,7 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
   const [bankAccountType, setBankAccountType] = useState<'Checking' | 'Savings'>('Checking');
   const [routingNumber, setRoutingNumber] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
-  const [cardBrand, setCardBrand] = useState<'Visa' | 'Mastercard'>('Visa');
+  const [cardBrand, setCardBrand] = useState<'RuPay' | 'Visa' | 'Mastercard' | 'American Express'>('RuPay');
   const [cardNumber, setCardNumber] = useState('');
   const [cardExpiry, setCardExpiry] = useState('');
 
@@ -4880,11 +4880,13 @@ export const MentorWorkspace: React.FC<MentorWorkspaceProps> = ({
                     <select
                       id="card-brand"
                       value={cardBrand}
-                      onChange={(e) => setCardBrand(e.target.value as 'Visa' | 'Mastercard')}
+                      onChange={(e) => setCardBrand(e.target.value as 'RuPay' | 'Visa' | 'Mastercard' | 'American Express')}
                       className="w-full min-h-[42px] px-4 rounded-2xl border border-[#0A131A]/30 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0A131A] dark:text-white focus:outline-none focus:border-[#0070FF]"
                     >
-                      <option value="Visa">Visa Debit</option>
-                      <option value="Mastercard">Mastercard Debit</option>
+                      <option value="RuPay">RuPay</option>
+                      <option value="Visa">Visa</option>
+                      <option value="Mastercard">Mastercard</option>
+                      <option value="American Express">American Express</option>
                     </select>
                   </div>
                   <div className="grid grid-cols-3 gap-3">

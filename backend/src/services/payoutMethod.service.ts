@@ -77,7 +77,7 @@ export async function createPayoutMethod(
       ifsc: input.ifsc!.trim().toUpperCase(),
       accountNumberEnc: encryptSecret(account),
       accountLast4: last4,
-      label: `${input.bankName.trim()} (ACH •••• ${last4})`,
+      label: `${input.bankName.trim()} •••• ${last4}`,
     });
     return toPublicPayoutMethod(doc);
   }
@@ -97,7 +97,7 @@ export async function createPayoutMethod(
       cardBrand: brand,
       cardLast4: last4,
       cardExpiry: input.cardExpiry!.trim(),
-      label: `Instant Debit (${brand} •••• ${last4})`,
+      label: `${brand} •••• ${last4}`,
     });
     return toPublicPayoutMethod(doc);
   }
@@ -111,7 +111,10 @@ export async function createPayoutMethod(
     ...base,
     walletProvider: provider,
     walletHandleEnc: encryptSecret(handle),
-    label: `${provider} (${handle})`,
+    // Display name only (no handle): mentors identify it as their UPI
+    // method; the full UPI ID stays encrypted for the admin withdrawal
+    // review. Non-UPI legacy providers keep their provider name.
+    label: provider === 'UPI' ? 'UPI' : provider,
   });
   return toPublicPayoutMethod(doc);
 }
